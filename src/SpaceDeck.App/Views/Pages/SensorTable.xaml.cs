@@ -83,6 +83,13 @@ public partial class SensorTable : UserControl
     /// <summary>What the line under the name says while that column doesn't fit (a graph has no words).</summary>
     public MissingColumns ExtraInWords { get; set; }
 
+    /// <summary>Every row has the same type, so the heading is only "Sensor".</summary>
+    public bool OneType
+    {
+        get => TypeHeading.Visibility != Visibility.Visible;
+        set => TypeHeading.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     /// <summary>The column between "Now" and "Lowest" fits, so a page can explain what is drawn there.</summary>
     public bool ShowsExtra
     {
@@ -146,7 +153,7 @@ public partial class SensorTable : UserControl
             Now: Math.Max(112, Math.Max(WidthOf("0 RPM, stopped", strong), WidthOf("1,023.9 MB/s", strong))),
             Extra: ExtraWidth,
             Extreme: Math.Max(72, WidthOf("1,023.9 MB/s", FontWeights.Normal)),
-            Limit: Math.Max(165, WidthOf("critical from 1,000", FontWeights.Normal)))
+            Limit: Math.Max(165, WidthOf("critical from 1,000 °C", FontWeights.Normal)))
             .Fit(Headings.ActualWidth > 0 ? Headings.ActualWidth : ActualWidth - 18, ButtonsRoom.DesiredSize.Width, MenuRoom.DesiredSize.Width,
                 limitWords: Math.Max(WidthOf("Voltage · warns outside 3.135–3.465", FontWeights.Normal, "Skin.Size.Small"),
                     WidthOf("Temperature · warns 100, critical 105", FontWeights.Normal, "Skin.Size.Small")));
@@ -193,7 +200,7 @@ public partial class SensorTable : UserControl
     /// <summary>An arrow after the heading that sorts.</summary>
     private void ShowOrder()
     {
-        foreach (var heading in Headings.Children.OfType<Panel>().SelectMany(p => p.Children.OfType<Button>()).Concat(Headings.Children.OfType<Button>()))
+        foreach (var heading in Headings.Children.OfType<Panel>().Append(TypeHeading).SelectMany(p => p.Children.OfType<Button>()).Concat(Headings.Children.OfType<Button>()))
         {
             if (heading is { Tag: string property, Content: string text })
             {

@@ -50,7 +50,9 @@ public sealed class MissingGpuWatchTests
     [InlineData("lhm:/gpu-intel-integrated/8086_a780", "Intel UHD Graphics 770", true)]
     [InlineData("lhm:/gpu-amd/0", "AMD Radeon(TM) Graphics", true)]
     [InlineData("lhm:/gpu-amd/0", "AMD Radeon 780M Graphics", true)]
+    [InlineData("lhm:/gpu-amd/0", "AMD Radeon(TM) 680M", true)]
     [InlineData("lhm:/gpu-amd/0", "AMD Radeon RX 7900 XT", false)]
+    [InlineData("lhm:/gpu-amd/0", "Radeon (TM) RX 480 Graphics", false)]
     [InlineData("lhm:/gpu-intel/56a0", "Intel Arc A770 Graphics", false)]
     [InlineData("lhm:/gpu-nvidia/0", "NVIDIA GeForce RTX 3060 Ti", false)]
     public void BuiltInGraphics_AreTold(string id, string name, bool expected)

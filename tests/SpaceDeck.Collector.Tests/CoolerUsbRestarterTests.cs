@@ -23,6 +23,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     private long _sequence;
     private float? _pump = 2910;
     private float? _cpu = 41;
+    private float? _wrongCpu;
     private bool _mayChange = true;
     private bool _board;
     private bool _frozen;
@@ -89,7 +90,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     private ValuesMessage Poll()
     {
         _volts = _frozen ? _volts : 1.2f + (++_sequence % 5 * 0.008f);
-        float?[] values = _board ? [_pump, _cpu, 1480, _volts, 12.1f, 5.04f, 3.36f, 1.05f, 1.8f] : [_pump, _cpu];
+        float?[] values = _board ? [_pump, _cpu, 1480, _volts, 12.1f, 5.04f, 3.36f, 1.05f, 1.8f] : _wrongCpu is not null ? [_pump, _cpu, _wrongCpu] : [_pump, _cpu];
         return new ValuesMessage(1, ++_sequence, 0, values, new float?[values.Length], new float?[values.Length]);
     }
 
@@ -1058,6 +1059,28 @@ public sealed class CoolerUsbRestarterTests : IDisposable
             ]));
     }
 
+    /// <summary>A Ryzen 9 7950X: its power controller says 111 °C now and then. Without the real temperature everything counts.</summary>
+    [Fact]
+    public void AWrongCpuTemperature_StopsNoRestart_WhileTheRealOneIsThere()
+    {
+        _wrongCpu = 111;
+        _hub.PublishCatalog(new SensorCatalog(1,
+            [new HardwareInfo("chip", "NCT6701D", HardwareKind.SuperIo, null, "lhm"), new HardwareInfo("cpu", "AMD Ryzen 9 7950X", HardwareKind.Cpu, null, "lhm")],
+            [
+                new SensorInfo("pump", "chip", "Pump Fan", SensorKind.Fan, "RPM", "lhm", null),
+                new SensorInfo("tctl", "cpu", "Core (Tctl/Tdie)", SensorKind.Temperature, "°C", "lhm", null),
+                new SensorInfo("package", "cpu", "Package", SensorKind.Temperature, "°C", "lhm", null),
+            ]));
+        Hang();
+        Assert.Equal((CoolerRestartBlock.None, 41), (State.Block, State.CpuCelsius));
+        _cpu = null;
+        Run(1);
+        Assert.Equal((CoolerRestartBlock.CpuHot, 111), (State.Block, State.CpuCelsius));
+        _cpu = 82;
+        Run(6); // numbers alone are sent every five seconds
+        Assert.Equal((CoolerRestartBlock.CpuHot, 82), (State.Block, State.CpuCelsius));
+    }
+
     [Fact]
     public void ABoardThatRepeatsOldValues_IsNoPumpReading_UntilItHasBeenReadForTenSeconds()
     {
@@ -1174,6 +1197,91 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         Assert.Equal(CoolerRestartStage.None, State.Stage);
     }
 
+    /// <summary>FanControl closed: nobody says any more that the cooler answers. What the pump did is still shown.</summary>
+    [Theory]
+    [InlineData(false, CoolerRestartStage.None)]
+    [InlineData(true, CoolerRestartStage.AnsweringAgain)]
+    public void WithoutThePlugin_TheSuccessEnds_ButNotAPumpAlarm(bool isPumpSlow, CoolerRestartStage expected)
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        WindowsAnswers(0);
+        Cooler(PluginDeviceState.Ok, 0, coolant: 28);
+        _pump = isPumpSlow ? 900 : 2910;
+        Run(65);
+        Assert.Equal(CoolerRestartStage.AnsweringAgain, State.Stage);
+        _bridge.Disconnect(1);
+        Run(1);
+        Assert.Equal((expected, isPumpSlow ? CoolerPumpAlarm.Slow : CoolerPumpAlarm.None), (State.Stage, State.PumpAlarm));
+        Assert.Single(_usb.Asked);
+    }
+
+    /// <summary>The checks take time (writing the press down does): what changes meanwhile still stops it.</summary>
+    [Theory]
+    [InlineData(CoolerRestartBlock.PumpSlow)]
+    [InlineData(CoolerRestartBlock.CpuHot)]
+    [InlineData(CoolerRestartBlock.Answering)]
+    [InlineData(CoolerRestartBlock.NotSeenByWindows)]
+    [InlineData(CoolerRestartBlock.NotAllowed)]
+    [InlineData(CoolerRestartBlock.None)] // too late
+    public void WhatChangesWhileAPressIsWrittenDown_StopsIt_AndThePressCounts(CoolerRestartBlock block)
+    {
+        Hang();
+        _usb.OnLookup = () =>
+        {
+            if (!File.Exists(LogFile))
+            {
+                return; // the first look
+            }
+
+            switch (block)
+            {
+                case CoolerRestartBlock.PumpSlow: _pump = 1400; break;
+                case CoolerRestartBlock.CpuHot: _cpu = 82; break;
+                case CoolerRestartBlock.Answering: Cooler(PluginDeviceState.Ok, 0, coolant: 28); break;
+                case CoolerRestartBlock.NotSeenByWindows: _usb.Present = [Device + "1"]; break;
+                case CoolerRestartBlock.NotAllowed: _mayChange = false; break;
+                default: _clock.Advance(CoolerUsbRestarter.PressLimit + TimeSpan.FromSeconds(1)); break;
+            }
+
+            _hub.PublishValues(Poll());
+        };
+        Press();
+        _usb.OnLookup = null;
+        Assert.True(File.Exists(LogFile));
+        Assert.NotEqual(CoolerRestartStage.Working, State.Stage);
+        Assert.Contains(_logged.Lines, l => l.Contains($"is not restarted: {(block == CoolerRestartBlock.None ? "TooLate" : block)}", StringComparison.Ordinal));
+
+        (_pump, _cpu, _mayChange, _usb.Present) = (2910, 41, true, [Device]);
+        Cooler(PluginDeviceState.NotAnswering, 300);
+        Run(15);
+        Press();
+        Assert.Equal(CoolerRestartBlock.TooSoon, State.Block);
+        Assert.Empty(_usb.Asked);
+    }
+
+    [Fact]
+    public void ThePumpsLastReadings_StillCount()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        WindowsAnswers(0);
+        _logged.OnLine = line =>
+        {
+            if (line.Contains(nameof(CoolerRestartStage.StillNoAnswer), StringComparison.Ordinal))
+            {
+                // Two polls between the last look at the pump and the end of its watch, which come in the same second.
+                _pump = 900;
+                _hub.PublishValues(Poll());
+                _hub.PublishValues(Poll());
+            }
+        };
+        Run(60);
+        Assert.Equal((CoolerRestartStage.StillNoAnswer, CoolerPumpAlarm.Slow, 900), (State.Stage, State.PumpAlarm, State.LastRun!.PumpLowestRpm));
+    }
+
     [Fact]
     public void APumpThatDrops_IsAnAlarm_ThatStays()
     {
@@ -1268,6 +1376,8 @@ public sealed class CoolerUsbRestarterTests : IDisposable
 
         public int Lookups { get; private set; }
 
+        public Action? OnLookup { get; set; }
+
         public List<string> Asked { get; } = [];
 
         public volatile TaskCompletionSource<int>? Pending;
@@ -1275,6 +1385,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         public IReadOnlyList<string> FindCoolers()
         {
             Lookups++;
+            OnLookup?.Invoke();
             return Fails ? throw new System.ComponentModel.Win32Exception(5) : Present;
         }
 
@@ -1291,6 +1402,8 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     {
         public List<string> Lines { get; } = [];
 
+        public Action<string>? OnLine { get; set; }
+
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
 
@@ -1302,6 +1415,8 @@ public sealed class CoolerUsbRestarterTests : IDisposable
             {
                 Lines.Add(formatter(state, exception));
             }
+
+            OnLine?.Invoke(formatter(state, exception));
         }
     }
 

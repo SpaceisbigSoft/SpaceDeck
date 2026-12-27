@@ -180,6 +180,9 @@ public sealed class FanBar : AnimatedValueElement
     /// <summary>Steps lit for a 0–1 fraction: none when stopped, at least one for any speed above zero.</summary>
     internal static int LitSegments(double fraction, int segments) => SpaceDeck.Core.Readings.BarPieces.Lit(fraction, segments);
 
+    /// <summary>The lit steps drawn last, and of how many: a value between two steps must not switch one on and off.</summary>
+    private (int Lit, int Of) _shown;
+
     protected override Size MeasureOverride(Size availableSize) =>
         new(double.IsInfinity(availableSize.Width) ? 100 : 0, BarHeight);
 
@@ -228,7 +231,8 @@ public sealed class FanBar : AnimatedValueElement
                     goto case FanBarStyle.Solid; // too narrow for steps: draw it solid
                 }
 
-                var lit = LitSegments(fraction, count);
+                var lit = _shown.Of == count ? SpaceDeck.Core.Readings.BarPieces.Lit(fraction, count, _shown.Lit) : LitSegments(fraction, count);
+                _shown = (lit, count);
                 for (var i = 0; i < count; i++)
                 {
                     var rect = new Rect(i * (step + gap), top, step, height);

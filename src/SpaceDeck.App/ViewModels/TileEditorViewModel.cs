@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Services.Media;
 using SpaceDeck.App.Themes;
+using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
@@ -44,7 +45,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     private readonly Dictionary<string, SensorPickRow> _rows;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsMultiSensor), nameof(NeedsSensors), nameof(IsLabel), nameof(HasTimeWindow), nameof(HasScale), nameof(HasNumberSettings), nameof(SensorHint), nameof(HasTemplate), nameof(HasMetric), nameof(HasSection), nameof(IsImage), nameof(ColorCaption))]
+    [NotifyPropertyChangedFor(nameof(IsMultiSensor), nameof(HasDevice), nameof(HasTitle), nameof(HasColour), nameof(NeedsSensors), nameof(IsLabel), nameof(HasTimeWindow), nameof(HasScale), nameof(HasNumberSettings), nameof(SensorHint), nameof(HasTemplate), nameof(HasMetric), nameof(HasSection), nameof(IsImage), nameof(ColorCaption))]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     private WidgetChoice _widget = null!;
 
@@ -107,6 +108,11 @@ public sealed partial class TileEditorViewModel : ObservableObject
     [ObservableProperty]
     private ObservableCollection<SectionOptionChoice> _sectionOptions = [];
 
+    /// <summary>A device tile's device; null while the PC's devices aren't known.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    private Option<string?>? _device;
+
     /// <summary>A section's bars and number colours, and any tile's colour.</summary>
     public BarChoicesViewModel Bars { get; } = new();
 
@@ -133,7 +139,8 @@ public sealed partial class TileEditorViewModel : ObservableObject
     public string ColorCaption => HasSection ? "Bar color" : "Color";
 
     /// <param name="pickPicture">Asks for a picture or GIF file (an open-file dialog); null offers none.</param>
-    public TileEditorViewModel(SensorStore store, TileSpec? existing, Func<string?>? pickPicture = null)
+    /// <param name="shownDevices">The devices that have a tile on the dashboard: a new tile starts with one that hasn't.</param>
+    public TileEditorViewModel(SensorStore store, TileSpec? existing, Func<string?>? pickPicture = null, IReadOnlyCollection<string>? shownDevices = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         _store = store;
@@ -156,6 +163,9 @@ public sealed partial class TileEditorViewModel : ObservableObject
         Metric = Metrics[0];
         SectionLayout = Layouts[0];
         SectionKind = SectionKinds[0];
+        Devices = DevicesFor(existing);
+        Device = existing?.Type == WidgetType.Devices ? Devices.FirstOrDefault(d => d.Value == existing.Hardware)
+            : Devices.FirstOrDefault(d => shownDevices?.Contains(d.Value!) != true) ?? Devices.FirstOrDefault();
 
         if (existing is not null)
         {
@@ -198,6 +208,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     /// <summary>The same kinds in the words the rest of the new look uses.</summary>
     private static readonly IReadOnlyList<WidgetChoice> NewWidgets =
     [
+        new(WidgetType.Devices, "Device", "One part of the PC with all its readings, each with a small graph."),
         new(WidgetType.BigNumber, "Big number", "One reading, large, with its scale, peak and low."),
         new(WidgetType.Gauge, "Gauge", "A ring with the reading in the middle."),
         new(WidgetType.Bar, "Bar", "One reading with a bar, in a small tile."),
@@ -218,6 +229,40 @@ public sealed partial class TileEditorViewModel : ObservableObject
         new(WidgetType.ClosestToLimit, "Closest to limit", "The readings closest to their limits, the closest first."),
         new(WidgetType.ActiveWarnings, "Warnings", "What is past its limit now."),
     ];
+
+    public bool HasDevice => Widget.Type == WidgetType.Devices;
+
+    /// <summary>A device tile has its device's name, or the heading given to it there.</summary>
+    public bool HasTitle => !HasDevice;
+
+    /// <summary>A section's color stands with its other bar choices, a device tile's are chosen for the whole dashboard ("Colors…").</summary>
+    public bool HasColour => !HasSection && !HasDevice;
+
+    /// <summary>The parts of this PC as the device tiles name them; one that is gone stays the saved tile's own.</summary>
+    public IReadOnlyList<Option<string?>> Devices { get; }
+
+    private readonly Dictionary<string, string> _deviceNames = new(StringComparer.Ordinal);
+
+    private List<Option<string?>> DevicesFor(TileSpec? existing)
+    {
+        var cards = DeviceCards.Build(DeviceReadings.Of(_store), new TileSpec { Type = WidgetType.Devices });
+        List<Option<string?>> devices = [];
+        foreach (var card in cards)
+        {
+            _deviceNames[card.Key] = card.Title;
+            var name = card.KindText.Length == 0 ? card.Title : $"{card.Title} ({char.ToLowerInvariant(card.KindText[0])}{card.KindText[1..]})";
+            devices.Add(new(name, card.Key));
+        }
+
+        if (existing?.Type == WidgetType.Devices && !devices.Any(d => d.Value == existing.Hardware))
+        {
+            // Null: a tile with all of them, as the first test version made it. It is about to be taken apart.
+            var name = existing.Hardware is null ? "All devices" : $"{DisplayNames.Short(existing.HardwareName ?? "Saved device")} (not found)";
+            devices.Insert(0, new(name, existing.Hardware));
+        }
+
+        return devices;
+    }
 
     public bool IsImage => Widget.Type == WidgetType.Image;
 
@@ -405,13 +450,14 @@ public sealed partial class TileEditorViewModel : ObservableObject
         var now = ConvertsToFahrenheit;
         if (_isInFahrenheit is { } before && before != now)
         {
-            (ScaleMinText, ScaleMaxText) = (Changed(ScaleMinText), Changed(ScaleMaxText));
-            (WarningText, CriticalText) = (Changed(WarningText), Changed(CriticalText));
+            (ScaleMinText, ScaleMaxText) = (Changed(ScaleMinText, _existing?.ScaleMin), Changed(ScaleMaxText, _existing?.ScaleMax));
+            (WarningText, CriticalText) = (Changed(WarningText, _existing?.Warning), Changed(CriticalText, _existing?.Critical));
         }
 
         _isInFahrenheit = now;
 
-        string Changed(string text) => Parse(text) is { } v ? Format(now ? (v * 9 / 5) + 32 : (v - 32) * 5 / 9) : text;
+        string Changed(string text, double? saved) =>
+            LimitText.TryRead(text, saved, !now, CultureInfo.CurrentCulture, out var value) && value is not null ? Show(value, now) : text;
     }
 
     /// <summary>Set by the dialog when Save succeeds.</summary>
@@ -476,7 +522,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     }
 
     // Sensors that exist in the saved tile but aren't present right now still count (they're kept on save).
-    private bool CanSave() => !_importing && (!NeedsSensors || Chosen.Count > 0 || (_existing?.Sensors.Any(IsAway) ?? false));
+    private bool CanSave() => !_importing && (!HasDevice || Device is not null) && (!NeedsSensors || Chosen.Count > 0 || (_existing?.Sensors.Any(IsAway) ?? false));
 
     /// <summary>A saved sensor that isn't there now, or whose id belongs to another device.</summary>
     private bool IsAway(string id) => !_rows.ContainsKey(id) || _taken.Contains(id);
@@ -490,22 +536,29 @@ public sealed partial class TileEditorViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanSave))]
     private void Save()
     {
-        if (!TryNumber(ScaleMinText, LookWords.Pick("Scale minimum", "“Scale from”"), out var scaleMin, HasScale)
-            || !TryNumber(ScaleMaxText, LookWords.Pick("Scale maximum", "“Scale to”"), out var scaleMax, HasScale)
-            || !TryNumber(WarningText, LookWords.Pick("Warning", "“Warns at”"), out var warning, HasNumberSettings)
-            || !TryNumber(CriticalText, LookWords.Pick("Critical", "“Critical from”"), out var critical, HasNumberSettings))
+        if (HasDevice)
+        {
+            Result = DeviceTile();
+            RequestClose?.Invoke();
+            return;
+        }
+
+        if (!TryNumber(ScaleMinText, LookWords.Pick("Scale minimum", "“Scale from”"), _existing?.ScaleMin, out var scaleMin, HasScale)
+            || !TryNumber(ScaleMaxText, LookWords.Pick("Scale maximum", "“Scale to”"), _existing?.ScaleMax, out var scaleMax, HasScale)
+            || !TryNumber(WarningText, LookWords.Pick("Warning", "“Warns at”"), _existing?.Warning, out var warning, HasNumberSettings)
+            || !TryNumber(CriticalText, LookWords.Pick("Critical", "“Critical from”"), _existing?.Critical, out var critical, HasNumberSettings))
         {
             return;
         }
 
         if (!HasScale)
         {
-            (scaleMin, scaleMax) = InOrder(Parse(ScaleMinText), Parse(ScaleMaxText), mayBeEqual: false);
+            (scaleMin, scaleMax) = InOrder(scaleMin, scaleMax, mayBeEqual: false);
         }
 
         if (!NeedsSensors)
         {
-            (warning, critical) = InOrder(Parse(WarningText), Parse(CriticalText), mayBeEqual: true);
+            (warning, critical) = InOrder(warning, critical, mayBeEqual: true);
         }
 
         if (HasSection && !Bars.Check(out var problem))
@@ -538,11 +591,11 @@ public sealed partial class TileEditorViewModel : ObservableObject
             HardwareName = !HasSection ? null : SectionHardware is { } device && device == _missingDevice ? _existing?.HardwareName : Sections.DeviceName(SectionHardware?.Value, _store.Sensors),
             Rows = HasSection ? SectionOptions.Where(o => o.IsChecked).Select(o => o.Key).ToList() : null,
             WindowSeconds = Window.Value,
-            ScaleMin = ToCelsius(scaleMin),
-            ScaleMax = ToCelsius(scaleMax),
+            ScaleMin = scaleMin,
+            ScaleMax = scaleMax,
             Decimals = Decimals.Value,
-            Warning = ToCelsius(warning),
-            Critical = ToCelsius(critical),
+            Warning = warning,
+            Critical = critical,
             Accent = Bars.Accent.Value,
             ShowMinMax = ShowMinMax,
             Media = IsImage ? MediaPath : null,
@@ -586,6 +639,25 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
         Result = spec;
         RequestClose?.Invoke();
+    }
+
+    /// <summary>Everything but the device is chosen on the tile itself. Another device starts with its standard readings; the colors stay.</summary>
+    private TileSpec DeviceTile()
+    {
+        var saved = _existing?.Type == WidgetType.Devices ? _existing.Clone() : null;
+        if (saved is not null && saved.Hardware == Device?.Value)
+        {
+            return saved;
+        }
+
+        return new TileSpec
+        {
+            Type = WidgetType.Devices,
+            Hardware = Device?.Value,
+            HardwareName = _deviceNames.GetValueOrDefault(Device?.Value ?? ""),
+            KindColours = saved?.KindColours,
+            OneColour = saved?.OneColour,
+        };
     }
 
     /// <summary>A list's rows are chosen here; a group's ("Choose rows…" on the tile) stay as they were saved.</summary>
@@ -642,11 +714,11 @@ public sealed partial class TileEditorViewModel : ObservableObject
         LabelText = spec.Text ?? "";
         Window = Windows.FirstOrDefault(w => w.Value == spec.WindowSeconds) ?? Windows[1];
         _isInFahrenheit = ConvertsToFahrenheit;
-        ScaleMinText = Format(FromCelsius(spec.ScaleMin));
-        ScaleMaxText = Format(FromCelsius(spec.ScaleMax));
+        ScaleMinText = Show(spec.ScaleMin, ConvertsToFahrenheit);
+        ScaleMaxText = Show(spec.ScaleMax, ConvertsToFahrenheit);
         Decimals = DecimalOptions.FirstOrDefault(d => d.Value == spec.Decimals) ?? DecimalOptions[0];
-        WarningText = Format(FromCelsius(spec.Warning));
-        CriticalText = Format(FromCelsius(spec.Critical));
+        WarningText = Show(spec.Warning, ConvertsToFahrenheit);
+        CriticalText = Show(spec.Critical, ConvertsToFahrenheit);
         Bars.Load(spec);
         ShowMinMax = spec.ShowMinMax;
         Metric = Metrics.FirstOrDefault(m => m.Value == spec.Metric) ?? Metrics[0];
@@ -664,7 +736,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
             if (Sections.IsGone(spec, _store.Sensors, _store.Customizations.FirstHardware, out var missingName))
             {
                 // Not there right now: keep it rather than silently switching to the main one.
-                _missingDevice = new Option<string?>($"{(missingName is null ? "Saved hardware" : DisplayNames.Short(missingName))} ({TileDevices.NotFoundNote})", spec.Hardware);
+                _missingDevice = new Option<string?>($"{(missingName is null ? "Saved hardware" : DisplayNames.Short(missingName))} ({TileDevices.MissingNote(_store, Sections.DeviceKind(spec.Section))})", spec.Hardware);
                 SectionHardwareOptions = [.. SectionHardwareOptions, _missingDevice];
                 SectionHardware = _missingDevice;
             }
@@ -728,22 +800,12 @@ public sealed partial class TileEditorViewModel : ObservableObject
         return SensorsViewModel.MatchesSearch(item, SearchText);
     }
 
+    /// <summary>Reads a box, as it is saved: temperatures in °C, also after the sensor was taken off the tile.</summary>
+    /// <param name="saved">What the box was filled from (<see cref="LimitText.TryRead"/>).</param>
     /// <param name="isShown">False: this kind of tile doesn't have the box, so what is wrong in it is left out and stops nothing.</param>
-    private bool TryNumber(string text, string what, out double? value, bool isShown)
+    private bool TryNumber(string text, string what, double? saved, out double? value, bool isShown)
     {
-        value = null;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return true;
-        }
-
-        value = Parse(text);
-        if (value is not null)
-        {
-            return true;
-        }
-
-        if (!isShown)
+        if (LimitText.TryRead(text, saved, _isInFahrenheit == true, CultureInfo.CurrentCulture, out value) || !isShown)
         {
             return true;
         }
@@ -752,19 +814,11 @@ public sealed partial class TileEditorViewModel : ObservableObject
         return false;
     }
 
-    private static double? Parse(string text) =>
-        double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var parsed) && double.IsFinite(parsed) ? parsed : null;
-
     /// <summary>Two numbers nobody sees: both are dropped when they contradict each other.</summary>
     private static (double? Low, double? High) InOrder(double? low, double? high, bool mayBeEqual) =>
         low is { } l && high is { } h && (h < l || (h == l && !mayBeEqual)) ? (null, null) : (low, high);
 
-    /// <summary>In the unit the numbers were written in, also after its sensor was taken off the tile.</summary>
-    private double? ToCelsius(double? shown) => shown is { } v && _isInFahrenheit == true ? (v - 32) * 5 / 9 : shown;
-
-    private double? FromCelsius(double? celsius) => celsius is { } v && ConvertsToFahrenheit ? (v * 9 / 5) + 32 : celsius;
-
-    private static string Format(double? value) => value?.ToString("0.###", CultureInfo.CurrentCulture) ?? "";
+    private static string Show(double? value, bool isFahrenheit) => LimitText.Show(value, isFahrenheit, CultureInfo.CurrentCulture);
 
     private string UnitOf(SensorItem sensor)
     {

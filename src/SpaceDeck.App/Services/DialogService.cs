@@ -85,14 +85,61 @@ public sealed class DialogService
             ?? (Application.Current?.MainWindow is { IsVisible: true } main ? main : null); // in the tray it can't own a dialog
 
     /// <summary>Add (<paramref name="existing"/> null) or edit a tile. Returns the new spec, or null if cancelled.</summary>
-    public TileSpec? EditTile(TileSpec? existing)
+    public TileSpec? EditTile(TileSpec? existing, IReadOnlyCollection<string>? shownDevices = null)
     {
-        var window = new TileEditorWindow(new TileEditorViewModel(_store, existing, () => PickOpenFile("Picture or GIF", MediaFiles.PictureFilter))) { Owner = Owner };
+        var window = new TileEditorWindow(new TileEditorViewModel(_store, existing, () => PickOpenFile("Picture or GIF", MediaFiles.PictureFilter), shownDevices)) { Owner = Owner };
         return window.ShowDialog() == true ? window.Result : null;
     }
 
     /// <summary>"Choose rows…" of a section tile. True for Done; the model has the result.</summary>
     public bool ChooseRows(ChooseRowsViewModel model) => new ChooseRowsWindow(model) { Owner = Owner }.ShowDialog() == true;
+
+    /// <summary>"Choose rows…" of one device on a Devices tile. True for Done; the choice is then in <paramref name="spec"/>.</summary>
+    /// <param name="all">The sensors there are; only the card's are offered.</param>
+    public bool ChooseReadings(DeviceCard card, IReadOnlyList<SensorItem> all, TileSpec spec)
+    {
+        using var model = new ChooseReadingsViewModel(_store, card, all, spec);
+        if (new ChooseReadingsWindow(model) { Owner = Owner }.ShowDialog() != true)
+        {
+            return false;
+        }
+
+        model.ApplyTo(spec);
+        return true;
+    }
+
+    /// <summary>"Colors…" of a Devices tile. The tile follows while the window is open; false = cancelled, and <paramref name="spec"/> is as before.</summary>
+    /// <param name="preview">Runs after every change of the colours in <paramref name="spec"/>, also when they go back.</param>
+    public bool ChooseReadingColours(TileSpec spec, Action preview)
+    {
+        var model = new ReadingColoursViewModel(spec, preview);
+        if (new ReadingColoursWindow(model) { Owner = Owner }.ShowDialog() == true)
+        {
+            return true;
+        }
+
+        model.Cancel();
+        return false;
+    }
+
+    /// <summary>One reading with a large graph.</summary>
+    /// <param name="ink">The colour of its kind on the dashboard.</param>
+    public void ShowReading(SensorItem sensor, System.Windows.Media.Brush ink)
+    {
+        using var model = new ReadingDetailViewModel(_store, sensor, ink) { EditLimits = _editLimits };
+        if (new ReadingDetailWindow(model, _openHistory is not null) { Owner = Owner }.ShowDialog() == true && model.Sensor is { } shown)
+        {
+            _openHistory?.Invoke(shown);
+        }
+    }
+
+    private Action<SensorItem>? _editLimits;
+    private Action<SensorItem>? _openHistory;
+
+    /// <summary>Where the buttons of <see cref="ShowReading"/> lead. Without it (as in tests) they are left out.</summary>
+    /// <param name="editLimits">Opens the window with a sensor's limits.</param>
+    /// <param name="openHistory">Shows a sensor on the History page.</param>
+    public void Attach(Action<SensorItem> editLimits, Action<SensorItem> openHistory) => (_editLimits, _openHistory) = (editLimits, openHistory);
 
     /// <summary>The "Build sidebar" checklist. Returns the layout and whether it replaces <paramref name="existing"/>; null if cancelled.</summary>
     /// <param name="existing">The sidebar dashboard to update, or null for a new one.</param>
@@ -127,7 +174,7 @@ public sealed class DialogService
 
         if (model.Deleted && existing is not null)
         {
-            if (Confirm($"Delete the calculated sensor \"{existing.Name}\"? Tiles and alerts using it will show it as missing."))
+            if (Confirm($"Delete the calculated sensor \"{existing.Name}\"? Its limits are deleted too. Tiles using it will show it as missing."))
             {
                 _store.DeleteCalculated(existing.Id);
             }
@@ -170,6 +217,16 @@ public sealed class DialogService
         var window = new RelinkWindow(new RelinkViewModel(_store, missingId, whatMoves)) { Owner = Owner };
         return window.ShowDialog() == true ? window.Result : null;
     }
+
+    /// <summary>
+    /// Lists what else used a device that is gone, and asks whether all of it is replaced too. Set in tests, where nobody can answer.
+    /// </summary>
+    public Func<RestOfDevice, RestAnswer> ReplaceRest { get; set; } = rest =>
+    {
+        var window = new ReplaceRestWindow(rest) { Owner = Owner };
+        window.ShowDialog();
+        return window.Answer;
+    };
 
     /// <summary>Asks for a line of text. Null if cancelled or left blank.</summary>
     public string? Prompt(string title, string label, string initial)

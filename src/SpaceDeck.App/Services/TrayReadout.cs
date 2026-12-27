@@ -12,7 +12,7 @@ public sealed class TrayReadout
     private readonly AlertService _alerts;
     private SensorItem? _cpu;
     private SensorItem? _gpu;
-    private SensorItem? _pump;
+    private IReadOnlyList<SensorItem> _pumps = [];
     private long _lastUpdate;
 
     public TrayReadout(SensorStore store, TrayService tray, AlertService alerts)
@@ -21,6 +21,7 @@ public sealed class TrayReadout
         _tray = tray;
         _alerts = alerts;
         store.CatalogApplied += FindSensors;
+        store.CustomizationApplied += _ => FindSensors(); // a name can make a pump of a header
         store.ValuesApplied += OnValues;
         store.PropertyChanged += (_, e) =>
         {
@@ -59,7 +60,7 @@ public sealed class TrayReadout
         _gpu = DefaultDashboard.GpusByImportance(_store.Sensors).FirstOrDefault() is { } gpu
             ? DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, DefaultDashboard.GpuTemperatureNames, anyFallback: false)
             : null;
-        _pump = _store.Sensors.FirstOrDefault(s => s.Kind == SensorKind.Fan && s.OriginalName.Contains("Pump", StringComparison.OrdinalIgnoreCase));
+        _pumps = DefaultDashboard.Pumps(_store.Sensors);
         _lastUpdate = 0;
     }
 
@@ -96,9 +97,9 @@ public sealed class TrayReadout
             lines.Add(string.Join(" · ", temps));
         }
 
-        if (_pump is not null)
+        if (DefaultDashboard.PumpToShow(_pumps) is { } pump)
         {
-            lines.Add($"Pump {_pump.DisplayValue}");
+            lines.Add($"Pump {pump.DisplayValue}");
         }
 
         if (_alerts.Active.Count > 0)

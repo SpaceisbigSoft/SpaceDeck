@@ -205,17 +205,15 @@ public static class CrashReports
     public static string? Highlights(CrashReport report, TemperatureUnit unit, IFormatProvider? culture = null)
     {
         ArgumentNullException.ThrowIfNull(report);
-        var parts = new List<string>();
-        foreach (var kind in new[] { SensorKind.Temperature, SensorKind.Power })
-        {
-            var top = MeasuredSensors(report).Where(s => s.Kind == kind && s.Max is not null).MaxBy(s => s.Max);
-            if (top is not null)
+        var tops = new[] { SensorKind.Temperature, SensorKind.Power }
+            .Select(kind =>
             {
-                parts.Add($"{top.Name} max {UnitFormatter.Format(kind, top.Max, unit, culture)}");
-            }
-        }
-
-        return parts.Count == 0 ? null : string.Join(" · ", parts);
+                var measured = MeasuredSensors(report).Where(s => s.Kind == kind && s.Max is not null).ToList();
+                return (kind == SensorKind.Temperature ? CpuTemperatures.WithoutMisleading(measured, s => s.Name, s => s.Hardware) : measured).MaxBy(s => s.Max);
+            })
+            .OfType<CrashSensorPeak>().ToList();
+        var names = SensorNames.Distinct(tops.Select(s => (s.Name, s.Kind)));
+        return tops.Count == 0 ? null : string.Join(" · ", tops.Zip(names, (top, name) => $"{name} max {UnitFormatter.Format(top.Kind, top.Max, unit, culture)}"));
     }
 
     /// <summary>

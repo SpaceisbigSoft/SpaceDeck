@@ -101,7 +101,7 @@ public sealed class PartLookTests
 
         Assert.Equal(["P-cores", "E-cores"], part.CoreGroups.Select(g => g.Title));
         var (p, e) = (part.CoreGroups[0], part.CoreGroups[1]);
-        Assert.Equal(("5,677 MHz", "up to 4,382 MHz"), (p.ClockText, e.ClockText));
+        Assert.Equal(("up to 5,677 MHz", "up to 4,382 MHz"), (p.ClockText, e.ClockText));
         Assert.Equal(["1", "2"], p.Cores.Select(c => c.Number));
         Assert.Equal([false, true], p.Cores.Select(c => c.IsHottest));
         Assert.All(e.Cores, c => Assert.False(c.IsHottest)); // both the same
@@ -139,7 +139,7 @@ public sealed class PartLookTests
         using var pc = new Pc([(Cpu, "Core (Tctl/Tdie)", SensorKind.Temperature, 61), .. Enumerable.Range(1, 32).Select(i => (Cpu, $"Core #{i}", SensorKind.Clock, (float?)4500))]);
         using var tile = new SectionTile(Part("cpu"), pc.Store);
         var cores = Assert.Single(tile.Part.CoreGroups);
-        Assert.Equal(("Cores", 32, "4,500 MHz", ""), (cores.Title, cores.Cores.Count, cores.ClockText, cores.PeakText));
+        Assert.Equal(("Cores", 32, "up to 4,500 MHz", ""), (cores.Title, cores.Cores.Count, cores.ClockText, cores.PeakText));
         Assert.Equal("32", cores.Cores[31].Number);
         Assert.Null(cores.Cores[0].Temperature);
         Assert.Equal(["Temperature"], tile.Part.Big.Select(r => r.Key));
@@ -222,9 +222,9 @@ public sealed class PartLookTests
     {
         using var pc = new Pc((Cooler, "Pump", SensorKind.Fan, 2127), (Board, "Pump Fan", SensorKind.Fan, 2100), (Board, "Pump Fan", SensorKind.Control, 100));
         var header = pc[Board, "Pump Fan", SensorKind.Fan].Id;
-        Assert.Equal([("Pump", "Cooler pump"), ("Pump Fan", "Motherboard pump")], Rows(Part("cooling")));
+        Assert.Equal([("Pump", "Cooler pump"), ("Pump Fan", "Board pump")], Rows(Part("cooling")));
         var choices = new ChooseRowsViewModel(pc.Store, Part("cooling"), "Cooling");
-        Assert.Equal(["Cooler pump", "Motherboard pump"], choices.Rows.Select(r => r.Name));
+        Assert.Equal(["Cooler pump", "Board pump"], choices.Rows.Select(r => r.Name));
         choices.Rows[0].HasPeak = false;
         Assert.Null(choices.Result().Labels);
 
@@ -232,21 +232,29 @@ public sealed class PartLookTests
         var own = Part("cooling");
         (own.Labels, own.HiddenRows) = (new() { ["Pump Fan"] = "Radiator" }, ["Pump"]);
         Assert.Equal([("Pump Fan", "Radiator")], Rows(own));
-        Assert.Equal([null], ShortNames(own)); // a name the user gave has no short form
         pc.Store.Customizations.Set(header, new() { Name = "Loop" });
-        Assert.Equal([("Pump", "Pump"), ("Loop", "Loop")], Rows(Part("cooling")));
+        Assert.Equal([("Pump", "Cooler pump"), ("Loop", "Loop")], Rows(Part("cooling")));
         pc.Store.Customizations.Set(header, new() { Name = "Pump" });
-        Assert.Equal([("Pump", "Cooler pump"), ("Pump Fan", "Motherboard pump")], Rows(Part("cooling"))); // keys of their own: hiding one leaves the other
-        Assert.Equal([null, "Board pump"], ShortNames(Part("cooling")));
+        Assert.Equal([("Pump", "Cooler pump"), ("Pump Fan", "Board pump")], Rows(Part("cooling"))); // keys of their own: hiding one leaves the other
 
-        // A name the user gave has no short form, even this one.
-        pc.Store.Customizations.Set(header, new() { Name = "Motherboard pump" });
-        Assert.Equal([null, null], ShortNames(Part("cooling")));
+        // The user's name for the cooler's pump is kept in its row too.
+        pc.Store.Customizations.Set(pc[Cooler, "Pump", SensorKind.Fan].Id, new() { Name = "Loop pump" });
+        Assert.Equal(("Pump", "Loop pump"), Rows(Part("cooling"))[0]);
+        pc.Store.Customizations.Set(pc[Cooler, "Pump", SensorKind.Fan].Id, null);
 
-        IReadOnlyList<string?> ShortNames(TileSpec spec)
+        // The same name in a list of sensors and on a tile, also on one that 0.3.0 saved with its word for it; the user's own stay.
+        var fan = pc[Board, "Pump Fan", SensorKind.Fan];
+        Assert.Equal("Pump", fan.ListName);
+        pc.Store.Customizations.Set(header, null);
+        Assert.Equal(("Board pump", "Cooler pump"), (fan.ListName, pc[Cooler, "Pump", SensorKind.Fan].ListName));
+        Assert.Equal(["Board pump", "Board pump", "Radiator"], new[] { null, "Motherboard pump", "Radiator" }.Select(TitleOf));
+        SpaceDeck.App.Themes.SkinManager.Apply("MonochromeDark", newLook: false);
+        Assert.Equal(("Pump Fan", "Motherboard pump"), (fan.ListName, TitleOf("Motherboard pump")));
+
+        string TitleOf(string? saved)
         {
-            using var tile = new SectionTile(spec, pc.Store);
-            return [.. tile.Part.Rows.Select(r => r.ShortLabel)];
+            using var tile = new TileViewModel(new TileSpec { Type = WidgetType.Sparkline, Title = saved, Sensors = [header] }, pc.Store, null!);
+            return tile.Title;
         }
 
         (string, string)[] Rows(TileSpec spec)
@@ -453,7 +461,7 @@ public sealed class PartLookTests
         }
     });
 
-    /// <summary>A cooler with a pump of its own beside the motherboard's header "Pump Fan", which the rows call "Motherboard pump".</summary>
+    /// <summary>A cooler with a pump of its own beside the motherboard's header "Pump Fan", which the rows call "Board pump" (classic: "Motherboard pump").</summary>
     private static Pc TwoPumps() => new((Cooler, "Coolant", SensorKind.Temperature, 26), (Cooler, "Pump", SensorKind.Fan, 2127), (Board, "Pump Fan", SensorKind.Fan, 2900));
 
     private static TileSpec CoolingList() => new() { Type = WidgetType.Section, Section = "cooling" };
@@ -466,7 +474,7 @@ public sealed class PartLookTests
         choices.Load(CoolingList());
         choices.Show(CoolingList());
         var header = choices.Rows.First(r => r.Automatic == "Pump Fan");
-        Assert.Equal("Motherboard pump", header.AutomaticName);
+        Assert.Equal("Board pump", header.AutomaticName);
         Assert.Equal(["Pump Fan"], Labels(" Pump Fan ")!.Values);
 
         var spec = CoolingList();
@@ -474,7 +482,7 @@ public sealed class PartLookTests
         using var tile = new SectionTile(spec, pc.Store);
         Assert.Equal(["Coolant", "Cooler pump", "Pump Fan"], tile.Rows.Select(r => r.Label));
 
-        Assert.Null(Labels("Motherboard pump"));
+        Assert.Null(Labels("Board pump"));
         Assert.Null(Labels(" "));
 
         // The same once its option is switched off and the row isn't listed.
@@ -516,10 +524,11 @@ public sealed class PartLookTests
             dashboard.SetRowHidden(dashboard.Tiles[0], "Gone", hidden: true);
 
             var menu = SectionRowMenu.Items(dashboard, dashboard.Tiles[0], null).OfType<MenuItem>().First(i => i.Header is "Show hidden row");
-            Assert.Equal(["Motherboard pump", "Water", "Old fan", "Show all"], menu.Items.OfType<MenuItem>().Select(i => (string)i.Header));
+            var pump = newLook ? "Board pump" : "Motherboard pump";
+            Assert.Equal([pump, "Water", "Old fan", "Show all"], menu.Items.OfType<MenuItem>().Select(i => (string)i.Header));
 
             dashboard.SetRowHidden(dashboard.Tiles[0], "Pump Fan", hidden: false);
-            Assert.Equal(["hide Motherboard pump", "hide Water", "hide Old fan", "show Motherboard pump"], steps);
+            Assert.Equal([$"hide {pump}", "hide Water", "hide Old fan", $"show {pump}"], steps);
             Assert.Equal(["Coolant", "Gone"], document.Tiles[0].HiddenRows!); // saved by the key as before
         }
         finally
@@ -553,5 +562,55 @@ public sealed class PartLookTests
         static IEnumerable<string> Texts(DependencyObject root) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root))
             .Select(i => VisualTreeHelper.GetChild(root, i))
             .SelectMany(child => child is TextBlock text ? [text.Text] : Texts(child));
+    });
+
+    /// <summary>AMD has no temperature per core: the clocks stand at the edge, not beside a hole. The classic look keeps its columns.</summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public void CoresWithoutTemperatures_HaveNoColumnForThem(bool newLook, int columns) => WpfApp.Run(newLook, () =>
+    {
+        using var pc = new Pc((Cpu, "Core (Tctl/Tdie)", SensorKind.Temperature, 61), (Cpu, "Core #1", SensorKind.Clock, 4500), (Cpu, "Core #2", SensorKind.Clock, 4400));
+        var spec = new TileSpec { Type = WidgetType.Section, Section = "cpu", Rows = ["core_clock", "core_temp", "temp"] };
+        var rows = Sections.Plan(spec, pc.Store.Sensors).Rows;
+        Assert.Equal([columns, columns, columns], rows.Select(r => r.Values.Count));
+        Assert.Equal(["Core 1", "Core 2", "Temperature"], rows.Select(r => r.Label));
+        Assert.Equal("Core (Tctl/Tdie)", rows[2].Values[^1]?.OriginalName);
+    });
+
+    [Theory]
+    [InlineData("Core (SVI2 TFN)")]
+    [InlineData("VDDCR")]
+    public void ARyzensOwnVoltage_IsTheVcore_WhereTheBoardHasNone(string name) => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc((Cpu, "Core (Tctl/Tdie)", SensorKind.Temperature, 61), (Cpu, "Core #1 VID", SensorKind.Voltage, 0.4f), (Cpu, "VDDCR SoC", SensorKind.Voltage, 1.05f), (Cpu, name, SensorKind.Voltage, 1.1f));
+        Assert.Equal(name, Sections.Plan(Part("cpu"), pc.Store.Sensors).Rows.Single(r => r.Key == "Vcore").Values[0]?.OriginalName);
+        var rails = DefaultDashboard.Create(pc.Store.Sensors).Tiles.Single(t => t.Type == WidgetType.Rails);
+        Assert.Equal([pc[Cpu, name, SensorKind.Voltage].Id], rails.Sensors);
+    });
+
+    [Fact]
+    public void AnotherPartsTemperature_IsNeverCalledTheProcessors() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc((Cpu, "SoC", SensorKind.Temperature, 41), (Cpu, "GFX", SensorKind.Temperature, 42), (Cpu, "IOD Hotspot", SensorKind.Temperature, 43), (Cpu, "L3 (CCD1)", SensorKind.Temperature, 44));
+        Assert.DoesNotContain(DefaultDashboard.Create(pc.Store.Sensors).Tiles, t => t.Title == "CPU");
+        Assert.Null(DefaultDashboard.PickForCooler(pc.Store.Sensors, null).Cpu);
+        Assert.Empty(DefaultDashboard.CreateStarter(Core.Dashboards.DashboardStarter.SquareScreen, pc.Store.Sensors).Document.Tiles);
+    });
+
+    [Fact]
+    public void AnUnknownTemperatureOfTheProcessor_StillStandsForIt() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc((Cpu, "SoC", SensorKind.Temperature, 41), (Cpu, "Core #1", SensorKind.Temperature, 50));
+        Assert.Equal("Core #1", DefaultDashboard.PickForCooler(pc.Store.Sensors, null).Cpu?.OriginalName);
+    });
+
+    /// <summary>The columns go by the sensors there are, not by whether they read something now.</summary>
+    [Fact]
+    public void IntelCoresWhoseTemperaturesAreBlank_KeepTheirColumn() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc((Cpu, "CPU Package", SensorKind.Temperature, 61), (Cpu, "P-Core #1", SensorKind.Clock, 5400), (Cpu, "P-Core #1", SensorKind.Temperature, null));
+        var rows = Sections.Plan(new TileSpec { Type = WidgetType.Section, Section = "cpu", Rows = ["core_clock", "core_temp"] }, pc.Store.Sensors).Rows;
+        Assert.Equal(2, Assert.Single(rows).Values.Count);
     });
 }

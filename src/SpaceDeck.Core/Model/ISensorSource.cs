@@ -65,6 +65,9 @@ public interface ISensorSource : IDisposable
     /// </summary>
     bool IsRepeating => false;
 
+    /// <summary>While <see cref="IsRepeating"/>: an app from before <see cref="Protocol.ValuesMessage.Held"/> gets no value any more, as it did then.</summary>
+    bool IsRepeatingLong => false;
+
     /// <summary>
     /// When the read behind the values of the last <see cref="Read"/> began (a timestamp of <see cref="TimeProvider.System"/>);
     /// null when it ran in the same poll. A read on its own thread can be handed out most of an interval after it ended.

@@ -1,4 +1,5 @@
 using MessagePack;
+using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.Core.Protocol;
@@ -25,6 +26,7 @@ namespace SpaceDeck.Core.Protocol;
 [Union(11, typeof(RestartSensorsRequest))]
 [Union(12, typeof(RestartCoolerUsbRequest))]
 [Union(13, typeof(CoolerRestartMessage))]
+[Union(14, typeof(SetCalculatedRequest))]
 public interface IProtocolMessage;
 
 public static class ProtocolInfo
@@ -62,6 +64,11 @@ public sealed record CatalogMessage(
     [property: Key(0)] SensorCatalog Catalog) : IProtocolMessage;
 
 /// <summary>Server → client, every poll: values in catalog order. Compact by design.</summary>
+/// <param name="Held">
+/// The last numbers of sensors whose hardware read is late, null at all other places (and null when there are none). An app
+/// that doesn't know this field shows <paramref name="Values"/>, which stay what they were for it: the last number again in the
+/// first 2 s of a late read, then null.
+/// </param>
 [MessagePackObject]
 public sealed record ValuesMessage(
     [property: Key(0)] int CatalogVersion,
@@ -69,7 +76,45 @@ public sealed record ValuesMessage(
     [property: Key(2)] long TimestampUnixMs,
     [property: Key(3)] float?[] Values,
     [property: Key(4)] float?[] Min,
-    [property: Key(5)] float?[] Max) : IProtocolMessage;
+    [property: Key(5)] float?[] Max,
+    [property: Key(6)] float?[]? Held = null) : IProtocolMessage
+{
+    /// <summary>The value here isn't new: the hardware read after it hasn't returned. Fine to show, but no proof of anything now.</summary>
+    public bool IsRepeated(int index) => At(Held, index) is not null;
+
+    /// <summary>What to show: the reading, or the last one while a read is late.</summary>
+    public float? Shown(int index) => At(Held, index) ?? At(Values, index);
+
+    /// <summary>What was read for this message, in catalog order: null where an earlier value is only shown again. For whatever records.</summary>
+    public float?[] ReadValues() => Held is null ? Values : [.. Values.Select((v, i) => IsRepeated(i) ? null : v)];
+
+    /// <summary>
+    /// This message in place of one that never got delivered: a reading in that one is still news, so it isn't marked as
+    /// repeated here. Without this a real reading followed at once by its repeat would never be seen as real.
+    /// </summary>
+    public ValuesMessage After(ValuesMessage? undelivered)
+    {
+        if (Held is null || undelivered is null || undelivered.CatalogVersion != CatalogVersion)
+        {
+            return this;
+        }
+
+        float?[]? values = null, held = null;
+        for (var i = 0; i < Values.Length; i++)
+        {
+            if (IsRepeated(i) && !undelivered.IsRepeated(i) && At(undelivered.Values, i) is { } read)
+            {
+                values ??= [.. Values];
+                held ??= [.. Held];
+                (values[i], held[i]) = (read, null);
+            }
+        }
+
+        return values is null ? this : this with { Values = values, Held = Array.Exists(held!, h => h is not null) ? held : null };
+    }
+
+    private static float? At(float?[]? array, int index) => array is not null && index < array.Length ? array[index] : null;
+}
 
 /// <summary>
 /// Client → server: history of some sensors. Either the last <see cref="WindowSeconds"/>, or (v3) the range
@@ -142,6 +187,14 @@ public sealed record RestartSensorsRequest : IProtocolMessage;
 /// doesn't say, is refused: a restart must not come as a surprise.</param>
 [MessagePackObject]
 public sealed record RestartCoolerUsbRequest([property: Key(0)] long? SentUnixMs = null) : IProtocolMessage;
+
+/// <summary>
+/// Client → server (appended after 0.3.0 within v4): what to work out at every reading and keep with the history, instead of
+/// what was asked for before. Send it only to a collector whose status has <see cref="CollectorStatusMessage.CalculatedHistory"/>;
+/// taken only from a client that may change things (as <see cref="SetConfigRequest"/>), never answered.
+/// </summary>
+[MessagePackObject]
+public sealed record SetCalculatedRequest([property: Key(0)] CalculatedColumn[] Columns) : IProtocolMessage;
 
 /// <summary>
 /// Server → client (appended in 0.3.0 within v4): whether the cooler's USB connection may be restarted now, and how the last
@@ -249,6 +302,8 @@ public enum CoolerPumpAlarm
 /// <summary>
 /// Client → server: change collector settings. Null fields are left unchanged. With <see cref="Persist"/> the
 /// collector also writes the result to collector.json, so it survives a restart.
+/// <see cref="MemoryTemperaturesEnabled"/> and <see cref="GpuEnabled"/> were appended after 0.3.0, still protocol 4: an older
+/// collector skips them (it doesn't send them in its status either, so the app shows no switch).
 /// </summary>
 [MessagePackObject]
 public sealed record SetConfigRequest(
@@ -256,7 +311,9 @@ public sealed record SetConfigRequest(
     [property: Key(1)] bool? StorageEnabled,
     [property: Key(2)] bool? NetworkEnabled,
     [property: Key(3)] bool? ControllersEnabled = null,
-    [property: Key(4)] bool Persist = false) : IProtocolMessage;
+    [property: Key(4)] bool Persist = false,
+    [property: Key(5)] bool? MemoryTemperaturesEnabled = null,
+    [property: Key(6)] bool? GpuEnabled = null) : IProtocolMessage;
 
 /// <summary>
 /// Server → client: the collector's current settings and how it's running. Sent after Hello and after every
@@ -268,6 +325,10 @@ public sealed record SetConfigRequest(
 /// <see cref="RestartSensorsRequest"/>; older ones never send it, so the app hides its button.
 /// <see cref="HourlyHistory"/> (appended in 0.3.0, still protocol 4) is true from a collector that answers history requests
 /// from its hourly files too, up to a year; others, early 0.3.0 builds among them, only reach back as far as their minutes.
+/// <see cref="MemoryTemperaturesEnabled"/> and <see cref="GpuEnabled"/> (appended after 0.3.0, still protocol 4) are null from an
+/// older collector, which can't switch them.
+/// <see cref="CalculatedHistory"/> (appended after 0.3.0, still protocol 4) is true from a collector that takes
+/// <see cref="SetCalculatedRequest"/>.
 /// </summary>
 [MessagePackObject]
 public sealed record CollectorStatusMessage(
@@ -285,7 +346,10 @@ public sealed record CollectorStatusMessage(
     [property: Key(11)] bool DiskHistory = false,
     [property: Key(12)] string? ChangesRefused = null,
     [property: Key(13)] bool CanRestartSensors = false,
-    [property: Key(14)] bool HourlyHistory = false) : IProtocolMessage;
+    [property: Key(14)] bool HourlyHistory = false,
+    [property: Key(15)] bool? MemoryTemperaturesEnabled = null,
+    [property: Key(16)] bool? GpuEnabled = null,
+    [property: Key(17)] bool CalculatedHistory = false) : IProtocolMessage;
 
 /// <summary>Server → client: health of each source, so the UI can show "PawnIO missing" etc.</summary>
 [MessagePackObject]

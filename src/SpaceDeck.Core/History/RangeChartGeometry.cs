@@ -10,6 +10,9 @@ public readonly record struct RangeScaleTick(double Value, string Text);
 /// <summary>A chart's vertical scale. Values are in the sensor's base unit (°C), texts in the unit the app shows.</summary>
 public sealed record RangeScale(double Low, double High, IReadOnlyList<RangeScaleTick> Ticks)
 {
+    /// <summary>The unit a transfer rate's scale is written in (<see cref="UnitFormatter.RateUnitOf"/>); null for other kinds.</summary>
+    public int? RateUnit { get; init; }
+
     /// <summary>0 at the bottom, 1 at the top; values outside stay at the edge.</summary>
     public double PositionOf(double value) => Math.Clamp((value - Low) / (High - Low), 0, 1);
 }
@@ -37,6 +40,15 @@ public sealed record RangeMarkGroup(long AtUnixMs, HistoryMarkKind Kind, IReadOn
 public static class RangeChartGeometry
 {
     private const double FixedStep = 25;
+
+    /// <summary>A reading so little outside a fixed scale is drawn at its edge, less than a line's width away: 100.1 °C doesn't squeeze the whole chart.</summary>
+    private const double FixedSlack = 1;
+
+    /// <summary>The same for a zoomed scale, where a small movement of the readings is a large one on the chart.</summary>
+    private const double SteadyZoomShare = 0.15;
+
+    /// <summary>A longer scale stays until the readings are this share of it below its next smaller end.</summary>
+    private const double SteadyShare = 0.05;
 
     private const long Second = 1000;
     private const long Minute = 60 * Second;
@@ -67,8 +79,10 @@ public static class RangeChartGeometry
     /// </summary>
     /// <param name="zooms">Fit the scale to the readings instead, for those that move within a narrow range (coolant).</param>
     /// <param name="maxTicks">How many texts have room.</param>
+    /// <param name="limit">The highest limit, which has its place on the scale too, unless it zooms; NaN = none.</param>
     public static RangeScale Scale(
-        SensorKind kind, double lowest, double highest, bool zooms = false, int maxTicks = 5, TemperatureUnit unit = TemperatureUnit.Celsius, IFormatProvider? culture = null)
+        SensorKind kind, double lowest, double highest, bool zooms = false, int maxTicks = 5, TemperatureUnit unit = TemperatureUnit.Celsius, IFormatProvider? culture = null,
+        double limit = double.NaN)
     {
         culture ??= CultureInfo.CurrentCulture;
         maxTicks = Math.Max(2, maxTicks);
@@ -78,12 +92,13 @@ public static class RangeChartGeometry
             (lowest, highest) = (0, 0);
         }
 
+        var top = hasReadings && !zooms && double.IsFinite(limit) ? Math.Max(highest, limit) : highest;
         var isFixed = kind is SensorKind.Temperature or SensorKind.Load or SensorKind.Control or SensorKind.Level or SensorKind.Humidity;
-        if (isFixed && !(zooms && hasReadings) && lowest >= -100 && highest <= 200)
+        if (isFixed && !(zooms && hasReadings) && lowest >= -100 && top <= 200)
         {
             // Quarters of the base unit: 0, 25, 50 … °C is 32, 77, 122 … °F, the ends every other scale of the app has.
-            var low = Math.Floor(Math.Min(0, lowest) / FixedStep) * FixedStep;
-            var high = Math.Ceiling(Math.Max(100, highest) / FixedStep) * FixedStep;
+            var low = Math.Floor(Math.Min(0, lowest + FixedSlack) / FixedStep) * FixedStep;
+            var high = Math.Ceiling(Math.Max(100, top > highest ? top : highest - FixedSlack) / FixedStep) * FixedStep;
             var step = FixedStep;
             while ((high - low) / step > maxTicks && step < 100) // one more has room: 125 is better than 150
             {
@@ -95,16 +110,14 @@ public static class RangeChartGeometry
             return Ticks(low, high, step, ShownUnit.Of(kind, unit, high), culture);
         }
 
-        var shown = ShownUnit.Of(kind, unit, Math.Max(Math.Abs(lowest), Math.Abs(highest)));
+        highest = top;
+        var shown = ShownUnit.Of(kind, unit, Math.Max(Math.Abs(lowest), Math.Abs(highest)), nextUnitFrom: 1000);
         var from = shown.ToShown(lowest);
         var to = shown.ToShown(highest);
         if (zooms && hasReadings)
         {
-            // Not so close that a flicker of a tenth looks like a storm.
             var middle = (from + to) / 2;
-            var least = kind is SensorKind.Temperature or SensorKind.TemperatureDifference
-                ? Math.Max(unit == TemperatureUnit.Fahrenheit ? 9 : 5, Math.Abs(middle) * 1e-6)
-                : Math.Max(Math.Abs(middle) * 0.05, 1e-6);
+            var least = LeastSpan(kind, unit, middle);
             if (to - from < least)
             {
                 var floor = lowest >= 0 ? Math.Min(from, shown.ToShown(0)) : double.NegativeInfinity;
@@ -136,10 +149,125 @@ public static class RangeChartGeometry
         return Ticks(shown.ToBase(start), shown.ToBase(end), niceStep / shown.Factor, shown, culture);
     }
 
+    /// <summary>
+    /// The scale for new readings of the same chart. It grows at once, but gets shorter only when the readings are clearly
+    /// inside the shorter one: a peak that comes, goes and wavers around a round number would make the whole chart jump to and fro.
+    /// </summary>
+    /// <param name="before">The scale until now, for the same kind, unit, zoom and number of ticks; null = none.</param>
+    public static RangeScale SteadyScale(
+        RangeScale? before, SensorKind kind, double lowest, double highest, bool zooms = false, int maxTicks = 5, TemperatureUnit unit = TemperatureUnit.Celsius,
+        IFormatProvider? culture = null, double limit = double.NaN)
+    {
+        var scale = Scale(kind, lowest, highest, zooms, maxTicks, unit, culture, limit);
+        if (before is null)
+        {
+            return scale;
+        }
+
+        if (!double.IsFinite(lowest) || !double.IsFinite(highest))
+        {
+            return before; // nothing is drawn: no reason to change
+        }
+
+        if (zooms && kind != SensorKind.Throughput)
+        {
+            return SteadyZoom(before, kind, lowest, highest, maxTicks, unit, culture ?? CultureInfo.CurrentCulture);
+        }
+
+        var top = !zooms && double.IsFinite(limit) ? Math.Max(highest, limit) : highest;
+        if ((lowest < before.Low && scale.Low < before.Low) || (top > before.High && scale.High > before.High))
+        {
+            return scale;
+        }
+
+        // Would they still need the old one if they were a little further apart?
+        var room = SteadyShare * (before.High - before.Low);
+        var wider = Scale(
+            kind, scale.Low > before.Low ? lowest - room : lowest, scale.High < before.High ? highest + room : highest, zooms, maxTicks, unit, culture, limit);
+        return wider.Low <= before.Low && wider.High >= before.High ? before : scale;
+    }
+
+    /// <summary>
+    /// A new zoomed scale has <see cref="SteadyShare"/> of its length free on each side, so readings that waver by less than that
+    /// never leave it. It gives way to a shorter one only when that would do for readings <see cref="SteadyZoomShare"/> further apart
+    /// as well: then it can't be the wavering that made it so long. Both together: after it grew once, wavering readings don't move it again.
+    /// </summary>
+    private static RangeScale SteadyZoom(RangeScale before, SensorKind kind, double lowest, double highest, int maxTicks, TemperatureUnit unit, IFormatProvider culture)
+    {
+        var shown = ShownUnit.Of(kind, unit, Math.Max(Math.Abs(lowest), Math.Abs(highest)));
+        var (from, to) = (shown.ToShown(lowest), shown.ToShown(highest));
+        var least = LeastSpan(kind, unit, (from + to) / 2);
+        if (to - from < least)
+        {
+            (from, to) = (((from + to) / 2) - (least / 2), ((from + to) / 2) + (least / 2));
+        }
+
+        // Volts don't go below 0; but where they did, 0 is no end that holds.
+        var floor = lowest >= 0 && before.Low >= 0 && kind is not (SensorKind.Temperature or SensorKind.TemperatureDifference) ? 0 : double.NegativeInfinity;
+        if (lowest >= before.Low && highest <= before.High)
+        {
+            var (low, high) = (shown.ToShown(before.Low), shown.ToShown(before.High));
+            var step = (high - low) / Math.Max(1, before.Ticks.Count - 1);
+            var room = SteadyZoomShare * (high - low);
+            var wider = Fit(from - room, to + room, floor, maxTicks);
+            var little = step * 1e-6;
+            if (wider.Step >= step - little)
+            {
+                // Not closer, but perhaps without the steps at an end that nothing needs any more; from there it may be closer after all.
+                var (cutLow, cutHigh) = (Math.Max(low, wider.Low), Math.Min(high, wider.High));
+                return wider.Step > step + little || cutHigh - cutLow > high - low - little ? before
+                    : SteadyZoom(Ticks(shown.ToBase(cutLow), shown.ToBase(cutHigh), step / shown.Factor, shown, culture), kind, lowest, highest, maxTicks, unit, culture);
+            }
+        }
+
+        var fit = Fit(from, to, floor, maxTicks);
+        return Ticks(shown.ToBase(fit.Low), shown.ToBase(fit.High), fit.Step / shown.Factor, shown, culture);
+    }
+
+    /// <summary>
+    /// The smallest round step that is enough for the readings and their room. Readings further apart never get a smaller one, nor
+    /// with the same step a shorter scale.
+    /// </summary>
+    private static (double Low, double High, double Step) Fit(double from, double to, double floor, int maxTicks)
+    {
+        var most = Math.Max(2, maxTicks - 1); // one step can't hold readings on both sides of 0
+        for (var step = NiceStep((to - from) / most); ; step = NiceStep(step * 1.01))
+        {
+            var (low, high) = (Down(Math.Max(floor, from)), Up(to));
+            while (high - low <= most)
+            {
+                var room = SteadyShare * (high - low) * step;
+                var (lower, higher) = (Down(Math.Max(floor, from - room)), Up(to + room));
+                if (lower >= low && higher <= high)
+                {
+                    return (low * step, high * step, step);
+                }
+
+                (low, high) = (Math.Min(low, lower), Math.Max(high, higher));
+            }
+
+            double Down(double value) => Math.Floor((value / step) + 1e-9);
+            double Up(double value) => Math.Ceiling((value / step) - 1e-9);
+        }
+    }
+
+    /// <summary>A zoomed scale isn't shorter than this, in the shown unit: not so close that a flicker of a tenth looks like a storm.</summary>
+    private static double LeastSpan(SensorKind kind, TemperatureUnit unit, double middle) =>
+        kind is SensorKind.Temperature or SensorKind.TemperatureDifference
+            ? Math.Max(unit == TemperatureUnit.Fahrenheit ? 9 : 5, Math.Abs(middle) * 1e-6)
+            : Math.Max(Math.Abs(middle) * 0.05, 1e-6);
+
     /// <summary>A reading as it stands on the chart: "88 °C", "142 W", "1.212 V".</summary>
     /// <param name="isFine">With a decimal for temperatures: a zoomed scale shows tenths.</param>
-    public static string ValueText(SensorKind kind, double value, TemperatureUnit unit = TemperatureUnit.Celsius, bool isFine = false, IFormatProvider? culture = null)
+    /// <param name="rateUnit">The scale's (<see cref="RangeScale.RateUnit"/>): a rate near it is written in it, not as 1,010 KB/s beside an axis in MB/s.</param>
+    public static string ValueText(
+        SensorKind kind, double value, TemperatureUnit unit = TemperatureUnit.Celsius, bool isFine = false, IFormatProvider? culture = null, int? rateUnit = null)
     {
+        if (kind == SensorKind.Throughput && double.IsFinite(value))
+        {
+            return UnitFormatter.Rate((float)value, UnitFormatter.RateUnitOf((float)value, rateUnit), culture);
+        }
+
         int? decimals = kind switch
         {
             SensorKind.Temperature => isFine ? 1 : 0,
@@ -151,12 +279,20 @@ public static class RangeChartGeometry
         return UnitFormatter.Format(kind, (float)value, decimals, unit, culture);
     }
 
-    /// <summary>"Warns at 85 °C", "Critical from 95 °C".</summary>
-    public static string LimitText(SensorKind kind, double value, bool isCritical, TemperatureUnit unit = TemperatureUnit.Celsius, IFormatProvider? culture = null)
+    /// <summary>"Warns at 85 °C", "Critical from 95 °C", "Warns at or below 500 RPM".</summary>
+    public static string LimitText(SensorKind kind, double value, bool isCritical, TemperatureUnit unit = TemperatureUnit.Celsius, IFormatProvider? culture = null, bool isBelow = false)
     {
-        culture ??= CultureInfo.CurrentCulture;
+        return $"{(isBelow ? isCritical ? "Critical at or below" : "Warns at or below" : isCritical ? "Critical from" : "Warns at")} {LimitValueText(kind, value, unit, culture)}";
+    }
+
+    /// <summary>The limit alone, "85 °C" or "≤ 500 RPM": beside its sign, where there is no room for the words.</summary>
+    public static string ShortLimitText(SensorKind kind, double value, TemperatureUnit unit = TemperatureUnit.Celsius, IFormatProvider? culture = null, bool isBelow = false) =>
+        (isBelow ? "≤ " : "") + LimitValueText(kind, value, unit, culture);
+
+    private static string LimitValueText(SensorKind kind, double value, TemperatureUnit unit, IFormatProvider? culture)
+    {
         var shown = ShownUnit.Of(kind, unit, Math.Abs(value));
-        return $"{(isCritical ? "Critical from" : "Warns at")} {shown.WithUnit(shown.ToShown(value).ToString("#,0.###", culture))}";
+        return shown.WithUnit(shown.ToShown(value).ToString("#,0.###", culture ?? CultureInfo.CurrentCulture));
     }
 
     /// <summary>The times to print below a chart, on round times of the clock and the calendar, at most about <paramref name="maxTicks"/>.</summary>
@@ -424,7 +560,7 @@ public static class RangeChartGeometry
             ticks[i] = new RangeScaleTick(value, i == count ? shown.WithUnit(text) : text); // the unit once, at the top
         }
 
-        return new RangeScale(low, high, ticks);
+        return new RangeScale(low, high, ticks) { RateUnit = shown.RateUnit };
     }
 
     /// <summary>1, 2, 2.5 or 5 × 10^n, the smallest that is at least <paramref name="step"/>.</summary>
@@ -448,22 +584,25 @@ public static class RangeChartGeometry
     }
 
     /// <summary>How the app shows values of a kind: shown = base × Factor + Offset.</summary>
-    private readonly record struct ShownUnit(double Factor, double Offset, string Unit)
+    private readonly record struct ShownUnit(double Factor, double Offset, string Unit, int? RateUnit = null)
     {
         /// <param name="largest">The largest value on the scale: it decides between KB/s and MB/s.</param>
-        public static ShownUnit Of(SensorKind kind, TemperatureUnit unit, double largest)
+        /// <param name="nextUnitFrom">
+        /// 1000 for a scale: up to 1,023 KB/s it would end at 1,500 KB/s, and at 1,024 already at 1 MB/s, so the line would jump.
+        /// </param>
+        public static ShownUnit Of(SensorKind kind, TemperatureUnit unit, double largest, double nextUnitFrom = 1024)
         {
             if (kind == SensorKind.Throughput)
             {
                 string[] units = ["B/s", "KB/s", "MB/s", "GB/s"];
                 var power = 0;
-                while (largest >= 1024 && power < units.Length - 1)
+                while (largest >= nextUnitFrom && power < units.Length - 1)
                 {
                     largest /= 1024;
                     power++;
                 }
 
-                return new ShownUnit(1 / Math.Pow(1024, power), 0, units[power]);
+                return new ShownUnit(1 / Math.Pow(1024, power), 0, units[power], power);
             }
 
             var text = UnitFormatter.Format(kind, 1, unit, CultureInfo.InvariantCulture);

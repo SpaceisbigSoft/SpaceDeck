@@ -9,6 +9,9 @@ public enum DashboardStarter
     TallScreen,
     SquareScreen,
     Empty,
+
+    /// <summary>"All devices": a <see cref="WidgetType.Devices"/> tile for each.</summary>
+    AllDevices,
 }
 
 /// <summary>What the starters need to know about a sensor (the app maps its live sensors to this).</summary>
@@ -19,8 +22,9 @@ public enum DashboardStarter
 /// <param name="Runs">A fan that turns now: it comes first where there is no room for all.</param>
 /// <param name="IsDriven">A fan whose duty is known (<see cref="CoolingFan"/>).</param>
 /// <param name="HasTurned">A fan that has been seen turning; null = not known yet.</param>
+/// <param name="HasDelivered">It has given a reading at least once; an ASUS board's "Water In" without a probe never does.</param>
 public sealed record StarterSensor(string Id, string HardwareId, string HardwareName, HardwareKind HardwareKind, SensorKind Kind,
-    string OriginalName, string Name, bool IsExtra = false, bool Runs = false, bool IsDriven = false, bool? HasTurned = null);
+    string OriginalName, string Name, bool IsExtra = false, bool Runs = false, bool IsDriven = false, bool? HasTurned = null, bool HasDelivered = true);
 
 /// <summary>A ready-made dashboard, and in words what it does without on this PC.</summary>
 /// <param name="Missing">Parts it would show that this PC has no readings for.</param>
@@ -54,6 +58,7 @@ public static class DashboardStarters
         DashboardStarter.WideScreen => "Wide small screen",
         DashboardStarter.TallScreen => "Tall small screen",
         DashboardStarter.SquareScreen => "Square cooler screen",
+        DashboardStarter.AllDevices => "Devices",
         _ => "Dashboard",
     };
 
@@ -75,7 +80,8 @@ public static class DashboardStarters
     }
 
     /// <param name="screen">The screen to lay it out for; null = the one the starter is made for.</param>
-    public static StarterResult Create(DashboardStarter starter, IReadOnlyList<StarterSensor> sensors, DashboardScreen? screen = null)
+    /// <param name="devices">For <see cref="DashboardStarter.AllDevices"/>: the cards of all devices; null while they aren't all known. Then it is one tile, which is replaced later (<see cref="DeviceTiles.Replace"/>).</param>
+    public static StarterResult Create(DashboardStarter starter, IReadOnlyList<StarterSensor> sensors, DashboardScreen? screen = null, IReadOnlyList<DeviceCard>? devices = null)
     {
         ArgumentNullException.ThrowIfNull(sensors);
         var doc = new DashboardDocument { Name = NameOf(starter), Screen = screen?.Clone() ?? ScreenOf(starter) };
@@ -84,6 +90,19 @@ public static class DashboardStarters
         var result = new StarterResult(doc, missing, noRoom);
         if (starter == DashboardStarter.Empty)
         {
+            return result;
+        }
+
+        if (starter == DashboardStarter.AllDevices)
+        {
+            doc.Screen = null; // it takes the height it needs, which no small screen has
+            var all = new TileSpec { Type = WidgetType.Devices, ColSpan = GridLayout.Columns, RowSpan = 16 };
+            doc.Tiles.Add(all);
+            if (devices is { Count: > 0 })
+            {
+                DeviceTiles.Replace(doc, all, devices, []);
+            }
+
             return result;
         }
 
@@ -305,28 +324,28 @@ public static class DashboardStarters
     /// </summary>
     private static List<Part> GraphicsCards(IReadOnlyList<StarterSensor> sensors, List<string> leftOut)
     {
-        var all = GpusByImportance(sensors).Where(g => g.Any(s => s.Kind is SensorKind.Temperature or SensorKind.Load or SensorKind.Power or SensorKind.SmallData)).ToList();
-        var shown = all.Where((g, i) => i == 0 || g.Any(s => s.Kind == SensorKind.Temperature)).ToList();
+        var all = GpusByImportance(sensors).Where(g => CardRows(g).Count > 0).ToList();
+        var shown = all.Where((g, i) => i == 0 || (g.Any(s => s.Kind == SensorKind.Temperature) && !GpuNames.IsAmdIntegrated(g[0].HardwareName))).ToList();
         leftOut.AddRange(all.Except(shown).Select(g => g[0].HardwareName));
         return [.. shown.Select(g => new Part("gpu", g[0].HardwareName, CardRows(g), g[0].HardwareId, g[0].HardwareName))];
     }
 
     private static List<(string, PartReading)> CardRows(List<StarterSensor> card)
     {
-        bool Any(SensorKind kind) => card.Any(s => s.Kind == kind);
+        bool Any(SensorKind kind, IEnumerable<string> names) => card.Any(s => s.Kind == kind && names.Contains(s.OriginalName, StringComparer.OrdinalIgnoreCase));
         return Rows(
-            ("temp", "Temperature", SensorKind.Temperature, Any(SensorKind.Temperature)),
+            ("temp", "Temperature", SensorKind.Temperature, Any(SensorKind.Temperature, CoolerScreenLayout.GpuTemperatureNames)),
             ("hotspot", "Hot spot", SensorKind.Temperature, card.Any(s => s.Kind == SensorKind.Temperature && Is(s, "GPU Hot Spot"))),
-            ("load", "Load", SensorKind.Load, Any(SensorKind.Load)),
+            ("load", "Load", SensorKind.Load, Any(SensorKind.Load, ["GPU Core", "D3D 3D"])),
             ("vram", "VRAM used", SensorKind.SmallData, card.Any(s => s.Kind == SensorKind.SmallData && (Is(s, "GPU Memory Used") || Is(s, "D3D Dedicated Memory Used")))),
-            ("power", "Power", SensorKind.Power, Any(SensorKind.Power)));
+            ("power", "Power", SensorKind.Power, Any(SensorKind.Power, GpuNames.PowerOrCoreNames)));
     }
 
     /// <summary>The coolant, the pump and the driven fans, as the section finds them: without headers where nothing turns.</summary>
     private static Part? Cooling(IReadOnlyList<StarterSensor> sensors)
     {
         var fans = sensors.Where(s => s is { Kind: SensorKind.Fan, IsExtra: false } && s.HardwareKind != HardwareKind.Gpu).ToList();
-        var chosen = CoolingParts.Choose([.. fans.Select(f => new CoolingFan(f.OriginalName, f.HardwareKind == HardwareKind.Cooler, f.IsDriven, f.HasTurned))]);
+        var chosen = CoolingParts.Choose([.. fans.Select(f => new CoolingFan(f.OriginalName, f.HardwareKind == HardwareKind.Cooler, f.IsDriven, f.HasTurned, f.Name))]);
         List<(string, PartReading)> rows = [];
         if (Coolant(sensors) is not null)
         {
@@ -359,25 +378,22 @@ public static class DashboardStarters
             : null;
 
     private static List<List<StarterSensor>> GpusByImportance(IReadOnlyList<StarterSensor> sensors) =>
-        [.. sensors.Where(s => s.HardwareKind == HardwareKind.Gpu)
-            .GroupBy(s => s.HardwareId)
-            .OrderByDescending(g => g.Any(s => s.Kind == SensorKind.Temperature))
-            .ThenByDescending(g => g.Count())
-            .Select(g => g.ToList())];
+        GpuOrder.MainFirst(sensors.Where(s => s.HardwareKind == HardwareKind.Gpu), s => new GpuSensor(s.HardwareId, s.HardwareName, s.Kind, s.OriginalName));
 
     /// <summary>A card's hot spot, or its temperature when it reports none.</summary>
     private static StarterSensor? HotSpot(List<StarterSensor> card) =>
         card.FirstOrDefault(s => s.Kind == SensorKind.Temperature && Is(s, "GPU Hot Spot"))
-        ?? Pick(card, HardwareKind.Gpu, SensorKind.Temperature, CoolerScreenLayout.GpuTemperatureNames);
+        ?? Pick(card.Where(s => CoolerScreenLayout.IsGpuTemperature(s.OriginalName)), HardwareKind.Gpu, SensorKind.Temperature, CoolerScreenLayout.GpuTemperatureNames);
 
     /// <summary>The coolant's own temperature; another one of the cooler may not be the liquid's.</summary>
     private static StarterSensor? Coolant(IReadOnlyList<StarterSensor> sensors) =>
-        sensors.Where(s => s is { Kind: SensorKind.Temperature, IsExtra: false, HardwareKind: HardwareKind.Cooler or HardwareKind.SuperIo or HardwareKind.EmbeddedController } && CoolingParts.IsCoolant(s.OriginalName))
+        sensors.Where(s => s is { Kind: SensorKind.Temperature, IsExtra: false, HardwareKind: HardwareKind.Cooler or HardwareKind.SuperIo or HardwareKind.EmbeddedController }
+                && CoolingParts.IsCoolant(s.OriginalName) && (s.HardwareKind == HardwareKind.Cooler || s.HasDelivered))
             .OrderBy(s => s.HardwareKind == HardwareKind.Cooler ? 0 : 1).FirstOrDefault();
 
-    /// <summary>The cooler's own pump speed before the motherboard's.</summary>
+    /// <summary>The cooler's own pump speed before the motherboard's; not a header where nothing has ever turned.</summary>
     private static StarterSensor? Pump(IReadOnlyList<StarterSensor> sensors) =>
-        sensors.Where(s => s.Kind == SensorKind.Fan && Has(s, "Pump")).OrderByDescending(s => s.HardwareKind == HardwareKind.Cooler).FirstOrDefault();
+        sensors.Where(s => s.Kind == SensorKind.Fan && PumpNames.IsPump(s.OriginalName, s.Name) && (s.HardwareKind == HardwareKind.Cooler || s.HasTurned != false)).OrderByDescending(s => s.HardwareKind == HardwareKind.Cooler).FirstOrDefault();
 
     private static bool HasMemoryUsed(IReadOnlyList<StarterSensor> sensors) =>
         sensors.Any(s => s is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Data } && Has(s, "Used") && !s.HardwareName.Contains("Virtual", StringComparison.OrdinalIgnoreCase));
@@ -391,7 +407,8 @@ public static class DashboardStarters
     private static StarterSensor? Pick(IEnumerable<StarterSensor> sensors, HardwareKind hardware, SensorKind kind, IReadOnlyList<string> names)
     {
         var all = sensors.Where(s => s.HardwareKind == hardware && s.Kind == kind).ToList();
-        return names.Select(n => all.FirstOrDefault(s => Is(s, n))).FirstOrDefault(s => s is not null) ?? all.FirstOrDefault(s => !s.IsExtra);
+        return names.Select(n => all.FirstOrDefault(s => Is(s, n))).FirstOrDefault(s => s is not null) ?? all.FirstOrDefault(s => !s.IsExtra
+            && !(hardware == HardwareKind.Cpu && kind == SensorKind.Temperature && CpuTemperatures.IsOtherPart(s.OriginalName)));
     }
 
     private static bool Is(StarterSensor sensor, string name) => sensor.OriginalName.Equals(name, StringComparison.OrdinalIgnoreCase);

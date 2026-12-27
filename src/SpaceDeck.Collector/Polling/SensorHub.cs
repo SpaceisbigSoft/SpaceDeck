@@ -1,5 +1,6 @@
 using SpaceDeck.Collector.Stability;
 using SpaceDeck.Collector.Storage;
+using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 
@@ -39,11 +40,18 @@ public sealed class SensorHub
     {
         History = new HistoryStore(historyCapacity);
         Disk = disk;
+        _calculated = disk is null ? null : new CalculatedColumns(disk.Folder);
         CrashRing = crashRing;
         _pollIntervalMs = CollectorOptions.ClampInterval(pollIntervalMs);
     }
 
     public HistoryStore History { get; }
+
+    /// <summary>Kept with the history only; null without one on disk (samples in memory give the same results from the inputs).</summary>
+    private readonly CalculatedColumns? _calculated;
+
+    /// <summary>What to work out and keep from the next reading on (<see cref="SetCalculatedRequest"/>).</summary>
+    internal void RequestCalculated(CalculatedColumn[]? columns) => _calculated?.Request(columns);
 
     /// <summary>Long history on disk (null when disabled or unavailable).</summary>
     public DiskHistory? Disk { get; }
@@ -53,7 +61,8 @@ public sealed class SensorHub
 
     /// <summary>
     /// The values being published now repeat an earlier poll's, because a hardware read is late (<see cref="ISensorSource.IsRepeating"/>).
-    /// For a check that must not rest on old numbers; asked from <see cref="ValuesPublished"/>.
+    /// For the check of the pump header, which must not rest on old numbers; asked from <see cref="ValuesPublished"/>. The
+    /// plugin's repeats don't count here: it doesn't read that header, and goes quiet just when a cooler restarts.
     /// </summary>
     internal bool IsRepeating { get; set; }
 
@@ -216,7 +225,9 @@ public sealed class SensorHub
                     request.PollIntervalMs is null ? n.PollIntervalMs : null,
                     request.StorageEnabled is null ? n.StorageEnabled : null,
                     request.NetworkEnabled is null ? n.NetworkEnabled : null,
-                    request.ControllersEnabled is null ? n.ControllersEnabled : null);
+                    request.ControllersEnabled is null ? n.ControllersEnabled : null,
+                    MemoryTemperaturesEnabled: request.MemoryTemperaturesEnabled is null ? n.MemoryTemperaturesEnabled : null,
+                    GpuEnabled: request.GpuEnabled is null ? n.GpuEnabled : null);
                 _pendingForNow = n == new SetConfigRequest(null, null, null) ? null : n;
             }
         }
@@ -228,7 +239,9 @@ public sealed class SensorHub
         later.StorageEnabled ?? e.StorageEnabled,
         later.NetworkEnabled ?? e.NetworkEnabled,
         later.ControllersEnabled ?? e.ControllersEnabled,
-        later.Persist);
+        later.Persist,
+        later.MemoryTemperaturesEnabled ?? e.MemoryTemperaturesEnabled,
+        later.GpuEnabled ?? e.GpuEnabled);
 
     /// <summary>Asks the poll thread to close and reopen the hardware sources ("Restart sensors"); several asks count once.</summary>
     public void RequestRestartSensors()
@@ -291,17 +304,24 @@ public sealed class SensorHub
             _latestValues = null;
         }
 
-        string[] ids = [.. catalog.Sensors.Select(s => s.Id)];
-        History.SetSensors(ids);
-        SaveToDisk(disk => disk.SetSensors(ids));
+        SetHistorySensors(catalog);
 
         CrashRing?.SetSensors(catalog); // queues only; the recorder's timer writes
         Raise(CatalogChanged, catalog);
     }
 
+    private void SetHistorySensors(SensorCatalog catalog)
+    {
+        string[] ids = [.. catalog.Sensors.Select(s => s.Id)];
+        ids = _calculated?.SetSensors(ids) ?? ids;
+        History.SetSensors(ids);
+        SaveToDisk(disk => disk.SetSensors(ids));
+    }
+
     /// <param name="trace">Told which step runs, for the log lines about slow polls.</param>
     internal void PublishValues(ValuesMessage values, PollTrace? trace = null)
     {
+        SensorCatalog catalog;
         lock (_lock)
         {
             if (values.CatalogVersion != _catalog.Version)
@@ -310,14 +330,23 @@ public sealed class SensorHub
             }
 
             _latestValues = values;
+            catalog = _catalog;
         }
 
         trace?.Begin("history");
-        History.Append(values.TimestampUnixMs, values.Values);
+        if (_calculated?.TakeChange() == true)
+        {
+            SetHistorySensors(catalog);
+        }
+
+        // A value shown again while a read is late is no reading: the history has a gap there.
+        var read = values.ReadValues();
+        var row = _calculated?.With(read, values) ?? read;
+        History.Append(values.TimestampUnixMs, row);
         trace?.Begin("disk");
-        SaveToDisk(disk => disk.Append(values.TimestampUnixMs, values.Values));
+        SaveToDisk(disk => disk.Append(values.TimestampUnixMs, row));
         trace?.Begin("ring");
-        CrashRing?.Append(values.TimestampUnixMs, values.Values);
+        CrashRing?.Append(values.TimestampUnixMs, read);
         trace?.Begin("clients");
         Raise(ValuesPublished, values);
     }

@@ -26,6 +26,9 @@ public sealed partial class PartLook : ObservableObject, IDisposable
     /// <summary>A cooling group's headers that may still change sides: not read yet, or nothing has turned there.</summary>
     private List<(SensorItem Fan, bool? HasTurned)> _openHeaders = [];
 
+    /// <summary>A cooling group's inputs for a coolant probe that haven't given a reading yet.</summary>
+    private List<SensorItem> _openProbes = [];
+
     internal PartLook(SectionPlan plan, TileSpec spec, SensorStore store)
     {
         _spec = spec;
@@ -127,6 +130,7 @@ public sealed partial class PartLook : ObservableObject, IDisposable
         _sticks = plan.Kind == Sections.Memory ? [.. rows.Select(r => r.Sensor).Where(s => s.Kind == SensorKind.Temperature)] : [];
         _openHeaders = [.. plan.Rows.SelectMany(r => r.Values).OfType<SensorItem>().Where(s => s.Kind == SensorKind.Fan).Concat(plan.UnusedFans)
             .Select(f => (f, Sections.HasTurned(f))).Where(f => f.Item2 != true)];
+        _openProbes = plan.Kind != Sections.Cooling ? [] : [.. _store.Sensors.Where(s => Sections.IsCoolingGroupCoolant(s) && !s.HasDelivered)];
         State = WorstState();
         ScaleNote = FindScaleNote();
     }
@@ -145,12 +149,7 @@ public sealed partial class PartLook : ObservableObject, IDisposable
         {
             Sensor = sensor,
             AutomaticName = plan.AutomaticName,
-            ShortLabel = IsOwnName() ? null : StatusNames.ShortBoardPump,
         };
-
-        // Only our own long name for the board's header has a short form, not one the user gave.
-        bool IsOwnName() => !StatusNames.IsPumpHeader(sensor.Kind, sensor.HardwareKind, sensor.OriginalName) || label != StatusNames.Pump(sensor.HardwareKind)
-            || _spec.Labels?.ContainsKey(plan.Key) == true || (sensor.IsRenamed && sensor.Name == label);
     }
 
     private PartCoreGroup? Group(string key, IReadOnlyList<SectionRowPlan> rows)
@@ -229,7 +228,7 @@ public sealed partial class PartLook : ObservableObject, IDisposable
     /// </summary>
     internal void CheckHeaders()
     {
-        if (!_openHeaders.Any(h => Sections.HasTurned(h.Fan) != h.HasTurned))
+        if (!_openHeaders.Any(h => Sections.HasTurned(h.Fan) != h.HasTurned) && !_openProbes.Any(p => p.HasDelivered))
         {
             return;
         }
@@ -370,11 +369,6 @@ public sealed record PartRow(string Key, string Label, ReadingBar Bar, bool Show
 
     /// <summary>What it is called without a rename (<see cref="SectionRowPlan.AutomaticName"/>).</summary>
     public string AutomaticName { get; init; } = Key;
-
-    /// <summary>"Board pump" for "Motherboard pump", where that would shrink the bars; null for names without a short form.</summary>
-    public string? ShortLabel { get; init; }
-
-    public bool HasShortLabel => ShortLabel is not null;
 }
 
 /// <summary>The cores of one kind.</summary>

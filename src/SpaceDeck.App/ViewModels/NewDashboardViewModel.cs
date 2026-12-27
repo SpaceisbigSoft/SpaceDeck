@@ -46,6 +46,7 @@ public sealed partial class NewDashboardViewModel : ObservableObject
         _monitors = monitors ?? [];
         Choices =
         [
+            Choice(DashboardStarter.AllDevices, "A tile for every part of this PC, with graphs. Move and resize them as you like"),
             Choice(DashboardStarter.WideScreen, "1920 × 480. In its own window it fills a monitor of this size"),
             Choice(DashboardStarter.TallScreen, "480 × 1920. In its own window it fills a monitor of this size"),
             Choice(DashboardStarter.SquareScreen, "480 × 480"),
@@ -120,7 +121,7 @@ public sealed partial class NewDashboardViewModel : ObservableObject
     private StarterChoice Choice(DashboardStarter starter, string description)
     {
         var result = DefaultDashboard.CreateStarter(starter, _sensors);
-        var available = result.Document.Tiles.Any(t => t.Type is WidgetType.Section or WidgetType.BigNumber);
+        var available = result.Document.Tiles.Any(t => t.Type is WidgetType.Section or WidgetType.BigNumber || (t.Type == WidgetType.Devices && _sensors.Count > 0));
         return new StarterChoice(starter, DashboardStarters.NameOf(starter), description,
             available ? result.LeftOutText
                 : _sensors.Count == 0 ? "SpaceDeck has no readings yet. Wait for the first ones, then open this again."

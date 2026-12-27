@@ -18,7 +18,7 @@ public class LostReadingsTests
     public void TheMark_AgreesWithTheStatusLine(HardwareKind kind, string hardware, string? source, SourceStatus status, bool isProblem)
     {
         SourceStatusEntry[] sources = source is null ? [] : [new(source, status, "x")];
-        Assert.Equal(isProblem, LostReadings.IsProblem(kind, hardware, sources));
+        Assert.Equal(isProblem, LostReadings.IsProblem(kind, hardware, SensorKind.Temperature, sources, null));
 
         var now = new DateTime(2026, 12, 22, 22, 42, 0);
         var line = StatusPicker.Pick(new StatusInput
@@ -29,4 +29,13 @@ public class LostReadingsTests
         Assert.Contains("No coolant reading", line.Text, StringComparison.Ordinal); // said either way
         Assert.Equal(isProblem, line.Severity == StatusSeverity.Warning);
     }
+
+    [Theory]
+    [InlineData(false, SensorKind.Temperature, false)]
+    [InlineData(false, SensorKind.Load, true)] // the switch is only for the modules' temperatures
+    [InlineData(true, SensorKind.Temperature, true)]
+    [InlineData(null, SensorKind.Temperature, true)] // an older collector
+    public void AMemoryTemperatureThatIsSwitchedOff_IsNoProblem(bool? isOn, SensorKind kind, bool isProblem) =>
+        Assert.Equal(isProblem, LostReadings.IsProblem(HardwareKind.Memory, "lhm:/memory/dimm/1", kind, [],
+            new CollectorStatusMessage(1000, true, true, false, 3600, true, true, "x", null, MemoryTemperaturesEnabled: isOn)));
 }

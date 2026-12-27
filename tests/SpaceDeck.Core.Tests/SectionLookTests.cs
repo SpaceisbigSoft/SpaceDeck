@@ -179,7 +179,7 @@ public class SectionLookTests
         Assert.Equal(["CPU package", "GPU", "Coolant", "Pump"], Titles(picks, false));
         Assert.Equal(["CPU package", "Coolant", "GPU core", "Cooler pump"], Titles(picks, true));
         Assert.Equal(["CPU package", "Coolant", "Cooler pump"], Titles(picks with { Gpu = null }, true));
-        Assert.Equal("Motherboard pump", Titles(picks with { Pump = S("header", HardwareKind.SuperIo, SensorKind.Fan, "Pump Fan") }, true)[^1]);
+        Assert.Equal("Board pump", Titles(picks with { Pump = S("header", HardwareKind.SuperIo, SensorKind.Fan, "Pump Fan") }, true)[^1]);
         Assert.Equal(["Coolant", "GPU core"], Titles(picks with { Cpu = null, Pump = null }, true));
     }
 

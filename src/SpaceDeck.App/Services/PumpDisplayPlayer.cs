@@ -17,9 +17,9 @@ namespace SpaceDeck.App.Services;
 internal sealed record PumpDisplayPlayback(string DesignId, ScreenMotion Motion, int Rotation, int Quality, int Width, int Height, PixelGrowth GrowsWith = PixelGrowth.LoadAndTemperature);
 
 /// <summary>What a frame said, for the status line.</summary>
-/// <param name="Picture">Upright and frozen; null when nobody looks at it.</param>
+/// <param name="Picture">Upright and frozen.</param>
 /// <param name="IsAtRest">A growing display without the reading it grows with: it stands still, though other readings go on.</param>
-internal sealed record PumpDisplayFrame(BitmapSource? Picture, int Bytes, double FramesPerSecond, bool IsStopped, bool IsAtRest = false);
+internal sealed record PumpDisplayFrame(BitmapSource Picture, int Bytes, double FramesPerSecond, bool IsStopped, bool IsAtRest = false);
 
 /// <summary>
 /// Moves a ready-made display (<see cref="ArtAnimator"/>, or <see cref="PixelBitmap"/> for a growing one) on one cooler screen: draws, encodes and sends every frame on its own
@@ -195,6 +195,7 @@ internal sealed class PumpDisplayPlayer
 
                     if (jpeg is null)
                     {
+                        lastReport = -ReportEvery; // the next one sent is reported at once: until then the last picture counts as old
                         Post(() => _onProblem("This display doesn't fit in a 256 KiB picture: choose a lower quality.", null));
                     }
                     else if (!token.IsCancellationRequested && TrySend(jpeg, token))
@@ -210,6 +211,10 @@ internal sealed class PumpDisplayPlayer
                             var report = new PumpDisplayFrame(Upright(shown), jpeg.Length, meter.FramesPerSecond(now), isStopped, IsResting(input));
                             Post(() => _onFrame(report));
                         }
+                    }
+                    else
+                    {
+                        lastReport = -ReportEvery;
                     }
                 }
 

@@ -17,6 +17,9 @@ public enum ReadingStateKind
     /// <summary>The device is gone.</summary>
     NotFound,
 
+    /// <summary>The user switched off reading this kind of device (<see cref="Status.SwitchedOffGroups"/>): nothing to look for or to replace.</summary>
+    SwitchedOff,
+
     /// <summary>A tile without a sensor.</summary>
     NotChosen,
 }
@@ -26,7 +29,7 @@ public enum ReadingStateKind
 /// with the methods here instead of writing the words again.
 /// </summary>
 /// <param name="Text">The full words, e.g. "No reading since 9:14 PM"; empty for <see cref="ReadingStateKind.Live"/>.</param>
-/// <param name="Device">With <see cref="ReadingStateKind.NotFound"/>: the missing device's short name ("RTX 3060 Ti"); null when it was never seen.</param>
+/// <param name="Device">With <see cref="ReadingStateKind.NotFound"/> and <see cref="ReadingStateKind.SwitchedOff"/>: the missing device's short name ("RTX 3060 Ti"); null when it was never seen.</param>
 public sealed record ReadingState(ReadingStateKind Kind, string Text, string? Device = null)
 {
     public static ReadingState Live { get; } = new(ReadingStateKind.Live, "");
@@ -69,6 +72,10 @@ public sealed record ReadingState(ReadingStateKind Kind, string Text, string? De
     /// <param name="device">The missing device's short name, or null.</param>
     public static ReadingState NotFound(string? device) =>
         new(ReadingStateKind.NotFound, "Not found", string.IsNullOrWhiteSpace(device) ? null : device);
+
+    /// <param name="device">The device's short name, or null.</param>
+    public static ReadingState SwitchedOff(string? device) =>
+        new(ReadingStateKind.SwitchedOff, "Switched off", string.IsNullOrWhiteSpace(device) ? null : device);
 
     /// <summary>All readings stopped: "No readings since 9:14 PM".</summary>
     public static string NoReadingsSince(DateTime last, DateTime now, Func<DateTime, string> time) => "No readings since " + Since(last, now, time);

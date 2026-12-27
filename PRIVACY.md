@@ -11,6 +11,8 @@ turn on one of the optional features below, and each of those only talks to the 
   alerts of the last year, switches of the fan profile, logs).
 - **Other people with an account on this PC can read** the history, crash reports and logs in `%ProgramData%\SpaceDeck`
   (not change them), and the live readings. `%AppData%\SpaceDeck` belongs to your own account.
+- **When reading the hardware gets stuck,** the collector's log names the three programs that used the processor most
+  in those seconds.
 - **Crash reports:** after a blue screen or a sudden restart SpaceDeck saves the readings of the minutes before, the stop
   code and the name of Windows' own memory dump, if there is one. It doesn't copy that dump. Hardware errors come from
   Windows' System log.

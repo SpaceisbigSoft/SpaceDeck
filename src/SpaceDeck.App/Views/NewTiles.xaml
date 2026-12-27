@@ -9,10 +9,16 @@
   <!--
     The new look of the dashboard tiles: "New.Tile.<WidgetType>", picked by TileTemplateSelector. A kind without one here
     keeps its classic template. The data is the tile's TileViewModel; ReadingBar has each reading's state, scale and texts.
-    Sizes fit the tiles as they are (246 and 160 px wide, 4 rows of 48 px); nothing moves when a state changes, so symbols
+    Sizes fit the tiles as they are at least (246 and 160 px wide, 4 rows of 48 px); nothing moves when a state changes, so symbols
     and value columns keep their room. Everything here comes from this file or by DynamicResource: it loads on its own.
   -->
   <t:VisibleWhenConverter x:Key="New.VisibleWhen" />
+  <v:StretchedConverter x:Key="New.Stretched" />
+
+  <!-- A card for every device; also in the classic look, where a dashboard with it can come from the new one. -->
+  <DataTemplate x:Key="New.Tile.Devices">
+    <v:DevicesView />
+  </DataTemplate>
 
   <!-- ── Shared styles ── -->
   <Style x:Key="New.Frame" TargetType="Border">
@@ -57,8 +63,25 @@
 
   <Style x:Key="New.Title" TargetType="TextBlock" BasedOn="{StaticResource New.Label}">
     <Setter Property="Text" Value="{Binding Title}" />
-    <Setter Property="ToolTip" Value="{Binding Title}" />
+    <Setter Property="ToolTip" Value="{Binding FullTitle}" />
     <Setter Property="Visibility" Value="{Binding HasTitle, Converter={StaticResource New.VisibleWhen}}" />
+  </Style>
+
+  <!-- In a c:TileName, which shortens it by itself. -->
+  <Style x:Key="New.Name" TargetType="TextBlock" BasedOn="{StaticResource New.Title}">
+    <Setter Property="Text" Value="" />
+    <Setter Property="TextTrimming" Value="None" />
+  </Style>
+
+  <!-- A number tile's: beside it the symbol's room with its word's gap (27 px), and the word. A narrow tile has no word for a warning. -->
+  <Style x:Key="New.NumberName" TargetType="c:TileName">
+    <Setter Property="Beside" Value="27" />
+    <Setter Property="Words" Value="{Binding Reading.Bar.StateWords}" />
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding IsNarrow}" Value="True">
+        <Setter Property="Words" Value="{Binding Reading.Bar.CalmWord}" />
+      </DataTrigger>
+    </Style.Triggers>
   </Style>
 
   <!-- A list's heading: 5 px to the first row. -->
@@ -104,17 +127,21 @@
   <!-- ── One reading's ruler with its texts. DataContext: a ReadingBar. ── -->
   <DataTemplate x:Key="New.RulerWithTexts">
     <StackPanel>
-      <c:Ruler x:Name="Bar" Height="20" Value="{Binding Position}" Mark="{Binding Mark}" State="{Binding State}" Fill="{Binding Fill, Mode=OneTime}"
+      <c:Ruler x:Name="Bar" Height="20" Value="{Binding Position}" Marks="{Binding Marks}" State="{Binding State}" Fill="{Binding Fill, Mode=OneTime}"
                Visibility="{Binding HasRuler, Converter={StaticResource New.VisibleWhen}}" />
       <c:DeviationRuler Height="20" Nominal="{Binding Nominal, Mode=OneTime}" Value="{Binding Position}" State="{Binding State}" Fill="{Binding Fill, Mode=OneTime}"
                         Visibility="{Binding IsDeviation, Converter={StaticResource New.VisibleWhen}}" />
-      <c:RulerLabels x:Name="Texts" Mark="{Binding Mark}">
+      <c:RulerLabels x:Name="Texts" Mark="{Binding WordsMark}">
         <TextBlock Text="{Binding MinimumText}" Style="{StaticResource New.Small}" />
         <TextBlock Text="{Binding MaximumText}" Style="{StaticResource New.Small}" />
         <TextBlock Text="{Binding MiddleText}" Style="{StaticResource New.Small}" />
         <TextBlock Text="{Binding LimitText}" Style="{StaticResource New.SmallStrong}"
                    Visibility="{Binding IsDeviation, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}" />
         <TextBlock Text="{Binding ShortLimitText}" Style="{StaticResource New.SmallStrong}"
+                   Visibility="{Binding IsDeviation, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}" />
+        <TextBlock Text="{Binding ShortestLimitText}" Style="{StaticResource New.SmallStrong}"
+                   Visibility="{Binding IsDeviation, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}" />
+        <TextBlock c:RulerLabels.EndsAt="{Binding FirstLimitMark}" Text="{Binding FirstLimitText}" Style="{StaticResource New.SmallStrong}"
                    Visibility="{Binding IsDeviation, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}" />
       </c:RulerLabels>
     </StackPanel>
@@ -129,14 +156,14 @@
 
   <!-- ── Words in place of a number: no reading, waiting, not found. DataContext: the tile. ── -->
   <DataTemplate x:Key="New.NoValue">
-    <StackPanel>
+    <c:TileStack>
       <DockPanel MinHeight="19">
         <!-- Two rows have no room for large words. -->
         <TextBlock x:Name="SmallWord" DockPanel.Dock="Right" Text="{Binding StateWord}" Style="{StaticResource New.Text}" Margin="8,0,0,0" Visibility="Collapsed" />
-        <TextBlock Style="{StaticResource New.Title}" />
+        <c:TileName Text="{Binding Title}" Style="{StaticResource New.NumberName}"><TextBlock Style="{StaticResource New.Name}" /></c:TileName>
       </DockPanel>
       <Viewbox x:Name="Word" Margin="0,13,0,9" HorizontalAlignment="Right" StretchDirection="DownOnly">
-        <TextBlock Text="{Binding StateWord}" Style="{StaticResource New.Hero}" FontSize="{DynamicResource Skin.Size.Large}" />
+        <TextBlock x:Name="LargeWord" Text="{Binding StateWord}" Style="{StaticResource New.Hero}" FontSize="{DynamicResource Skin.Size.Large}" />
       </Viewbox>
       <c:Ruler x:Name="Line" Height="20" />
       <DockPanel Margin="0,1,0,0">
@@ -153,7 +180,7 @@
         </Border>
         <TextBlock x:Name="Words" Text="{Binding StateLine}" ToolTip="{Binding StateLine}" Style="{StaticResource New.SmallStrong}" VerticalAlignment="Center" />
       </DockPanel>
-    </StackPanel>
+    </c:TileStack>
     <DataTemplate.Triggers>
       <DataTrigger Binding="{Binding IsNarrow}" Value="True">
         <Setter TargetName="Line" Property="Visibility" Value="Collapsed" />
@@ -182,6 +209,14 @@
       <DataTrigger Binding="{Binding IsVeryShort}" Value="True">
         <Setter TargetName="Word" Property="Visibility" Value="Collapsed" />
         <Setter TargetName="SmallWord" Property="Visibility" Value="Visible" />
+      </DataTrigger>
+      <!-- Its graphics card is gone: the status line says so, with the buttons for all its tiles. -->
+      <DataTrigger Binding="{Binding IsQuiet}" Value="True">
+        <Setter TargetName="Line" Property="Visibility" Value="Collapsed" />
+        <Setter TargetName="LargeWord" Property="FontSize" Value="{DynamicResource Skin.Size.Heading}" />
+        <Setter TargetName="LargeWord" Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
+        <Setter TargetName="SmallWord" Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
+        <Setter TargetName="Words" Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
       </DataTrigger>
     </DataTemplate.Triggers>
   </DataTemplate>
@@ -259,36 +294,45 @@
 
   <!-- ── Big number ── -->
   <DataTemplate x:Key="New.Number">
-    <StackPanel Background="Transparent" ToolTip="{Binding Reading.Bar.ToolTip}">
+    <c:TileStack Background="Transparent" ToolTip="{Binding Reading.Bar.ToolTip}">
       <DockPanel MinHeight="19">
-        <ContentPresenter DockPanel.Dock="Right" Content="{Binding Reading.Bar}" ContentTemplate="{StaticResource New.StateCorner}" />
-        <TextBlock Style="{StaticResource New.Title}" />
+        <ContentPresenter DockPanel.Dock="Right" VerticalAlignment="Top" Content="{Binding Reading.Bar}" ContentTemplate="{StaticResource New.StateCorner}" />
+        <c:TileName Text="{Binding Title}" Style="{StaticResource New.NumberName}"><TextBlock Style="{StaticResource New.Name}" /></c:TileName>
       </DockPanel>
-      <!-- The digits' own empty space above lies over the title's line. -->
+      <!-- The digits' own empty space above lies over the title's line; low and peak beside a small number stay below it. -->
       <Grid Margin="0,-8,0,0">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
-        <StackPanel VerticalAlignment="Bottom" Margin="0,0,8,1" ToolTip="{Binding Reading.Bar.ExtremesToolTip}"
+        <StackPanel VerticalAlignment="Bottom" Margin="0,8,8,1" ToolTip="{Binding Reading.Bar.ExtremesToolTip}"
                     Visibility="{Binding ShowMinMax, Converter={StaticResource New.VisibleWhen}}">
-          <TextBlock Text="{Binding Reading.Bar.PeakText}" Style="{StaticResource New.Small}" />
+          <Grid>
+            <TextBlock Text="{Binding Reading.Bar.RoomPeak}" Style="{StaticResource New.Small}" Visibility="Hidden" />
+            <TextBlock Text="{Binding Reading.Bar.PeakText}" Style="{StaticResource New.Small}" />
+          </Grid>
           <TextBlock Text="{Binding Reading.Bar.LowText}" Style="{StaticResource New.Small}" />
         </StackPanel>
-        <!-- A long value ("2,910 RPM" in a narrow tile) gets smaller instead of being cut off. -->
+        <!-- A long value ("2,910 RPM" in a narrow tile) gets smaller instead of being cut off: by what the widest one needs,
+             not by what it is now, or 999 and 1,012 RPM would differ in size and move the bar. -->
         <Viewbox Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Bottom" StretchDirection="DownOnly">
-          <TextBlock Style="{StaticResource New.Hero}" FontSize="{Binding HeroSize}"><Run
-                     Text="{Binding Reading.Bar.Number, Mode=OneWay}" /><Run
-                     Text="{Binding Reading.Bar.Unit, Mode=OneWay}" FontSize="{Binding UnitSize}" Foreground="{DynamicResource Skin.TextMuted}" /></TextBlock>
+          <Grid Margin="{Binding HeroMargin}">
+            <TextBlock Style="{StaticResource New.Hero}" FontSize="{Binding HeroSize}" Visibility="Hidden"><Run
+                       Text="{Binding Reading.Bar.RoomNumber, Mode=OneWay}" /><Run
+                       Text="{Binding Reading.Bar.RoomUnit, Mode=OneWay}" FontSize="{Binding UnitSize}" /></TextBlock>
+            <TextBlock Style="{StaticResource New.Hero}" FontSize="{Binding HeroSize}" HorizontalAlignment="Right"><Run
+                       Text="{Binding Reading.Bar.Number, Mode=OneWay}" /><Run
+                       Text="{Binding Reading.Bar.Unit, Mode=OneWay}" FontSize="{Binding UnitSize}" Foreground="{DynamicResource Skin.TextMuted}" /></TextBlock>
+          </Grid>
         </Viewbox>
       </Grid>
       <ContentPresenter Content="{Binding Reading.Bar}" ContentTemplate="{StaticResource New.RulerWithTexts}" />
-    </StackPanel>
+    </c:TileStack>
   </DataTemplate>
 
   <DataTemplate x:Key="New.Tile.BigNumber">
     <Border Style="{StaticResource New.Frame}">
-      <ContentControl Content="{Binding}" Focusable="False">
+      <ContentControl Content="{Binding}" Focusable="False" Margin="{Binding ContentMargin}">
         <ContentControl.Style>
           <Style TargetType="ContentControl">
             <Setter Property="ContentTemplate" Value="{StaticResource New.Number}" />
@@ -303,7 +347,7 @@
     </Border>
   </DataTemplate>
 
-  <!-- ── Title left, symbol and value right: the first line of the trend and bar tiles ── -->
+  <!-- ── Title left, symbol and value right: the first line of the trend tiles; the value alone also of the bar tiles ── -->
   <DataTemplate x:Key="New.TileValue">
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
       <c:StateMark Size="12" State="{Binding Bar.State}" HasNotice="{Binding Bar.HasNotice}" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -324,7 +368,26 @@
 
   <DataTemplate x:Key="New.TitleAndValue">
     <DockPanel MinHeight="19">
-      <ContentPresenter DockPanel.Dock="Right" Margin="8,0,0,0" Content="{Binding Reading}" ContentTemplate="{StaticResource New.TileValue}" />
+      <Border DockPanel.Dock="Right">
+        <Border.Style>
+          <Style TargetType="Border">
+            <!-- While there is no symbol, the name has its room too (18 px): "Board pump" beside "2,910 RPM". The value doesn't move. -->
+            <Setter Property="Margin" Value="-10,0,0,0" />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding Reading.Bar.HasNotice}" Value="True">
+                <Setter Property="Margin" Value="8,0,0,0" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding Reading.Bar.State}" Value="Warning">
+                <Setter Property="Margin" Value="8,0,0,0" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding Reading.Bar.State}" Value="Critical">
+                <Setter Property="Margin" Value="8,0,0,0" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </Border.Style>
+        <ContentPresenter Content="{Binding Reading}" ContentTemplate="{StaticResource New.TileValue}" />
+      </Border>
       <TextBlock Style="{StaticResource New.Title}" />
     </DockPanel>
   </DataTemplate>
@@ -333,24 +396,8 @@
   <DataTemplate x:Key="New.Tile.Sparkline">
     <Border Style="{StaticResource New.Frame}">
       <DockPanel Background="Transparent" ToolTip="{Binding Reading.Bar.ToolTip}">
-        <!-- In a card a small tile is too narrow for both: the number stands below its name, which may take two lines. -->
-        <c:SideBySidePanel DockPanel.Dock="Top" MinHeight="19" Gap="8" RowGap="0" Steady="12">
-          <TextBlock>
-            <TextBlock.Style>
-              <Style TargetType="TextBlock" BasedOn="{StaticResource New.Title}">
-                <Setter Property="Text" Value="{Binding LineTitle}" />
-                <Style.Triggers>
-                  <!-- Three rows or less have no line to spare. -->
-                  <DataTrigger Binding="{Binding IsShort}" Value="False">
-                    <Setter Property="TextWrapping" Value="Wrap" />
-                    <Setter Property="MaxHeight" Value="44" />
-                  </DataTrigger>
-                </Style.Triggers>
-              </Style>
-            </TextBlock.Style>
-          </TextBlock>
-          <ContentPresenter Content="{Binding Reading}" ContentTemplate="{StaticResource New.TileValue}" HorizontalAlignment="Right" />
-        </c:SideBySidePanel>
+        <!-- The value stays on the first line and the name gives way, so the graphs of a row start level. -->
+        <ContentPresenter DockPanel.Dock="Top" Content="{Binding}" ContentTemplate="{StaticResource New.TitleAndValue}" />
         <!-- "No reading" stands above; the tile's tooltip has the whole sentence. -->
         <TextBlock DockPanel.Dock="Bottom" Text="{Binding SinceLine}" Style="{StaticResource New.SmallStrong}" Margin="0,4,0,0"
                    Visibility="{Binding SinceLine, Converter={StaticResource New.VisibleWhen}}" />
@@ -359,7 +406,7 @@
                    Text="{Binding Reading.Bar.PeakText, Mode=OneWay}" /><Run Text="   " /><Run
                    Text="{Binding Reading.Bar.LowText, Mode=OneWay}" /></TextBlock>
         <c:TrendGraph Margin="0,7,0,0" Lines="{Binding TrendLines}" WindowSeconds="{Binding WindowSeconds}"
-                      Minimum="{Binding Reading.Bar.Minimum}" Maximum="{Binding Reading.Bar.Maximum}" Limit="{Binding Reading.Bar.Mark}" LimitText="{Binding Reading.Bar.ShortLimitText}"
+                      Minimum="{Binding Reading.Bar.Minimum}" Maximum="{Binding Reading.Bar.Maximum}" Limit="{Binding Reading.Bar.Mark}" LimitText="{Binding Reading.Bar.MarkText}"
                       MinimumText="{Binding Reading.Bar.MinimumText}" MaximumText="{Binding Reading.Bar.MaximumText}" />
       </DockPanel>
     </Border>
@@ -368,8 +415,11 @@
   <!-- ── Bar ── -->
   <DataTemplate x:Key="New.Tile.Bar">
     <Border Style="{StaticResource New.Frame}">
-      <StackPanel Background="Transparent" ToolTip="{Binding Reading.Bar.ToolTip}">
-        <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource New.TitleAndValue}" />
+      <c:TileStack Background="Transparent" ToolTip="{Binding Reading.Bar.ToolTip}">
+        <DockPanel MinHeight="19">
+          <ContentPresenter DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Top" Content="{Binding Reading}" ContentTemplate="{StaticResource New.TileValue}" />
+          <c:TileName Text="{Binding Title}"><TextBlock Style="{StaticResource New.Name}" /></c:TileName>
+        </DockPanel>
         <!-- 2 px up: two rows just hold it inside a card's margins. -->
         <ContentPresenter Margin="0,-2,0,0" Content="{Binding Reading.Bar}" ContentTemplate="{StaticResource New.RulerWithTexts}" />
         <TextBlock Text="{Binding SinceLine}" Style="{StaticResource New.SmallStrong}" Margin="0,4,0,0"
@@ -381,7 +431,7 @@
                      Text="{Binding Reading.Bar.PeakText, Mode=OneWay}" /><Run Text="   " /><Run
                      Text="{Binding Reading.Bar.LowText, Mode=OneWay}" /></TextBlock>
         </Border>
-      </StackPanel>
+      </c:TileStack>
     </Border>
   </DataTemplate>
 
@@ -391,7 +441,7 @@
       <DockPanel Background="Transparent" ToolTip="{Binding Reading.Bar.ToolTip}">
         <DockPanel DockPanel.Dock="Top" MinHeight="19">
           <ContentPresenter DockPanel.Dock="Right" Content="{Binding Reading.Bar}" ContentTemplate="{StaticResource New.StateCorner}" />
-          <TextBlock Style="{StaticResource New.Title}" />
+          <c:TileName Text="{Binding Title}"><TextBlock Style="{StaticResource New.Name}" /></c:TileName>
         </DockPanel>
         <TextBlock DockPanel.Dock="Bottom" Text="{Binding StateLine}" Style="{StaticResource New.SmallStrong}" HorizontalAlignment="Center"
                    TextAlignment="Center" TextWrapping="Wrap" TextTrimming="None"
@@ -450,8 +500,14 @@
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" SharedSizeGroup="RowValue" />
       </Grid.ColumnDefinitions>
-      <TextBlock Text="{Binding Name}" Style="{StaticResource New.Label}" VerticalAlignment="Center"
-                 MaxWidth="{Binding DataContext.RowLabelWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+      <TextBlock Text="{Binding Name}" Style="{StaticResource New.Label}" VerticalAlignment="Center">
+        <TextBlock.MaxWidth>
+          <MultiBinding Converter="{StaticResource New.Stretched}">
+            <Binding Path="DataContext.RowLabelWidth" RelativeSource="{RelativeSource AncestorType=ItemsControl}" />
+            <Binding Path="(c:DashboardGridPanel.Stretch)" RelativeSource="{RelativeSource Self}" />
+          </MultiBinding>
+        </TextBlock.MaxWidth>
+      </TextBlock>
       <c:StateMark Size="12" Grid.Column="1" State="{Binding Bar.State}" HasNotice="{Binding Bar.HasNotice}" VerticalAlignment="Center" Margin="6,0,9,0" />
       <c:Ruler Grid.Column="2" VerticalAlignment="Center" Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
                Visibility="{Binding Bar.HasRuler, Converter={StaticResource New.VisibleWhen}}" />
@@ -506,8 +562,14 @@
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" SharedSizeGroup="RowValue" />
       </Grid.ColumnDefinitions>
-      <TextBlock Text="{Binding Name, Mode=OneTime}" Style="{StaticResource New.Label}" VerticalAlignment="Center"
-                 MaxWidth="{Binding DataContext.RowLabelWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+      <TextBlock Text="{Binding Name, Mode=OneTime}" Style="{StaticResource New.Label}" VerticalAlignment="Center">
+        <TextBlock.MaxWidth>
+          <MultiBinding Converter="{StaticResource New.Stretched}">
+            <Binding Path="DataContext.RowLabelWidth" RelativeSource="{RelativeSource AncestorType=ItemsControl}" />
+            <Binding Path="(c:DashboardGridPanel.Stretch)" RelativeSource="{RelativeSource Self}" />
+          </MultiBinding>
+        </TextBlock.MaxWidth>
+      </TextBlock>
       <TextBlock Grid.Column="3" Text="{Binding State.ShortText, Mode=OneTime}" Style="{StaticResource New.Text}" Foreground="{DynamicResource Skin.TextFaint}"
                  Margin="12,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center" />
     </Grid>
@@ -635,7 +697,7 @@
     <Border Style="{StaticResource New.Frame}">
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource New.ListTitle}" />
-        <TextBlock DockPanel.Dock="Top" Text="No per-core sensors found yet." Style="{StaticResource New.SmallStrong}"
+        <TextBlock DockPanel.Dock="Top" Text="{Binding NoCoresText, Mode=OneTime}" Style="{StaticResource New.SmallStrong}"
                    Visibility="{Binding HasNoCores, Converter={StaticResource New.VisibleWhen}}" />
         <c:ScrollStop AutomationProperties.Name="{Binding Title}">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">

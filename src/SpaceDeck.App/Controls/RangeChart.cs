@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using SpaceDeck.App.Services;
@@ -37,7 +38,9 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
 
     public static readonly DependencyProperty ZoomsScaleProperty = Register(nameof(ZoomsScale), false);
 
-    public static readonly DependencyProperty LimitsProperty = Register<IReadOnlyList<RangeChartLimit>?>(nameof(Limits), null);
+    public static readonly DependencyProperty LimitsProperty = Register<IReadOnlyList<RangeChartLimit>?>(nameof(Limits), null, affectsMeasure: true);
+
+    public static readonly DependencyProperty PageLimitsProperty = Register<IReadOnlyList<RangeLimitText>?>(nameof(PageLimits), null, affectsMeasure: true);
 
     public static readonly DependencyProperty MarksProperty = Register<IReadOnlyList<HistoryMark>?>(nameof(Marks), null, affectsMeasure: true);
 
@@ -59,9 +62,9 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
 
     public static readonly DependencyProperty TextBrushProperty = Register<Brush>(nameof(TextBrush), Brushes.Black);
 
-    public static readonly DependencyProperty LabelFontProperty = Register(nameof(LabelFont), new FontFamily("Segoe UI"));
+    public static readonly DependencyProperty LabelFontProperty = Register(nameof(LabelFont), new FontFamily("Segoe UI"), affectsMeasure: true);
 
-    public static readonly DependencyProperty LabelSizeProperty = Register(nameof(LabelSize), 12d);
+    public static readonly DependencyProperty LabelSizeProperty = Register(nameof(LabelSize), 12d, affectsMeasure: true);
 
     public static readonly DependencyProperty LineThicknessProperty = Register(nameof(LineThickness), 1.5);
 
@@ -78,11 +81,10 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     /// <summary>How strong the lowest-to-highest band is.</summary>
     private const double BandOpacity = 0.25;
 
-    /// <summary>The scale's column in text sizes: the same in every chart, so that times line up from chart to chart.</summary>
-    private const double AxisInTextSizes = 5.6;
-
-    private const double RightEdge = 10;
     private const double DotRadius = 3;
+
+    /// <summary>Free beside words.</summary>
+    private const double Side = 3;
 
     /// <summary>So near a line the pointer means it.</summary>
     private const double NearLine = 14;
@@ -100,6 +102,10 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
 
     private readonly UIElementCollection _children;
     private readonly RangeChartOverlay _overlay;
+
+    /// <summary>Where the limits' words are, for their tooltip.</summary>
+    private readonly RangeChartOverlay _limitArea;
+    private List<LimitWords> _limitWords = [];
     private readonly List<RangeMarkButton> _marks = [];
 
     private RangeLineData[]? _data;
@@ -107,9 +113,14 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     private DrawnLines? _drawn;
     private double _drawnUnit;
 
-    /// <summary>Which place each text has, by sensor or limit, for the plot and piece of time they were chosen in.</summary>
-    private readonly Dictionary<object, int> _places = [];
+    /// <summary>Which place the words of each highest point have, by sensor and whether they name it, for the plot and piece of time they were chosen in.</summary>
+    private readonly Dictionary<(string SensorId, bool HasName), int> _places = [];
     private (RangeBox Plot, long From, long Length) _placesFor;
+
+    /// <summary>The scale on screen and what it is for, so that it doesn't jump while readings come in.</summary>
+    private RangeScale? _scale;
+    private (SensorKind Kind, TemperatureUnit Unit, bool Zooms, int MaxTicks, string Sensors) _scaleFor;
+    private (long From, long Length) _scaleTime;
 
     private Point _pointer = new(double.NaN, double.NaN);
     private RangeSelection? _selection;
@@ -124,6 +135,8 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     {
         _children = new UIElementCollection(this, this);
         _overlay = new RangeChartOverlay(DrawOverlay);
+        _limitArea = new RangeChartOverlay(dc => dc.DrawRectangle(Brushes.Transparent, null, new Rect(_limitArea!.RenderSize))) { IsHitTestVisible = true };
+        _children.Add(_limitArea);
         _children.Add(_overlay);
         for (var i = 0; i < SeriesCount; i++)
         {
@@ -206,6 +219,13 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         set => SetValue(LimitsProperty, value);
     }
 
+    /// <summary>The limits of every chart on the page: all keep the same room right of the plot. Null = this chart stands alone.</summary>
+    public IReadOnlyList<RangeLimitText>? PageLimits
+    {
+        get => (IReadOnlyList<RangeLimitText>?)GetValue(PageLimitsProperty);
+        set => SetValue(PageLimitsProperty, value);
+    }
+
     /// <summary>Null = no room for them above the plot; an empty list keeps the room.</summary>
     public IReadOnlyList<HistoryMark>? Marks
     {
@@ -279,6 +299,20 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
 
     double IPixelGridElement.DrawnUnit => _drawnUnit;
 
+    /// <summary>For tests: the plot, and the limits with the place of their words.</summary>
+    internal RangeBox? PlotBox => _layout?.Plot;
+
+    internal IReadOnlyList<LimitWords> ShownLimits => _limitWords;
+
+    /// <summary>Where the words of the highest points and the readout were drawn last.</summary>
+    internal List<RangeBox> PeakBoxes { get; } = [];
+
+    internal Rect ReadoutBox { get; private set; }
+
+    internal Rect LimitArea => LayoutInformation.GetLayoutSlot(_limitArea);
+
+    internal string? LimitTip => _limitArea.ToolTip as string;
+
     protected override int VisualChildrenCount => _children?.Count ?? 0;
 
     protected override IEnumerator LogicalChildren => _children?.GetEnumerator() ?? Enumerable.Empty<object>().GetEnumerator();
@@ -314,7 +348,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     protected override Size MeasureOverride(Size availableSize)
     {
         var width = double.IsInfinity(availableSize.Width) ? 400 : availableSize.Width;
-        SetMarks(width - AxisWidth - RightEdge);
+        SetMarks(width - AxisWidth - MarginFor(width));
         foreach (UIElement child in _children)
         {
             child.Measure(availableSize);
@@ -327,6 +361,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     {
         _drawnUnit = PixelGrid.UnitOf(this);
         _layout = Layout.Of(this, finalSize);
+        ArrangeLimits();
         _overlay.InvalidateVisual();
         _overlay.Arrange(new Rect(finalSize));
         foreach (var mark in _marks)
@@ -339,7 +374,12 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         return finalSize;
     }
 
-    private double AxisWidth => Math.Round(Math.Max(1, LabelSize) * AxisInTextSizes);
+    private double AxisWidth => RangeMargin.AxisFor(LabelSize);
+
+    /// <summary>The room right of the plot, for the words of the limits.</summary>
+    private double MarginFor(double width) => RangeMargin.WidthFor(
+        PageLimits ?? (Limits ?? []).Where(l => double.IsFinite(l.Value)).Select(l => RangeLimitText.Of(l, Kind, TemperatureUnit)),
+        width, LabelFont, LabelSize, VisualTreeHelper.GetDpi(this).PixelsPerDip);
 
     private double StripHeight => Marks is null ? 0 : RangeMarkButton.HitSize + 2;
 
@@ -425,12 +465,13 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
 
         PixelGrid.PushCorner(dc);
         DrawGrid(dc, layout);
-        var taken = DrawGaps(dc, layout);
+        var limits = _limitWords;
+        List<RangeBox> taken = [];
+        DrawGaps(dc, layout, taken);
         DrawMarkLines(dc, layout);
-        var limits = LimitsOfActive().Select(l => (Limit: l, Y: Snap(layout.Y(l.Value)))).Where(l => l.Limit.Value >= layout.Scale.Low && l.Limit.Value <= layout.Scale.High).ToList();
-        foreach (var (limit, y) in limits)
+        foreach (var words in limits)
         {
-            dc.DrawLine(PenOf(BrushOfLimit(limit), Hair, [3, 3]), new Point(layout.Plot.Left, y), new Point(layout.Plot.Right, y));
+            dc.DrawLine(PenOf(BrushOfLimit(words.Limit), Hair, [3, 3]), new Point(layout.Plot.Left, words.Y), new Point(layout.Plot.Right, words.Y));
         }
 
         var drawn = _drawn is { } old && old.IsFor(layout, Data) ? old : _drawn = new DrawnLines(layout, Data);
@@ -479,9 +520,9 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
             var x = Snap(layout.X(tick.AtUnixMs));
             dc.DrawLine(pen, new Point(x, tick.StartsPeriod ? plot.Top : plot.Bottom), new Point(x, plot.Bottom + (tick.StartsPeriod ? layout.TextHeight : 4)));
             var text = Text(tick.Text, LabelBrush);
-            var left = tick.StartsPeriod ? x + 4 : Math.Max(plot.Left, Math.Min(x - (text.Width / 2), plot.Right + RightEdge - text.Width));
+            var left = tick.StartsPeriod ? x + 4 : Math.Max(plot.Left, Math.Min(x - (text.Width / 2), plot.Right + RangeMargin.Least - text.Width));
             var box = new RangeBox(left - 4, 0, text.Width + 8, 1);
-            if (left + text.Width <= plot.Right + RightEdge && !taken.Exists(box.Overlaps))
+            if (left + text.Width <= plot.Right + RangeMargin.Least && !taken.Exists(box.Overlaps))
             {
                 taken.Add(box);
                 dc.DrawText(text, new Point(left, plot.Bottom + 5));
@@ -489,13 +530,12 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         }
     }
 
-    /// <returns>Where its words stand.</returns>
-    private List<RangeBox> DrawGaps(DrawingContext dc, Layout layout)
+    /// <param name="taken">Where words stand; the gaps' words are added.</param>
+    private void DrawGaps(DrawingContext dc, Layout layout, List<RangeBox> taken)
     {
-        var taken = new List<RangeBox>();
         if (Data.Length == 0)
         {
-            return taken; // nothing picked is not a gap
+            return; // nothing picked is not a gap
         }
 
         foreach (var gap in layout.Gaps)
@@ -512,17 +552,14 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
             foreach (var words in (string[])[full, shorter])
             {
                 var text = Text(words, LabelBrush);
-                if (text.Width + 12 <= right - left)
+                if (RangeTextPlacer.PlaceGap(layout.Plot, left, right, text.Width, text.Height, taken) is { } box)
                 {
-                    var box = new RangeBox((left + right - text.Width) / 2, layout.Plot.Top + ((layout.Plot.Height - text.Height) / 2), text.Width, text.Height);
                     dc.DrawText(text, new Point(box.Left, box.Top));
                     taken.Add(box);
                     break;
                 }
             }
         }
-
-        return taken;
     }
 
     /// <summary>Where the upright lines of the marks are, for the gaps behind the words.</summary>
@@ -563,32 +600,25 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         }
     }
 
-    /// <summary>The words of the highest points and the limits, on free ground: a text must not hide readings.</summary>
-    private void DrawTexts(DrawingContext dc, Layout layout, DrawnLines drawn, List<(RangeChartLimit Limit, double Y)> limits, List<RangeBox> taken)
+    /// <summary>The words of the highest points, on free ground: they must not hide readings. Those of the limits stand beside the plot.</summary>
+    private void DrawTexts(DrawingContext dc, Layout layout, DrawnLines drawn, List<LimitWords> limits, List<RangeBox> taken)
     {
-        const double Side = 3; // free beside the words
         var plot = layout.Plot;
         var length = ToUnixMs - FromUnixMs;
-        if (_placesFor.Plot != plot || Math.Abs(length - _placesFor.Length) > length / 100 || Math.Abs(FromUnixMs - _placesFor.From) > length / 10)
+        if (_placesFor.Plot != plot || IsOtherTime((_placesFor.From, _placesFor.Length)))
         {
             _places.Clear(); // another size or time: chosen anew
         }
 
         _placesFor = (plot, FromUnixMs, length);
-        int Kept(object key) => _places.GetValueOrDefault(key, -1);
 
         // The active line's words get the best place.
         var peaks = Enumerable.Range(0, Data.Length).Where(i => layout.Extremes[i] is not null).OrderByDescending(i => i == ActiveIndex)
             .Select(i => (Index: i, Point: layout.Extremes[i]!.Value.Highest))
             .Select(p => (p.Index, p.Point, X: layout.X(p.Point.AtUnixMs), Y: layout.Y(RangeLineData.SpreadOf(p.Point).High))).ToList();
         taken.AddRange(peaks.Select(p => new RangeBox(p.X - DotRadius, p.Y - DotRadius, 2 * DotRadius, 2 * DotRadius)));
-        var marks = _marks.Select(m => Snap(layout.X(Math.Max(FromUnixMs, m.Group.AtUnixMs)))).ToList();
-        taken.AddRange(marks.Select(x => new RangeBox(x - (RangeMarkButton.HitSize / 2), 0, RangeMarkButton.HitSize, RangeMarkButton.HitSize)));
-        var placer = new RangeTextPlacer(
-            plot, StripHeight > 0 ? new RangeBox(plot.Left, 0, plot.Width, StripHeight - 3) : null,
-            [.. Enumerable.Range(0, Data.Length).Select(drawn.Ink)], [.. limits.Select(l => l.Y)], marks, taken);
-
-        // The points first: a limit's words are as clear elsewhere at their line.
+        var placer = new RangeTextPlacer(plot, [.. Enumerable.Range(0, Data.Length).Select(drawn.Ink)], taken);
+        PeakBoxes.Clear();
         foreach (var (index, point, x, y) in peaks)
         {
             var value = PeakValueText(RangeLineData.SpreadOf(point).High);
@@ -601,11 +631,12 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
                 text.SetForegroundBrush(TextBrush, name.Length, value.Length);
                 text.SetFontWeight(FontWeights.SemiBold, name.Length, value.Length);
                 var key = (Data[index].Line.SensorId, name.Length > 0);
-                if (placer.PlacePeak(x, y, text.Width + (2 * Side), text.Height, Kept(key)) is { } place)
+                if (placer.PlacePeak(x, y, text.Width + (2 * Side), text.Height, _places.GetValueOrDefault(key, -1)) is { } place)
                 {
                     _places[key] = place.Index;
+                    PeakBoxes.Add(place.Box);
                     DrawLeader(dc, place, BrushOf(index));
-                    DrawOnPage(dc, layout, text, new Point(place.Box.Left + Side, place.Box.Top), !place.CoversReadings);
+                    DrawOnPage(dc, layout, limits, text, new Point(place.Box.Left + Side, place.Box.Top));
                     break;
                 }
             }
@@ -616,32 +647,72 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
             dc.DrawEllipse(BrushOf(index), null, new Point(x, y), DotRadius, DotRadius); // over the thin lines to the texts
         }
 
-        foreach (var (limit, y) in limits.OrderBy(l => l.Y))
+        foreach (var words in limits)
         {
-            const double Mark = 10;
-            var words = limit.Text ?? RangeChartGeometry.LimitText(Kind, limit.Value, limit.IsCritical, TemperatureUnit);
-            var text = Text(limit.Names is { } names ? $"{words} ({names})" : words, LabelBrush);
-            if (limit.Names is not null)
+            if (words.Box is { } box)
             {
-                // Long names end with "…"; the limit itself never does.
-                text.MaxTextWidth = Math.Max(0.6 * plot.Width, Text(words + " (…", LabelBrush).Width + 1);
-                text.MaxLineCount = 1;
-                text.Trimming = TextTrimming.CharacterEllipsis;
-            }
-
-            var key = (limit.Value, limit.IsCritical, limit.Text);
-            if (placer.PlaceLimit(y, text.Width + Mark + 5 + (2 * Side), text.Height, Kept(key)) is { } place)
-            {
-                var box = place.Box;
-                _places[key] = place.Index;
-                DrawLeader(dc, place, BrushOfLimit(limit));
-                StateMark.Draw(dc, limit.IsCritical ? AlertLevel.Critical : AlertLevel.Warning, BrushOfLimit(limit), new Point(box.Left + Side, box.Top + ((box.Height - Mark) / 2)), Mark);
-                DrawOnPage(dc, layout, text, new Point(box.Left + Side + Mark + 5, box.Top), !place.CoversReadings);
+                StateMark.Draw(dc, words.Limit.IsCritical ? AlertLevel.Critical : AlertLevel.Warning, BrushOfLimit(words.Limit), new Point(box.Left, box.Top + ((box.Height - RangeMargin.Mark) / 2)), RangeMargin.Mark);
+                dc.DrawText(words.Text, new Point(box.Left + RangeMargin.BeforeWords, box.Top));
             }
         }
     }
 
-    /// <summary>From a point or a limit to its words, when they stand further away.</summary>
+    /// <summary>The limits on the scale, the highest first, each with its line's height, its words and their place.</summary>
+    private List<LimitWords> LimitsIn(Layout layout)
+    {
+        var plot = layout.Plot;
+        var top = plot.Top - (layout.TextHeight / 2);
+        var margin = new RangeBox(plot.Right + RangeMargin.Gap, top, layout.Margin - RangeMargin.Gap, plot.Bottom + 4 - top); // down to the times
+        var limits = LimitsOfActive().Where(l => l.Value >= layout.Scale.Low && l.Value <= layout.Scale.High).OrderByDescending(l => l.Value).ThenByDescending(l => l.IsCritical)
+            .Select(limit =>
+            {
+                var words = RangeLimitText.Of(limit, Kind, TemperatureUnit);
+                var text = Text(words.Full, LabelBrush);
+                var isShort = RangeMargin.BeforeWords + text.Width > margin.Width;
+                var tip = limit.Names is { } names ? $"{words.Full} ({names})" : isShort ? words.Full : null;
+                return new LimitWords(limit, Snap(layout.Y(limit.Value)), isShort ? Text(words.Short, LabelBrush) : text, tip, null);
+            }).ToList();
+        var boxes = RangeTextPlacer.PlaceLimits(margin, [.. limits.Select(l => (l.Y, RangeMargin.BeforeWords + l.Text.Width))], layout.TextHeight);
+        return [.. limits.Zip(boxes, (words, box) => words with { Box = box })];
+    }
+
+    /// <summary>The words of the limits and, over them, the place whose tooltip says what they leave out.</summary>
+    private void ArrangeLimits()
+    {
+        _limitWords = _layout is { } layout ? LimitsIn(layout) : [];
+        var boxes = _limitWords.Select(l => l.Box).OfType<RangeBox>().ToList();
+        var tip = string.Join('\n', _limitWords.Select(l => l.Tip ?? (l.Box is null ? l.Text.Text : null)).OfType<string>()); // also one without room
+        if (_limitArea.ToolTip as string != (tip.Length == 0 ? null : tip))
+        {
+            _limitArea.ToolTip = tip.Length == 0 ? null : tip;
+        }
+
+        // Without room for any words: the edge right of the plot has the tooltip.
+        _limitArea.Arrange(tip.Length == 0 || _layout is not { } drawn ? default
+            : boxes.Count == 0 ? new Rect(drawn.Plot.Right, drawn.Plot.Top, drawn.Margin, drawn.Plot.Height)
+            : new Rect(new Point(boxes[0].Left, boxes[0].Top), new Point(boxes.Max(b => b.Right), boxes[^1].Bottom)));
+    }
+
+    /// <summary>Another piece of time was chosen; not the same one that moved on with the readings.</summary>
+    private bool IsOtherTime((long From, long Length) before)
+    {
+        var length = ToUnixMs - FromUnixMs;
+        return Math.Abs(length - before.Length) > length / 100 || Math.Abs(FromUnixMs - before.From) > length / 10;
+    }
+
+    private RangeScale ScaleFor(double lowest, double highest, double limit, int maxTicks)
+    {
+        var what = (Kind, TemperatureUnit, ZoomsScale, maxTicks, string.Join('\n', Data.Select(d => d.Line.SensorId)));
+        var before = what == _scaleFor && !IsOtherTime(_scaleTime) ? _scale : null;
+        _scaleFor = what;
+        _scaleTime = (FromUnixMs, ToUnixMs - FromUnixMs);
+        return _scale = RangeChartGeometry.SteadyScale(before, Kind, lowest, highest, ZoomsScale, maxTicks, TemperatureUnit, limit: limit);
+    }
+
+    /// <param name="Tip">What the words leave out; null = nothing.</param>
+    internal sealed record LimitWords(RangeChartLimit Limit, double Y, FormattedText Text, string? Tip, RangeBox? Box);
+
+    /// <summary>From a point to its words, when they stand further away.</summary>
     private void DrawLeader(DrawingContext dc, RangePlace place, Brush brush)
     {
         if (place.Leader is { } leader)
@@ -653,28 +724,23 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     }
 
     /// <summary>
-    /// A text with a thin edge in the page's color around its letters, and a gap in a line of the grid or of a mark behind it:
-    /// in High contrast that line is white and struck the words out. Never a filled box, and neither where the text had to go on a
-    /// sensor's line: a hidden reading is worse than a line behind letters.
+    /// A text with a thin edge in the page's color around its letters, and a gap in a line of the grid, a limit or a mark behind it:
+    /// in High contrast that line is white and struck the words out.
     /// </summary>
-    private void DrawOnPage(DrawingContext dc, Layout layout, FormattedText text, Point at, bool hasEdge)
+    private void DrawOnPage(DrawingContext dc, Layout layout, List<LimitWords> limits, FormattedText text, Point at)
     {
-        if (hasEdge)
+        var width = text.WidthIncludingTrailingWhitespace;
+        foreach (var y in layout.Scale.Ticks.Select(t => Snap(layout.Y(t.Value))).Concat(limits.Select(l => l.Y)).Where(y => y > at.Y && y < at.Y + text.Height))
         {
-            var width = text.WidthIncludingTrailingWhitespace;
-            foreach (var y in layout.Scale.Ticks.Select(t => Snap(layout.Y(t.Value))).Where(y => y > at.Y && y < at.Y + text.Height))
-            {
-                dc.DrawRectangle((Brush)GetValue(GroundProperty), null, new Rect(at.X - 2, y - 1.5, width + 4, 3));
-            }
-
-            foreach (var x in _markLines.Where(x => x > at.X - 2 && x < at.X + width + 2))
-            {
-                dc.DrawRectangle((Brush)GetValue(GroundProperty), null, new Rect(x - 1.5, at.Y, 3, text.Height));
-            }
-
-            dc.DrawGeometry(null, PenOf((Brush)GetValue(GroundProperty), 3), text.BuildGeometry(at));
+            dc.DrawRectangle((Brush)GetValue(GroundProperty), null, new Rect(at.X - 2, y - 1.5, width + 4, 3));
         }
 
+        foreach (var x in _markLines.Where(x => x > at.X - 2 && x < at.X + width + 2))
+        {
+            dc.DrawRectangle((Brush)GetValue(GroundProperty), null, new Rect(x - 1.5, at.Y, 3, text.Height));
+        }
+
+        dc.DrawGeometry(null, PenOf((Brush)GetValue(GroundProperty), 3), text.BuildGeometry(at));
         dc.DrawText(text, at);
     }
 
@@ -728,27 +794,36 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     {
         const double Sample = 18;
         const double Pad = 8;
+
+        // It never reaches the limits' words: on a narrow chart its own are cut.
+        var room = layout.Plot.Right + RangeMargin.Gap - 2;
+        FormattedText Cut(FormattedText text, double most)
+        {
+            text.MaxTextWidth = Math.Max(1, most);
+            text.MaxLineCount = 1;
+            text.Trimming = TextTrimming.CharacterEllipsis;
+            return text;
+        }
+
         var time = Text(heading, TextBrush);
         time.SetFontWeight(FontWeights.SemiBold);
-        var texts = rows.Select(r =>
-        {
-            var name = Text(r.Name, LabelBrush);
-            name.MaxTextWidth = 15 * Math.Max(1, LabelSize);
-            name.MaxLineCount = 1;
-            name.Trimming = TextTrimming.CharacterEllipsis;
-            return (Name: name, Value: Text(r.Value, TextBrush));
-        }).ToList();
+        Cut(time, room - (2 * Pad));
+        var size = Math.Max(1, LabelSize);
+        var beside = room - (2 * Pad) - Sample - 6 - 14;
+        var valueTexts = rows.Select(r => Cut(Text(r.Value, TextBrush), beside - (3 * size))).ToList();
+        var values = valueTexts.Select(t => t.Width).DefaultIfEmpty(0).Max();
+        var texts = rows.Select((r, i) => (Name: Cut(Text(r.Name, LabelBrush), Math.Min(15 * size, beside - values)), Value: valueTexts[i])).ToList();
         var names = texts.Select(t => t.Name.Width).DefaultIfEmpty(0).Max();
-        var values = texts.Select(t => t.Value.Width).DefaultIfEmpty(0).Max();
         var rowHeight = time.Height + 3;
-        var width = Math.Max(time.Width, texts.Count == 0 ? 0 : Sample + 6 + names + 14 + values) + (2 * Pad);
+        var width = Math.Min(room, Math.Max(time.Width, texts.Count == 0 ? 0 : Sample + 6 + names + 14 + values) + (2 * Pad));
         var height = ((texts.Count + 1) * rowHeight) + (2 * Pad) - 3;
 
         // Beside the line, on the side with room.
-        var left = x + 12 + width <= ActualWidth ? x + 12 : Math.Max(0, x - 12 - width);
+        var left = x + 12 + width <= room ? x + 12 : Math.Max(0, x - 12 - width);
         var top = Math.Max(0, Math.Min(layout.Plot.Top + 4, ActualHeight - height));
         var unit = _drawnUnit;
         var box = new Rect(Snap(left), Snap(top), Math.Round(width * unit) / unit, Math.Round(height * unit) / unit);
+        ReadoutBox = box;
         dc.DrawRoundedRectangle((Brush)GetValue(GroundProperty), PenOf((Brush)GetValue(EdgeProperty), Hair), box, 4, 4);
         dc.DrawText(time, new Point(box.Left + Pad, box.Top + Pad));
         for (var i = 0; i < texts.Count; i++)
@@ -787,10 +862,10 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         }
     }
 
-    private string ValueText(double value) => RangeChartGeometry.ValueText(Kind, value, TemperatureUnit, isFine: ZoomsScale);
+    private string ValueText(double value) => RangeChartGeometry.ValueText(Kind, value, TemperatureUnit, isFine: ZoomsScale, rateUnit: _scale?.RateUnit);
 
     /// <summary>With a tenth, as in the table below the charts: 98 here and 98.5 there look like two readings.</summary>
-    private string PeakValueText(double value) => RangeChartGeometry.ValueText(Kind, value, TemperatureUnit, isFine: true);
+    private string PeakValueText(double value) => RangeChartGeometry.ValueText(Kind, value, TemperatureUnit, isFine: true, rateUnit: _scale?.RateUnit);
 
     /// <summary>Long enough to tell sensors apart, short enough to stand beside a point.</summary>
     private static string ShortName(string name) => name.Length <= 24 ? name : name[..22].TrimEnd() + "…";
@@ -828,6 +903,12 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         TakeFromKeyboard();
         if (!_isDragging && (at.X < layout.Plot.Left - 4 || at.X > layout.Plot.Right + 4))
         {
+            if (at.X > layout.Plot.Right && _setsActive)
+            {
+                SetCurrentValue(HoverUnixMsProperty, null); // its limits stay while the pointer is on its way to their words
+                return;
+            }
+
             LeavePointer();
             return;
         }
@@ -1120,7 +1201,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         var active = ActiveIndex < Data.Length ? Data[ActiveIndex].Line.SensorId : null;
 
         // A limit that several sensors share is one line.
-        return (Limits ?? []).Where(l => double.IsFinite(l.Value) && (l.SensorId is null || l.SensorId == active)).DistinctBy(l => (l.Value, l.IsCritical, l.Text));
+        return (Limits ?? []).Where(l => double.IsFinite(l.Value) && (l.SensorId is null || l.SensorId == active)).DistinctBy(l => (l.Value, l.IsCritical, l.IsBelow));
     }
 
     private double OpacityOf(int index) => Lines![index].IsStopped ? TrendGraph.StoppedOpacity : 1;
@@ -1140,10 +1221,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         return pen;
     }
 
-    private FormattedText Text(string text, Brush brush) => new(
-        text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-        new Typeface(LabelFont, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), Math.Max(1, LabelSize), brush,
-        VisualTreeHelper.GetDpi(this).PixelsPerDip);
+    private FormattedText Text(string text, Brush brush) => RangeMargin.Text(text, LabelFont, LabelSize, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
 
     private void OnAppearanceChanged()
     {
@@ -1160,7 +1238,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     /// <summary>Everything a drawing needs to know, worked out once per size and data.</summary>
     private sealed record Layout(
         RangeBox Plot, long From, long To, RangeScale Scale, IReadOnlyList<RangeTimeTick> Times, IReadOnlyList<RangeGap> Gaps,
-        (HistoryPoint Lowest, HistoryPoint Highest)?[] Extremes, RangeClock Clock, double TextHeight)
+        (HistoryPoint Lowest, HistoryPoint Highest)?[] Extremes, RangeClock Clock, double TextHeight, double Margin)
     {
         public double MsPerUnit => (To - From) / Plot.Width;
 
@@ -1169,8 +1247,9 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
             var (from, to) = (chart.FromUnixMs, chart.ToUnixMs);
             var height = chart.Text("0", chart.LabelBrush).Height;
             var top = Math.Ceiling(chart.StripHeight + (height / 2));
-            var plot = new RangeBox(chart.AxisWidth, top, size.Width - chart.AxisWidth - RightEdge, size.Height - top - Math.Ceiling(height) - 8);
-            if (to <= from || plot.Width < 40 || plot.Height < 30)
+            var margin = chart.MarginFor(size.Width);
+            var plot = new RangeBox(chart.AxisWidth, top, size.Width - chart.AxisWidth - margin, size.Height - top - Math.Ceiling(height) - 8);
+            if (to <= from || plot.Width < RangeMargin.LeastPlot || plot.Height < 30)
             {
                 return null;
             }
@@ -1180,17 +1259,14 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
             var known = extremes.OfType<(HistoryPoint Lowest, HistoryPoint Highest)>().ToList();
             double lowest = known.Count == 0 ? double.NaN : known.Min(e => RangeLineData.SpreadOf(e.Lowest).Low);
             double highest = known.Count == 0 ? double.NaN : known.Max(e => RangeLineData.SpreadOf(e.Highest).High);
-            if (!chart.ZoomsScale && known.Count > 0)
-            {
-                // All limits, also those of the other lines: the scale must not change under the pointer.
-                highest = (chart.Limits ?? []).Select(l => l.Value).Where(double.IsFinite).Append(highest).Max();
-            }
 
+            // All limits, also those of the other lines: the scale must not change under the pointer.
+            var limit = (chart.Limits ?? []).Select(l => l.Value).Where(double.IsFinite).DefaultIfEmpty(double.NaN).Max();
             var clock = RangeChart.Clock;
-            var scale = RangeChartGeometry.Scale(chart.Kind, lowest, highest, chart.ZoomsScale, Math.Clamp((int)(plot.Height / (2.2 * height)) + 1, 2, 6), chart.TemperatureUnit);
+            var scale = chart.ScaleFor(lowest, highest, limit, Math.Clamp((int)(plot.Height / (2.2 * height)) + 1, 2, 6));
             var widest = chart.Text("12:30 PM", chart.LabelBrush).Width;
             var times = RangeChartGeometry.TimeTicks(from, to, Math.Clamp((int)(plot.Width / (widest + 24)), 2, 14), clock);
-            return new Layout(plot, from, to, scale, times, RangeChartGeometry.CommonGaps(data.Select(d => d.Gaps(from, to))), extremes, clock, height);
+            return new Layout(plot, from, to, scale, times, RangeChartGeometry.CommonGaps(data.Select(d => d.Gaps(from, to))), extremes, clock, height, margin);
         }
 
         public double X(long ms) => Plot.Left + ((ms - From) / (double)(To - From) * Plot.Width);

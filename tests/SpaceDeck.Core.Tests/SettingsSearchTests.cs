@@ -53,6 +53,8 @@ public partial class SettingsSearchTests
     [InlineData("lcd", "screens", "cooler")]
     [InlineData("automation", "profiles", null)]
     [InlineData("quiet hours", "alerts", null)]
+    [InlineData("devices", "overview", null)]
+    [InlineData("device cards", "overview", null)]
     public void FindsWhatMoved_First(string typed, string page, string? tab)
     {
         var first = SettingsSearch.Find(typed, SettingsIndex.All)[0];
@@ -106,6 +108,7 @@ public partial class SettingsSearchTests
             "CanRestartSensors", // RestartSensorsReason, likewise
             "AppVersionText", // AppVersion
             "Sidebar", "CoolerScreens", // the sections themselves: tabs of the Screens page
+            "Preview", // SentPicture: only what was really sent
             "CoolerRestart", "IsVisible", // the CoolerRestartPanel, which ScreensCoolerView has too
         ];
         string[] pages =

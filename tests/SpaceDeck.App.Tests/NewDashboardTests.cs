@@ -1,7 +1,10 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
 using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views;
 using SpaceDeck.Core.Dashboards;
@@ -116,6 +119,86 @@ public sealed class NewDashboardTests
         Assert.Contains(first.Document.Tiles, t => t.Type == WidgetType.Rails);
     });
 
+    /// <summary>In the new look the first row is one step lower and the rest follows; a dashboard that is saved keeps its rows until it is reset.</summary>
+    [Theory]
+    [InlineData(true, 3)]
+    [InlineData(false, 4)]
+    public void TheDefaultDashboard_StartsWithARowAsHighAsItsNumbers(bool newLook, int rows) => WpfApp.Run(newLook, () =>
+    {
+        using var pc = new Pc();
+        var dashboard = Assert.Single(pc.Dashboards.Dashboards);
+        pc.Store.ApplyCatalog(WithTheDriver(2));
+        void AssertRows(int first)
+        {
+            var tiles = dashboard.Document.Tiles;
+            Assert.All(tiles.Where(t => t.Type == WidgetType.BigNumber), t => Assert.Equal((0, first), (t.Row, t.RowSpan)));
+            Assert.All(tiles.Where(t => t.Type == WidgetType.Sparkline), t => Assert.Equal((first, 4), (t.Row, t.RowSpan)));
+            Assert.Equal((first + 4, 6), Assert.Single(tiles.Where(t => t.Type == WidgetType.Chart).Select(t => (t.Row, t.RowSpan))));
+        }
+
+        AssertRows(rows);
+        foreach (var tile in dashboard.Document.Tiles)
+        {
+            (tile.Row, tile.RowSpan) = tile.Row == 0 ? (0, 5) : (tile.Row + 5 - rows, tile.RowSpan);
+        }
+
+        dashboard.Rebuild();
+        pc.Store.ApplyCatalog(WithTheDriver(3));
+        AssertRows(5);
+        pc.Dashboards.ResetSelected();
+        AssertRows(rows);
+    });
+
+    /// <summary>Made with a first row of four (an older version, or the classic look): it is completed as it is, twice too, and only a reset gives it the new one.</summary>
+    [Fact]
+    public void CompletingADashboard_KeepsItsFirstRowsHeight() => WpfApp.Run(false, () =>
+    {
+        using var pc = new Pc();
+        var dashboard = Assert.Single(pc.Dashboards.Dashboards);
+        SkinManager.Apply("MonochromeDark", newLook: true);
+        int[] Rows() => [.. dashboard.Document.Tiles.Select(t => t.Row).Distinct().Order()];
+        int[] Heights() => [.. dashboard.Document.Tiles.Where(t => t.Type == WidgetType.BigNumber).Select(t => t.RowSpan).Distinct()];
+        Assert.Equal([4], Heights());
+        Assert.True(AutomaticLayout.IsUntouched(dashboard.Document));
+
+        pc.Store.ApplyCatalog(WithTheDriver(2));
+        Assert.Contains(dashboard.Document.Tiles, t => t.Type == WidgetType.Rails);
+        Assert.Equal([4], Heights());
+        Assert.Equal([0, 4, 8], Rows());
+        Assert.True(AutomaticLayout.IsUntouched(dashboard.Document));
+
+        var more = WithTheDriver(3);
+        pc.Store.ApplyCatalog(more with { Sensors = [.. more.Sensors, new SensorInfo("chip/f", "chip", "System Fan #1", SensorKind.Fan, "RPM", "lhm", null)] });
+        Assert.Contains(dashboard.Document.Tiles, t => t.Type == WidgetType.Fans);
+        Assert.Equal([0, 4, 8], Rows());
+
+        pc.Dashboards.ResetSelected();
+        Assert.Equal([3], Heights());
+        Assert.Equal([0, 3, 7], Rows());
+        Assert.True(AutomaticLayout.IsUntouched(dashboard.Document));
+    });
+
+    [Theory]
+    [InlineData(1, 0, 0, 3)]
+    [InlineData(1, 0, 0, 4)]
+    [InlineData(0, 1, 0, 3)]
+    [InlineData(0, 1, 0, 4)]
+    [InlineData(0, 0, 1, 3)]
+    [InlineData(0, 0, 1, 4)]
+    public void TheFirstRowsHeight_IsReadFromWhatThereIs(int temperatures, int powers, int rails, int rows)
+    {
+        SensorItem Item(string id, HardwareKind hardware, SensorKind kind, string name, double? nominal = null) =>
+            new(new SensorInfo(id, "h", name, kind, "", "lhm", nominal), "Hardware", hardware, new DisplayOptions());
+        SensorItem[] sensors =
+        [
+            .. Enumerable.Repeat(Item("t", HardwareKind.Cpu, SensorKind.Temperature, "CPU Package"), temperatures),
+            .. Enumerable.Repeat(Item("p", HardwareKind.Cpu, SensorKind.Power, "CPU Package"), powers),
+            .. Enumerable.Repeat(Item("v", HardwareKind.SuperIo, SensorKind.Voltage, "+12V", 12), rails),
+        ];
+        Assert.Equal(rows, DefaultDashboard.TopRowsOf(DefaultDashboard.Create(sensors, topRows: rows)));
+        Assert.Null(DefaultDashboard.TopRowsOf(DefaultDashboard.Create([])));
+    }
+
     [Theory]
     [InlineData(1920, 480)]
     [InlineData(480, 480)]
@@ -174,15 +257,15 @@ public sealed class NewDashboardTests
     {
         using var pc = new Pc();
         var model = new NewDashboardViewModel(pc.Store.Sensors, Unique);
-        Assert.Equal([DashboardStarter.WideScreen, DashboardStarter.TallScreen, DashboardStarter.SquareScreen, DashboardStarter.Empty], model.Choices.Select(c => c.Starter));
+        Assert.Equal([DashboardStarter.AllDevices, DashboardStarter.WideScreen, DashboardStarter.TallScreen, DashboardStarter.SquareScreen, DashboardStarter.Empty], model.Choices.Select(c => c.Starter));
         Assert.All(model.Choices, c => Assert.True(c.IsAvailable));
         Assert.Equal((DashboardStarter.Empty, "Dashboard 2", ""), (model.Selected.Starter, model.Name, model.NameHint));
 
-        model.Selected = model.Choices[1];
+        model.Selected = model.Choices[2];
         Assert.Equal("Tall small screen", model.Name);
 
         model.Name = "Dashboard";
-        model.Selected = model.Choices[2];
+        model.Selected = model.Choices[3];
         Assert.Equal("Dashboard", model.Name);
         Assert.Contains("Dashboard 2", model.NameHint, StringComparison.Ordinal);
         Assert.Equal("Dashboard 2", model.Create().Name);
@@ -215,16 +298,122 @@ public sealed class NewDashboardTests
     {
         using var pc = new Pc();
         var ordinary = pc.Dashboards.Dashboards[0];
-        Assert.Equal("Square layout", ordinary.ScreenLayoutLabel);
+        Assert.Equal(("Square layout", ""), (ordinary.ScreenLayoutLabel, ordinary.ScreenLayoutSize));
         pc.Dashboards.AddStarter(DefaultDashboard.CreateStarter(DashboardStarter.WideScreen, pc.Store.Sensors).Document);
         var wide = pc.Dashboards.Selected!;
-        Assert.Equal("Screen layout (1920 × 480)", wide.ScreenLayoutLabel);
+        Assert.Equal(("Screen layout", "1920 × 480"), (wide.ScreenLayoutLabel, wide.ScreenLayoutSize));
         wide.IsMarkedScreenLayout = false;
         Assert.Null(wide.Document.Screen);
         wide.IsMarkedScreenLayout = true;
         Assert.Equal((1920, 480), (wide.Document.Screen!.Width, wide.Document.Screen.Height));
         ordinary.IsMarkedScreenLayout = true;
-        Assert.Equal("Square layout (480 × 480)", ordinary.ScreenLayoutLabel);
+        Assert.Equal(("Square layout", "480 × 480"), (ordinary.ScreenLayoutLabel, ordinary.ScreenLayoutSize));
+    });
+
+    /// <summary>Also in a narrow window, where the rows wrap.</summary>
+    [Theory]
+    [InlineData(1100)]
+    [InlineData(700)]
+    [InlineData(420)]
+    public void WhileEditing_EveryButtonStandsAtTheSamePlace_OnEveryDashboard(double width) => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        pc.Dashboards.AddStarter(DefaultDashboard.CreateCoolerScreen(pc.Store.Sensors, null, 480, 480));
+        pc.Dashboards.AddStarter(DefaultDashboard.CreateStarter(DashboardStarter.WideScreen, pc.Store.Sensors).Document);
+        pc.Dashboards.IsEditing = true;
+        BindingErrors.AssertNone(WpfApp.Show(() => new DashboardPage { DataContext = pc.Dashboards }, width, 900, page =>
+        {
+            string[] sizes = ["", "480 × 480", "1920 × 480"];
+            var places = pc.Dashboards.Dashboards.Select((dashboard, i) =>
+            {
+                pc.Dashboards.Selected = dashboard;
+                WpfApp.Settle();
+                page.UpdateLayout();
+                var note = Assert.Single(Texts(page), t => BindingOperations.GetBinding(t, TextBlock.TextProperty)?.Path.Path == "Selected.ScreenLayoutSize");
+                Assert.Equal((sizes[i], true), (note.Text, note.IsVisible));
+                return Places(page);
+            }).ToList();
+            Assert.Equal(3, places.Count);
+            Assert.All(places, p => Assert.Equal(places[0], p));
+
+            string[] commands = ["Add tile…", "Rename dashboard…", "Duplicate dashboard", "Background…", "Import…", "Export…", "Move tab left", "Move tab right"];
+            string[] settings = ["Square layout", "Move groups to fill a wide window"];
+            string[] last = ["Reset to default layout…", "Delete dashboard…"];
+            pc.Dashboards.Selected = pc.Dashboards.Dashboards[0];
+            WpfApp.Settle();
+            page.UpdateLayout();
+            var y = Controls(page).ToDictionary(c => (string)c.Content, c => Place(c, page).Y);
+            Assert.True(commands.Max(c => y[c]) < settings.Min(c => y[c]));
+            Assert.True(settings.Max(c => y[c]) < last.Min(c => y[c]));
+            Assert.False(Controls(page).Single(c => Equals(c.Content, "Move tab left")).IsEnabled);
+            Assert.True(Controls(page).Single(c => Equals(c.Content, "Move tab right")).IsEnabled);
+            if (width > 1000)
+            {
+                Assert.Single(commands.Select(c => y[c]).Distinct());
+            }
+        }));
+
+        static List<(double, double)> Places(FrameworkElement page) => [.. Controls(page).Select(c => Place(c, page)).Select(p => (Math.Round(p.X, 2), Math.Round(p.Y, 2)))];
+
+        static Point Place(ContentControl control, FrameworkElement page) => control.TranslatePoint(default, page);
+    });
+
+    /// <summary>The page's own visible buttons and check boxes, in order, without those of the tiles.</summary>
+    private static IEnumerable<ContentControl> Controls(DependencyObject root)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is ContentControl { IsVisible: true } control and (Button or CheckBox))
+            {
+                yield return control;
+            }
+            else if (child is not DashboardCanvas)
+            {
+                foreach (var below in Controls(child))
+                {
+                    yield return below;
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<TextBlock> Texts(DependencyObject root) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root))
+        .Select(i => VisualTreeHelper.GetChild(root, i)).Where(c => c is not DashboardCanvas).SelectMany(c => c is TextBlock text ? [text] : Texts(c));
+
+    /// <summary>Shown by a cooler without being marked: the box is not ticked, and names the screen whose frame is there and that ticking keeps.</summary>
+    [Theory]
+    [InlineData(480, 480, "Square layout", "480 × 480")]
+    [InlineData(1920, 480, "Screen layout", "1920 × 480")]
+    public void ADashboardACoolerShows_NamesThatScreen_WithoutBeingMarked(int width, int height, string label, string size) => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var dashboard = pc.Dashboards.Dashboards[0];
+        dashboard.ScreenUse = new DashboardScreen { Width = width, Height = height };
+        Assert.Equal((false, label, size), (dashboard.IsMarkedScreenLayout, dashboard.ScreenLayoutLabel, dashboard.ScreenLayoutSize));
+        Assert.Equal($"Not for a {label.ToLowerInvariant()}: its tiles stay inside.", dashboard.MoveGroupsNote);
+
+        dashboard.IsMarkedScreenLayout = true;
+        Assert.Equal((width, height), (dashboard.Document.Screen!.Width, dashboard.Document.Screen.Height));
+        Assert.Equal((label, size), (dashboard.ScreenLayoutLabel, dashboard.ScreenLayoutSize));
+
+        dashboard.IsMarkedScreenLayout = false;
+        dashboard.ScreenUse = null;
+        Assert.Equal((label, size), (dashboard.ScreenLayoutLabel, dashboard.ScreenLayoutSize)); // ticked again it is the same
+    });
+
+    [Fact]
+    public void TheNoteBesideMoveGroups_SaysWhyItCannotBeUsed() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var dashboard = pc.Dashboards.Dashboards[0];
+        Assert.Equal(DashboardDocumentViewModel.MoveGroupsHelp, dashboard.MoveGroupsNote);
+        var told = new List<string?>();
+        dashboard.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+        dashboard.IsMarkedScreenLayout = true;
+        Assert.Equal("Not for a square layout: its tiles stay inside.", dashboard.MoveGroupsNote);
+        Assert.Contains(nameof(dashboard.MoveGroupsNote), told);
+        Assert.Contains(nameof(dashboard.ScreenLayoutSize), told);
     });
 
     [Fact]
@@ -311,11 +500,11 @@ public sealed class NewDashboardTests
         window.MaxHeight = 420;
         WpfApp.Settle();
         Assert.True(window.ActualHeight <= 420);
-        Assert.Equal(4, window.ChoiceList.Items.Count);
+        Assert.Equal(5, window.ChoiceList.Items.Count);
         Assert.True(window.ChoiceList.ActualHeight < 380); // it scrolls, and the buttons below it are inside the window
         window.ChoiceList.SelectedIndex = 0;
         WpfApp.Settle();
-        Assert.Equal((DashboardStarter.WideScreen, "Wide small screen"), (model.Selected.Starter, window.NameBox.Text));
+        Assert.Equal((DashboardStarter.AllDevices, "Devices"), (model.Selected.Starter, window.NameBox.Text));
         window.Close();
         if (newLook)
         {

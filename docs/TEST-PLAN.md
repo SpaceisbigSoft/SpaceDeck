@@ -14,22 +14,22 @@ FanControl while a load runs.
 |---|---|---|---|
 | 1 | GitHub's Build run of this commit | green: tests, plugin, both installer tests | |
 | 2 | `scripts/Test-ReleaseReady.ps1 -Version <v>` (PowerShell 7) | ready, and names the plugin that was tested here | |
-| 3 | Copy `%AppData%\SpaceDeck` somewhere safe, install the MSI over the last release | no error; look, dashboards, sidebar and history as before | |
+| 3 | Copy `%AppData%\SpaceDeck` somewhere safe, install the MSI over the last release | no error; look, tiles, sidebar and history as before. New look: dashboards now fill the width of their window, and the Cooling group shows every fan | |
 | 4 | On a PC (or Windows Sandbox) that never had SpaceDeck: install without PawnIO | the last page says that PawnIO is missing; the checklist too | |
 | 5 | Real PC only: install PawnIO then | sensors within a minute, no restart; "Looks good" makes a full dashboard | |
 | 6 | Restart the PC | the service runs, the app starts as set, no alert at sign-in | |
-| 7 | New look: every page once; the same in classic | nothing cut off, no error message | |
+| 7 | New look: every page once, the window wide and narrow; the same in classic | nothing cut off or overlapping, no error message; a bar with two limits has two marks | |
 | 8 | Close the main window | asks once: keep running or end; "keep" leaves sidebar and alerts on, and Settings shows the choice | |
-| 9 | Stop the service, start it with the button | dashes within 5 s, then live again | |
-| 10 | Set a CPU limit below the current temperature, put it back | one warning, status line and badge agree, then clear | |
-| 11 | History: 1 hour, 24 hours, 30 days; export | each loads in seconds; the time before the update is there | |
+| 9 | Stop the service, start it with the button | dashes after about 5 s, then live again | |
+| 10 | Set a CPU limit below the current temperature, put it back | one warning; tile, status line and badge agree; the mark doesn't flicker at the limit; then clear | |
+| 11 | History: 1 hour, 24 hours, 30 days, a calculated sensor among them; "Earlier", "Later", zoom and "Zoom out"; export | each loads in seconds; the time before the update is there; the limits' words stand beside the charts | |
 | 12 | Edit a dashboard, undo, redo, restart | as you left it | |
 | 13 | Backup, change something, restore | the change is gone, the phone still paired | |
 | 14 | Phone: pair, watch, close SpaceDeck | live, then "No readings since…" within 10 s | |
 | 15 | Two minutes of sleep and one hibernate (a PC that may sleep) | no old number looks live, no alert, windows back in place | |
 | 16 | Monitor off and on, with a dashboard window and the sidebar on it | both return at the same size | |
 | 17 | Plugin zip of this run in FanControl: controls on, curves chosen | fans and pump turn; coolant and pump show in SpaceDeck | |
-| 18 | Cooler screen for an hour with the default settings | still display, readable, coolant reading without gaps | |
+| 18 | Cooler screen for an hour with the default settings | still display, readable, coolant reading without gaps; the preview on Screens → Cooler screen shows the same picture | |
 | 19 | One day of normal use with `Soak-Monitor.ps1` (section J) | memory and handles flat | |
 | 20 | Uninstall on the PC of step 4 | program, service and start-up entry gone, data kept | |
 
@@ -67,9 +67,12 @@ Screens; the display settings are Settings → Look.
       collector; GPU tiles live with the same sensors as before. End `SpaceDeck.GpuHost.exe` (elevated Task Manager): the
       collector keeps running, GPU tiles go blank, the log says "GPU reader crashed (exit code …), restarting in 1 s.",
       and they come back within a few seconds. End it 5 times within 10 minutes: an error line says it isn't started
-      again, Diagnostics shows "Sensor source: gpu" with the reason; restarting the service brings the GPU back.
+      again, Diagnostics shows "Sensor source: gpu" (new look: "Graphics card") with the reason; restarting the service brings the GPU back.
 - [ ] `"GpuReader": "InCollector"` and `"Off"` in `collector.json` (then restart the service): no `SpaceDeck.GpuHost.exe`;
       GPU sensors read by the collector, or none.
+- [ ] Settings → Troubleshooting → **Graphics cards** off: `SpaceDeck.GpuHost.exe` ends, GPU tiles go blank, the checklist names it under
+      "Switched off"; on again: both come back. **Memory temperatures** off and on: only the modules' temperatures go blank and come back.
+      Both survive a restart of the service.
 
 ## D. Every page, every skin
 For each of the 16 skins (Settings → Display), in the new look and in classic, visit every page once. Skins: Monochrome, Monochrome dark, Fluent (light and dark),
@@ -170,7 +173,7 @@ reads "On · N fps · X KB" while frames go out at a frame rate, else "On · …
       orange frame of the screen's shape (6 × 11 cells), the caption under it, and beside it the live preview of what the
       cooler shows, upright, updating as tiles move. Tiles inside the frame can't be dragged past its right edge; one
       dragged below it disappears from the cooler. The dashboard … menu's "Square layout for a cooler screen" marks any
-      dashboard so it is edited this way.
+      dashboard so it is edited this way (new look: the check box "Square layout" in "Edit layout").
 - [ ] **Default layout:** Settings → Cooler screen → "Reset to default layout…" on the existing "Cooler screen"
       dashboard: after the confirmation, CPU temperature large across the top, GPU and coolant side by side (new look: coolant first), pump across
       the bottom, filling the screen, readable at arm's length. Another dashboard, a skin, the background and the name
@@ -261,7 +264,7 @@ longer sections below are for what this list only touches.
       Then the new look, and back once.
 - [ ] **History (10 min):** 1 hour, 24 hours, 7 days, 30 days, 1 year: each loads within a few seconds, with clock times
       or dates below, gaps where the PC was off, and no gap or jump about 7 days ago. The first weeks of the year may be
-      empty: hours are kept since 0.2.3. Drag across a chart to zoom, "Back" and Esc zoom out. "Last night" and "Pick a
+      empty: hours are kept since 0.2.3. Drag across a chart to zoom, "Zoom out" and Esc leave the zoom. "Last night" and "Pick a
       time…" (also a wrong time: refused in words). A mark of an alert or a crash: its tooltip says what it was, a click
       goes there. Move over one chart: the readout is at the same time in all. Six sensors, a calculated one among them.
       "Export…" for a year: the "Row" column says "1 h average" for the oldest rows.
@@ -296,9 +299,9 @@ longer sections below are for what this list only touches.
 Made-up readings, no window, nothing real touched (`tools\Make-Pictures.ps1`; its head says what it does and where the
 files are).
 - [ ] `powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Make-Pictures.ps1`, then the same with `-Tag v0.2.3`:
-      both end without "FAILED". `artifacts\pictures\0.3.0\report.txt`: no binding errors, missing resources or
+      both end without "FAILED". `artifacts\pictures\<version>\report.txt`: no binding errors, missing resources or
       exceptions.
-- [ ] `artifacts\pictures\0.3.0\classic\compare.txt`: besides clocks, only what the list in 3 explains differs from
+- [ ] `artifacts\pictures\<version>\classic\compare.txt`: besides clocks, only what the list in 3 explains differs from
       0.2.3.
 - [ ] New look, by eye: no text cut off or overlapping, also with long names; menu with icons only below 1080 pixels;
       High contrast and Amber CRT; warnings in the light skins readable.
@@ -349,6 +352,15 @@ files are).
 - [ ] **Sensors:** headings sort; search; the buttons and the three dots in a row; double-click renames and a right
       click opens the menu; scrolling is smooth with all sensors shown. "Limit…": Enter or leaving the box saves, a
       wrong number is refused in words.
+- [ ] **Headings of the tables:** All sensors says "Sensor / Type" over the first column, and a click on either word sorts
+      by it. Voltages and Fans & pump say only "Sensor".
+- [ ] **History:** "Earlier" and "Later" go to the time before and after; "Zoom out" stands apart from them, and is gray
+      while nothing is zoomed. "Warns at…" and "Critical from…" stand in a margin at the right of the charts, at their
+      line and never on a curve. All charts have the same margin, so the times line up; in a narrow window the words are
+      shorter and the tooltip has them in full.
+- [ ] **Buttons in Edit layout:** go from Main to the "Cooler screen" dashboard: every button stays in its place, with the
+      size ("480 × 480") as a small note beside "Square layout". A tab that can't move further has its "Move tab left" or
+      "Move tab right" gray. In a narrow window the rows wrap and nothing is cut off.
 - [ ] **Edit layout:** choose a tile in the first row and at the right edge: its buttons can be reached. Arrows, Shift
       and arrows, Enter, Delete. Undo names the step, also a long one, without moving anything. "Discard changes". After
       Done: "Layout saved." with Undo.
@@ -359,6 +371,13 @@ files are).
       rows are grey and say why. The list of looks has its headings.
 - [ ] **Screens:** the sidebar's switches work; the cooler preview is right; Phone shows PIN and address; Other monitors
       lists the windows with their monitor, and "Open" and "Bring to front" work.
+- [ ] **Choosing a cooler display** (Screens → Cooler screen): the page opens at the group of the display in use and shows
+      one group at a time, without a scroll bar of its own. Looking at another group changes nothing on the cooler; a click
+      on a display shows at once there and in the preview beside the list. The preview stays in view.
+- [ ] **Cooler preview:** before anything was sent since the start it says "No picture sent yet". When the readings stop, or
+      the screen is turned off, it shows the last picture sent, dimmed, with "Last sent" and the time.
+- [ ] **Color ring:** the coolant's bar ends at 60 °C ("/ 60 °C", with °F "/ 140 °F") and its red part goes to the end;
+      the graphics card's still ends at 100. With a critical limit of 65 °C it ends at 70. Put the limit back.
 - [ ] **Cooler screen:** normal, hot and a stopped pump tile readable from your chair. Stop the collector: one picture
       with dashes and "No readings since…", then a black screen after about 20 s (at once, without that picture, when the service itself stops); start it: the dashboard is
       back.
@@ -390,6 +409,19 @@ files are).
 - [ ] **Not found:** import a dashboard from another PC: the status line names what isn't found, "Show dashboard" opens
       it. "Choose card…", "for all" and "Replace sensor…" each say in the undo button what they did, and undo takes them
       back.
+- [ ] **Missing graphics card** (new look, a dashboard with tiles of a card this PC doesn't have): the status line has a
+      warning sign and says "Graphics card not found:", its name and how many tiles have no readings. The tiles that show
+      only this card say "Not found" in gray, without a button; "Edit layout" can still change a single sensor. "Choose
+      card…" is only there when the PC has another card. "Remove its tiles…" asks first; Cancel changes nothing, and Undo
+      brings the tiles back.
+- [ ] **New graphics card:** after a swap to another maker's card, replace one missing sensor (in "Edit layout", or "Choose
+      card…" in the status line for all tiles). A list of everything else that used the old card opens once. "Replace all" changes tiles on every dashboard,
+      the sidebar, alert limits, switching rules, calculated sensors and History; one undo brings back the tiles.
+- [ ] **New card of the same maker:** set alert limits and a switching rule on the old card's hot spot, then swap. If the new
+      card numbers its sensors differently, a warning says so in both looks and from the tray. "Check…" lists what moves;
+      "Replace all" puts limits and rules back on the hot spot, "Keep as it is" ends the warning. A limit changed since the
+      swap stays where it is. If the new card has no hot spot, the warning stays after "Replace all" until the limit and the
+      rule are changed, removed or kept.
 
 ### 6. Monitors and windows (both looks)
 - [ ] **Back on their monitor:** put a dashboard window and the sidebar on the second monitor. (1) Switch that monitor
@@ -404,9 +436,9 @@ files are).
       back and forth.
 
 ### 7. Layout copy and restore
-- [ ] After the first start `%AppData%\SpaceDeck\layout copy before 0.3.0` has your dashboards and a `settings.json`
+- [ ] After the first start `%AppData%\SpaceDeck\layout copy before <version>` (one for each 0.x: `0.3.0`, …) has your dashboards and a `settings.json`
       without paired devices, PIN, ntfy topic and token. A second start doesn't change it.
-- [ ] **Restore my old layout…**, in both looks: the question names the folder for today's copy, and promises Undo only
+- [ ] **Restore my old layout…**, in both looks: the question names the version (the newest copy's) and the folder for today's copy, and promises Undo only
       in the new look. Afterwards dashboards and sidebar are as before the update, and
       `%AppData%\SpaceDeck\before-restore\<time>` has today's, also without those three. With one dashboard file locked
       by another program: a message, and nothing changes.
@@ -461,6 +493,56 @@ On a test PC or a virtual machine, not on the owner's PC. Elevated PowerShell.
 - [ ] **A planted link:** without `%ProgramData%\SpaceDeck` and `%ProgramData%\SensorDeck`: put a file in `C:\Secret`,
       `mklink /J %ProgramData%\SensorDeck C:\Secret` (in cmd), run it: a warning, and the file isn't in
       `%ProgramData%\SpaceDeck`. With a real SensorDeck folder instead, its files are copied.
+
+## H7. New since 0.3.0
+The look and the messages are in H6, 4 and 5; the switches for memory temperatures and graphics cards in C. Besides those:
+- [ ] **Busy PC:** only while coolant, pump and fans show readings; the stop rule at the top of this page applies. An hour of a
+      game: the numbers don't drop out for a few seconds. When the service's log has "Hardware read stuck for 2 s",
+      "Hardware read returned after …" names programs, and History has at most a short gap there and no made-up value.
+- [ ] **Calculated sensor:** make one (CPU + GPU power), wait some minutes, look at 1 hour and 24 hours: the time since then has
+      real lows and peaks; the time before is there too, and the table says that it is worked out from averages. The same
+      after a restart of the service. Delete it: its limits are gone from the Alerts page.
+- [ ] **Width:** a dashboard in a narrow, a wide and a full-screen window: no empty strip at the right, no jumping while the size
+      changes. A layout for a small screen and the cooler's picture keep their size.
+- [ ] **Devices dashboard, made (5 min, new look):** + New dashboard → "All devices": the tab is called "Devices" and has one tile for
+      each part of this PC, none twice and none missing (drives and network only when they are switched on). Every core of the
+      processor is there (24 on a 14900K). Compare five readings with All sensors: the same number, lowest and peak. In the
+      classic look the starter isn't offered.
+- [ ] **Devices, every tile by itself (5 min):** Edit layout: a click frames one device only, and the picture is as high as before.
+      Drag the memory to the top, make the graphics card wider, remove a drive, undo and redo each. While dragging nothing is
+      written through the readings. Done, restart SpaceDeck: all as you left it, and the removed drive doesn't come back.
+- [ ] **Devices, every reading by itself (10 min):** Edit layout, on the processor: drag Load in front of Temperature (a label follows the
+      pointer, the place is marked, the rest closes up), then "Cores" above it. Drag the coolant onto the processor's tile, and a fan
+      out onto the dashboard: it gets a tile of its own, named after the fan with its device beside it. Make Temperature the full
+      width and large by its lower right corner; the text says the size meanwhile. Undo and redo each: one step per drop. Esc while
+      dragging takes it back. Keyboard: arrows move the chosen reading, Shift and arrows resize it. A tile left empty goes. Done:
+      a click opens the graph and nothing moves any more. Restart SpaceDeck: all as you left it.
+- [ ] **Devices, readings back in order (2 min):** "Automatic size" on a reading and "Standard order" on its tile bring back the picture
+      it started with. "Choose rows…" still lists every reading, also those that live on another tile.
+- [ ] **Devices, Add tile (3 min):** Edit layout → "Add tile…" → "Device" starts with one that has no tile here. Add the processor to
+      "Main" too: it lies free among the other tiles. "Change…" on it: another device keeps the place and the colors.
+- [ ] **Devices, from the first test version (2 min):** a "Devices" dashboard made as one big tile becomes separate tiles by itself
+      within a minute of the start: same order, rows, headings and colors, hidden devices stay away.
+- [ ] **Devices, new hardware (3 min):** switch on Drives under Settings → Troubleshooting: each drive gets a tile at the end, nothing
+      else moves. Remove one, switch the drives off and on again: it stays away. A part that is gone says "Not found" in its tile.
+- [ ] **Devices, colors (3 min):** temperature, load, power, voltage, fan speed and clock each have one color on every card, and the
+      line at the top right names those that are shown. Numbers and the line over each device stay in the text's color. "Colors…":
+      "One color" (the names at the top go), "By kind of reading", then "Custom"; the cards follow while the window is open. Cancel takes
+      it back, "Reset colors" brings SpaceDeck's own. A restart keeps what was applied. Look at it in a light skin and in High contrast too.
+- [ ] **Devices, choosing (5 min):** "Choose rows…" on the graphics card: switch one reading off and another on; the number beside
+      "hidden" fits. In the tile's "…" menu rename its heading, then choose the device's own name again. Restart SpaceDeck: all as you left it.
+- [ ] **Devices, one reading (3 min):** click a reading: its large graph opens, for 5 minutes and 1 hour, with the limits. "Limits…" and
+      "Open in History" lead to this sensor. The same with the keyboard only: Tab, Enter, Esc.
+- [ ] **Devices, a limit (3 min):** set a warning limit just below a reading, then a critical one: triangle, then red octagon, with words
+      ("Warns at", "Critical from"), a dashed line at the limit, and number and graph in the warning's color; the same on a core; the status line says the same. Nothing else on the page moves. Put the limit back.
+- [ ] **Devices, no reading (2 min):** no load on the PC. Stop the service: no old number looks live, the graphs stop. Start it: they go on.
+      With drives switched off (Settings → Troubleshooting) their tiles stay and say "Switched off", not "Not found".
+- [ ] **Devices, width and load (5 min):** 960 pixels, full screen, 150 % and an own window: columns fit and end at about the same height, the
+      cores stand four in a row, no name or number runs into the next one (arrows stand for "Low" and "Peak" where there is no room). Task Manager for two minutes, once on Main and once on Devices: write both down.
+- [ ] **Devices and older versions:** 0.3.0 started with these settings shows the "Devices" tab empty, without an error; back in this
+      version the cards are there with your choices. On the phone the tile says "Shown on the PC only."
+- [ ] **App and service of different versions:** the new app with the service of 0.3.0: everything works, only the two new
+      switches are missing and say why. The app of 0.3.0 with the new service: works as before.
 
 ## I. Without admin / without PawnIO (optional, informative)
 - [ ] Run the collector from a normal (non-admin) terminal on another pipe:

@@ -30,9 +30,12 @@ internal interface IScreenPlayerHost
 
     /// <summary>
     /// Something to show in the status line. With <paramref name="error"/> the player has stopped (the file can't be
-    /// played); without, it goes on (e.g. the collector went away for a moment).
+    /// played); without, this frame wasn't sent and it goes on (e.g. the collector went away for a moment).
     /// </summary>
     void OnProblem(ScreenMediaPlayer player, string status, Exception? error);
+
+    /// <summary>A slideshow's file can't be shown, for the status line: the background is sent in its place.</summary>
+    void OnSkipped(ScreenMediaPlayer player, string status);
 }
 
 /// <summary>
@@ -163,7 +166,7 @@ internal sealed class ScreenMediaPlayer : IDisposable
                 if (content is SlideshowContent { LastError: { } skipped } && skipped != lastSkip)
                 {
                     lastSkip = skipped;
-                    Post(() => _host.OnProblem(this, $"Skipped {skipped}", null));
+                    Post(() => _host.OnSkipped(this, $"Skipped {skipped}"));
                 }
 
                 var started = clock.Elapsed;
@@ -184,6 +187,7 @@ internal sealed class ScreenMediaPlayer : IDisposable
 
                     if (jpeg is null)
                     {
+                        lastReport = null; // the next one sent is reported at once: until then the last picture counts as old
                         Post(() => _host.OnProblem(this, "This picture doesn't fit in a 256 KiB JPEG: choose a lower picture quality.", null));
                     }
                     else if (!token.IsCancellationRequested && TrySend(jpeg, token))
@@ -198,6 +202,10 @@ internal sealed class ScreenMediaPlayer : IDisposable
                             var rate = meter.FramesPerSecond(now);
                             Post(() => _host.OnFrameSent(this, preview, bytes, rate));
                         }
+                    }
+                    else
+                    {
+                        lastReport = null;
                     }
                 }
 

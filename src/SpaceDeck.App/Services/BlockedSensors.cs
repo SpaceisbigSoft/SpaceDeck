@@ -1,5 +1,6 @@
 using SpaceDeck.Core.Automation;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.Services;
@@ -20,18 +21,22 @@ public static class BlockedSensors
             return null;
         }
 
-        var gone = calculated.Inputs.Where(id => !store.SensorsById.ContainsKey(id)).ToList();
+        var off = calculated.Inputs.Where(id => IsSwitchedOff(store, id)).ToList();
+        var gone = calculated.Inputs.Where(id => !store.SensorsById.ContainsKey(id) && !off.Contains(id)).ToList();
 
         // One missed reading is nothing yet; one that never came since the start is.
         var silent = calculated.Inputs.Select(id => store.SensorsById.GetValueOrDefault(id)).OfType<SensorItem>()
-            .Where(s => s.Value is null && (s.IsLost || !s.HasDelivered)).ToList();
-        var missing = gone.Count + silent.Count;
+            .Where(s => s.Value is null && !off.Contains(s.Id) && (s.IsLost || !s.HasDelivered)).ToList();
+        var missing = off.Count + gone.Count + silent.Count;
         if (missing == 0 || (!calculated.NeedsAll && missing < calculated.Inputs.Count))
         {
             return null;
         }
 
-        return new StatusBlocked(sensorId, sensor.Name, [.. gone.Select(id => NameOf(store, id))], [.. silent.Select(s => s.Name)]);
+        return new StatusBlocked(sensorId, sensor.Name, [.. gone.Select(id => NameOf(store, id))], [.. silent.Select(s => s.Name)])
+        {
+            SwitchedOff = [.. off.Select(id => NameOf(store, id))],
+        };
     }
 
     /// <summary>Those that a limit in use, a tile's own limit or an active fan rule goes by.</summary>
@@ -56,6 +61,11 @@ public static class BlockedSensors
             .Select(id => Of(store, id)).OfType<StatusBlocked>()];
     }
 
+    /// <summary>Not there, or there without a value (a memory stick's temperature), because of its switch.</summary>
+    internal static bool IsSwitchedOff(SensorStore store, string id) => store.SensorsById.TryGetValue(id, out var sensor)
+        ? sensor.Value is null && store.IsSwitchedOff(sensor.HardwareKind, sensor.Kind)
+        : store.IsSwitchedOff(ReadingState.KindOfId(id));
+
     private static string NameOf(SensorStore store, string id) =>
-        store.Customizations.Get(id)?.Name is { Length: > 0 } given ? given : store.Customizations.Known(id)?.Name ?? id;
+        store.Customizations.Get(id)?.Name is { Length: > 0 } given ? given : store.SensorsById.GetValueOrDefault(id)?.Name ?? store.Customizations.Known(id)?.Name ?? id;
 }

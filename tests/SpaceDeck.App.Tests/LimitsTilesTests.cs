@@ -93,6 +93,58 @@ public sealed class LimitsTilesTests
     }
 
     [Fact]
+    public void AMemoryTemperatureThatIsSwitchedOff_IsNoWarning() => WpfApp.Run(true, () =>
+    {
+        const string stick = Memory + "/dimm/1";
+        using var pc = new Pc();
+        pc.Store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo(Memory, "Generic Memory", HardwareKind.Memory, null, "lhm"), new HardwareInfo(stick, "Stick", HardwareKind.Memory, null, "lhm")],
+        [
+            new SensorInfo(Ram, Memory, "Memory", SensorKind.Load, "%", "lhm", null),
+            new SensorInfo(stick + "/temperature/0", stick, "DIMM #1", SensorKind.Temperature, "°C", "lhm", null),
+        ]));
+        pc.Store.ShowSettling(false);
+        pc.Store.LastUpdate = DateTime.Now;
+        pc.Read(stick + "/temperature/0", 40);
+        for (var i = 0; i < 5; i++)
+        {
+            pc.Read(stick + "/temperature/0", null);
+        }
+
+        bool Warns()
+        {
+            pc.Status.OpenDashboardId = Guid.NewGuid().ToString(); // looks again
+            WpfApp.Settle();
+            return pc.Status.Line.Text.Contains("DIMM", StringComparison.Ordinal) || pc.Status.Header.Severity == StatusSeverity.Warning;
+        }
+
+        Assert.True(Warns());
+        pc.Store.CollectorStatus = new(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: false, GpuEnabled: true);
+        Assert.False(Warns());
+        Assert.Equal("Switched off", pc.Store.SensorsById[stick + "/temperature/0"].State.Text);
+        pc.Store.CollectorStatus = null; // the connection is down: the last word holds
+        Assert.Equal("Switched off", pc.Store.SensorsById[stick + "/temperature/0"].State.Text);
+        pc.Read(stick + "/temperature/0", 41);
+        Assert.Same(ReadingState.Live, pc.Store.SensorsById[stick + "/temperature/0"].State);
+    });
+
+    [Fact]
+    public void Warnings_NameLimitsThatCantWarn() => WpfApp.Run(true, () =>
+    {
+        const string Unwatched = "Not found: My card. Its limits don’t work.";
+        using var pc = new Pc();
+        ActiveWarningsTile.Attach(pc.Status, pc.Done.Add, pc.Edited.Add, () => Unwatched);
+        using var tile = pc.Tile(WidgetType.ActiveWarnings, 5, 2);
+        pc.Status.Alerts.Clear();
+        pc.Status.Line = new(StatusSeverity.Calm, "All 5 sensors reading.");
+        tile.Warnings!.Refresh();
+        Assert.Equal((Unwatched, StatusSeverity.Info), (tile.Warnings.CalmText, tile.Warnings.CalmMark));
+
+        pc.Status.Line = new(StatusSeverity.Critical, "No readings since 9:14 PM.");
+        tile.Warnings.Refresh();
+        Assert.Equal("No readings since 9:14 PM.", tile.Warnings.CalmText); // that goes first
+    });
+
+    [Fact]
     public void Closest_ShowsEachReadingAgainstItsOwnWarning() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
@@ -105,9 +157,13 @@ public sealed class LimitsTilesTests
 
         // The same objects, moved: a bar must not jump to another reading's place.
         var core = closest.Shown[3];
+        pc.Read(Core, 80); // at its limit: ahead at once, and not only after ten seconds
+        closest.Refresh();
+        Assert.Same(core, closest.Shown[1]);
         pc.Read(Core, 79);
         closest.Refresh();
         Assert.Same(core, closest.Shown[1]);
+        Assert.Equal((false, BarState.Warning), (core.IsPast, core.State)); // the mark stays a little, the words don't
         Assert.Same(vram, closest.Shown[0]);
         closest.Fits = 2;
         Assert.Equal(["VRAM", "GPU core"], closest.Shown.Select(r => r.Name));
@@ -115,6 +171,30 @@ public sealed class LimitsTilesTests
         // In °F the share is still measured from 0 °C.
         pc.Store.TemperatureUnit = SpaceDeck.Core.Formatting.TemperatureUnit.Fahrenheit;
         Assert.Equal(("99 %", "174 °F"), (core.ShareText, core.ValueText));
+    });
+
+    /// <summary>Around 1 MB/s it would go to KB/s and back; the sensor's own text keeps its unit.</summary>
+    [Fact]
+    public void Closest_WritesATransferRateAsTheSensorDoes() => WpfApp.Run(true, () =>
+    {
+        const string adapter = "lhm:/nic/0";
+        const string rate = adapter + "/throughput/0";
+        using var pc = new Pc();
+        pc.Store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo(adapter, "Ethernet", HardwareKind.Network, null, "lhm")],
+            [new SensorInfo(rate, adapter, "Download Speed", SensorKind.Throughput, "B/s", "lhm", null)]));
+        pc.Store.SensorsById[rate].Rule = new AlertRule { SensorId = rate, WarningAbove = 2 * 1024 * 1024 };
+        pc.Read(rate, 1.2f * 1024 * 1024);
+        using var tile = pc.Tile(WidgetType.ClosestToLimit, 7, 2);
+        pc.Read(rate, 0.95f * 1024 * 1024);
+        tile.Closest!.Refresh();
+        var row = Assert.Single(tile.Closest.Shown);
+        Assert.Equal(pc.Store.SensorsById[rate].DisplayValue, row.ValueText);
+        Assert.EndsWith(" MB/s", row.ValueText, StringComparison.Ordinal);
+
+        var before = row.ValueText;
+        pc.Read(rate, null); // one missed reading
+        tile.Closest.Refresh();
+        Assert.Equal(before, row.ValueText);
     });
 
     [Fact]
@@ -130,6 +210,28 @@ public sealed class LimitsTilesTests
         tile.Closest!.Refresh();
         Assert.Equal("No reading: Hot spot", tile.Closest.Caption);
         Assert.DoesNotContain("Hot spot", tile.Closest.Shown.Select(r => r.Name));
+    });
+
+    [Fact]
+    public void Closest_LeavesOutWhatIsSwitchedOff() => WpfApp.Run(true, () =>
+    {
+        const string stick = Memory + "/dimm/1";
+        const string temperature = stick + "/temperature/0";
+        using var pc = new Pc();
+        pc.Store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo(stick, "Stick", HardwareKind.Memory, null, "lhm")],
+            [new SensorInfo(temperature, stick, "DIMM #1", SensorKind.Temperature, "°C", "lhm", null)]));
+        pc.Store.SensorsById[temperature].Rule = new AlertRule { SensorId = temperature, WarningAbove = 85 };
+        using var tile = pc.Tile(WidgetType.ClosestToLimit, 7, 2);
+        pc.Read(temperature, 40);
+        for (var i = 0; i < SensorAdvisories.StaleAfterMissedReadings; i++)
+        {
+            pc.Read(temperature, null);
+        }
+
+        tile.Closest!.Refresh();
+        Assert.StartsWith("No reading: ", tile.Closest.Caption, StringComparison.Ordinal);
+        pc.Store.CollectorStatus = new(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: false, GpuEnabled: true);
+        Assert.DoesNotContain("No reading:", tile.Closest.Caption, StringComparison.Ordinal);
     });
 
     [Fact]
@@ -219,6 +321,76 @@ public sealed class LimitsTilesTests
                 }));
             }
         }
+    });
+
+    /// <summary>Beside its button in the smallest tile, "No readings since 9:14 PM." goes on in a second line instead of losing its time.</summary>
+    [Fact]
+    public void Warnings_InASmallTile_WrapTheirSentence() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        using var tile = pc.Tile(WidgetType.ActiveWarnings, 3, 2);
+        const string Sentence = "No readings since Dec 17, 9:14 PM. Nothing is checked.";
+        void Fill()
+        {
+            pc.Status.Alerts.Clear();
+            pc.Status.Alerts.Add(new(new StatusAlertRow("problem:readings", AlertLevel.Critical, Sentence, "", new(StatusActionKind.StartService, "Start service"), null)));
+            tile.Warnings!.Refresh();
+        }
+
+        Fill();
+        WpfApp.Show(() => View(tile), (3 * GridLayout.ColumnPitchPx) - GridLayout.GapPx, (2 * GridLayout.RowPitchPx) - GridLayout.GapPx, shown =>
+        {
+            Fill();
+            WpfApp.Settle();
+            var text = Assert.Single(Below(shown).OfType<TextBlock>(), t => t.Text == Sentence);
+            Assert.Equal(TextWrapping.Wrap, text.TextWrapping);
+            Assert.True(text.ActualHeight > 1.5 * text.FontSize * text.FontFamily.LineSpacing, $"{text.ActualHeight}");
+        });
+    });
+
+    /// <summary>
+    /// The long one makes room for only one, and without it there seems to be room for two: that must not go on without end.
+    /// </summary>
+    [Fact]
+    public void Warnings_AShortAndALongSentence_ComeToRest() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        using var tile = pc.Tile(WidgetType.ActiveWarnings, 4, 3);
+        var warnings = tile.Warnings!;
+        var changes = 0;
+        warnings.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ActiveWarningsTile.Fits) && ++changes == 30)
+            {
+                pc.Status.Alerts.Clear(); // or the test would never end
+                warnings.Refresh();
+            }
+        };
+        void Fill()
+        {
+            pc.Status.Alerts.Clear();
+            pc.Status.Alerts.Add(new(new StatusAlertRow(Core, AlertLevel.Critical, "GPU core is 96 °C, critical from 95.", "", new(StatusActionKind.ShowGraph, "Show graph", Core), null)));
+            pc.Status.Alerts.Add(new(new StatusAlertRow("problem:coolant", AlertLevel.Warning,
+                "No coolant reading since Dec 17, 9:14 PM. The motherboard’s temperature header reads a different value, so the limit on the coolant isn’t checked.",
+                "", new(StatusActionKind.ShowChecks, "Show checks"), null)));
+            warnings.Refresh();
+        }
+
+        Fill();
+        WpfApp.Show(() => View(tile), (4 * GridLayout.ColumnPitchPx) - GridLayout.GapPx, (3 * GridLayout.RowPitchPx) - GridLayout.GapPx, shown =>
+        {
+            Fill();
+            WpfApp.Settle();
+            Assert.InRange(changes, 1, 6);
+            Assert.Equal((1, "and 1 more"), (warnings.Shown.Count, warnings.MoreText));
+
+            // The long one is over: the panel is told, although it never saw it.
+            pc.Status.Alerts.RemoveAt(1);
+            pc.Status.Alerts.Add(new(new StatusAlertRow(Vram, AlertLevel.Warning, "VRAM is 87 %.", "", new(StatusActionKind.ShowGraph, "Show graph", Vram), null)));
+            warnings.Refresh();
+            WpfApp.Settle();
+            Assert.Equal((2, ""), (warnings.Shown.Count, warnings.MoreText));
+        });
     });
 
     private static ContentControl View(TileViewModel tile)

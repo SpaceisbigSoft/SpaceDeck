@@ -210,7 +210,7 @@ public sealed class DashboardStartersTests
 
     [Theory]
     [InlineData(HardwareKind.Cooler, "Cooler pump")]
-    [InlineData(HardwareKind.SuperIo, "Motherboard pump")]
+    [InlineData(HardwareKind.SuperIo, "Board pump")]
     public void ThePump_SaysWhoseItIs(HardwareKind kind, string title)
     {
         var pc = new Pc().Amd(8).Add("device", "Device", kind, (SensorKind.Fan, "Pump"));
@@ -247,5 +247,21 @@ public sealed class DashboardStartersTests
         var cooler = CoolerScreenLayout.Create(new CoolerScreenPicks(null, null, null, null), 5000, 480).Screen!;
         Assert.Equal((1024, false), (cooler.Width, cooler.IsMonitor));
         Assert.False(new ScreenInfo(1920, 480).IsValid);
+    }
+
+    /// <summary>ASUS boards list "Water In" and "AIO Pump" also when nothing is connected there.</summary>
+    [Fact]
+    public void InputsWhereNothingIsConnected_AreNoCoolantAndNoPump()
+    {
+        var pc = new Pc().Amd(8).Add("ec", "Embedded Controller", HardwareKind.EmbeddedController, (SensorKind.Temperature, "Water In"), (SensorKind.Temperature, "Water Out"))
+            .Add("chip", "Nuvoton NCT6799D", HardwareKind.SuperIo, (SensorKind.Fan, "AIO Pump"));
+        List<StarterSensor> With(bool probe, bool? turned) => [.. pc.Sensors.Select(s => s.Name == "Water In" ? s with { HasDelivered = false }
+            : s.Name == "Water Out" ? s with { HasDelivered = probe } : s.Kind == SensorKind.Fan ? s with { HasTurned = turned } : s)];
+
+        Assert.Equal(["CPU"], DashboardStarters.Create(DashboardStarter.SquareScreen, With(probe: false, turned: false)).Document.Tiles.Select(t => t.Title));
+        var full = DashboardStarters.Create(DashboardStarter.SquareScreen, With(probe: true, turned: true)).Document.Tiles;
+        Assert.Equal(["CPU", "Coolant", "Board pump"], full.Select(t => t.Title));
+        Assert.Equal("ec/Temperature/Water Out", full[1].Sensors[0]);
+        Assert.Contains(DashboardStarters.Create(DashboardStarter.SquareScreen, With(probe: false, turned: null)).Document.Tiles, t => t.Title == "Board pump"); // not known yet
     }
 }

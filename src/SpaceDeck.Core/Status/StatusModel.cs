@@ -52,6 +52,9 @@ public enum StatusActionKind
     /// <summary>On that dashboard, which is open: the list of cards or processors to take instead of the one that isn't found.</summary>
     ChooseDevice,
 
+    /// <summary>Takes the tiles of the graphics card <see cref="StatusAction.Device"/>, which isn't found, off that dashboard. Asks first.</summary>
+    RemoveTiles,
+
     /// <summary>The limits of <see cref="StatusAction.SensorId"/>; only the Warnings tile offers it (<see cref="WarningTexts"/>).</summary>
     EditLimit,
 
@@ -60,21 +63,31 @@ public enum StatusActionKind
 
     /// <summary>The Alerts page with its limits; the notice about new ones is over then.</summary>
     ShowLimits,
+
+    /// <summary>The list of settings that go by another reading since a card was swapped (<see cref="StatusInput.Swapped"/>).</summary>
+    CheckSwap,
 }
 
 /// <summary>A button beside a message.</summary>
 public sealed record StatusAction(StatusActionKind Kind, string Text, string? SensorId = null, string? DashboardId = null)
 {
+    /// <summary>The missing graphics card it is about (<see cref="StatusMissing.CardId"/>), or null.</summary>
+    public string? Device { get; init; }
+
     /// <summary>It repairs what the message is about: the one kind of button that is drawn filled.</summary>
     public bool IsRepair => Kind is StatusActionKind.StartService or StatusActionKind.Fix or StatusActionKind.GetPawnIo;
 
     /// <summary>It opens a page of the main window, which may be hidden.</summary>
     public bool LeadsToAPage => Kind is StatusActionKind.ShowGraph or StatusActionKind.ShowAll or StatusActionKind.Fix or StatusActionKind.ShowChecks
-        or StatusActionKind.ShowDashboard or StatusActionKind.ChooseDevice or StatusActionKind.ShowLimits;
+        or StatusActionKind.ShowDashboard or StatusActionKind.ChooseDevice or StatusActionKind.RemoveTiles or StatusActionKind.ShowLimits;
 }
 
-/// <summary>A message with its mark and, at most, one button.</summary>
-public sealed record StatusLine(StatusSeverity Severity, string Text, StatusAction? Action = null);
+/// <summary>A message with its mark and its button; only a graphics card that isn't found can have a second one.</summary>
+public sealed record StatusLine(StatusSeverity Severity, string Text, StatusAction? Action = null, StatusAction? Second = null)
+{
+    /// <summary>The same in fewer words, for where the buttons leave too little room; null = there is none.</summary>
+    public string? ShortText { get; init; }
+}
 
 /// <summary>The menu's mark on Alerts: "1 warning", "2 critical".</summary>
 public sealed record StatusBadge(AlertLevel Level, string Text);
@@ -87,6 +100,12 @@ public sealed record StatusAlertRow(string SensorId, AlertLevel Level, string Te
 {
     /// <summary>Only the first sentence of <see cref="Detail"/>, "Since 9:12 PM.", where the whole doesn't fit; empty when it says none.</summary>
     public string Since { get; init; } = "";
+
+    /// <summary>
+    /// The chart, beside a button that silences or "Silenced until it clears": the worst rows have the way to the curve too.
+    /// Null where <see cref="Action"/> is that button already, or there is no curve.
+    /// </summary>
+    public StatusAction? Graph { get; init; }
 
     /// <summary>For the symbol: what is neither a warning nor critical has the ring of information.</summary>
     public StatusSeverity Mark => Level switch
@@ -164,6 +183,12 @@ public sealed record StatusAlert(
     /// </summary>
     public bool IsSectionLimit { get; init; }
 
+    /// <summary>
+    /// Still marked and counted, but the reading has been a little inside its limit for some seconds (<see cref="ReadingFacts.Held"/>):
+    /// the sentence says "back at".
+    /// </summary>
+    public bool IsJustBack { get; init; }
+
     /// <summary>Stands for all cores of the processor that are past its limit.</summary>
     public bool IsOneOfTheCores { get; init; }
 
@@ -177,17 +202,39 @@ public sealed record StatusAlert(
 /// <param name="Name">What is missing, as a sentence uses it: "RTX 3060 Ti", or the sensor's name.</param>
 /// <param name="DashboardId">Where it is shown.</param>
 /// <param name="Device">A graphics card or processor that another one of this PC can stand in for; else null.</param>
-public sealed record StatusMissing(string Name, string DashboardId, HardwareKind? Device = null);
+public sealed record StatusMissing(string Name, string DashboardId, HardwareKind? Device = null)
+{
+    /// <summary>It isn't read because these are switched off ("graphics cards", <see cref="SwitchedOffGroup.Name"/>); null = it is gone.</summary>
+    public string? SwitchedOff { get; init; }
+
+    /// <summary>The tile, for counting: one can miss several sensors.</summary>
+    public string? TileId { get; init; }
+
+    /// <summary>
+    /// It is a graphics card, and this says which: two can have the same name. That one is a warning, everything else that is
+    /// gone (null) only information.
+    /// </summary>
+    public string? CardId { get; init; }
+
+    /// <summary>With <see cref="CardId"/>: the tile shows nothing but this card.</summary>
+    public bool IsWholeTile { get; init; }
+
+    /// <summary>With <see cref="CardId"/>: it was there a moment ago (<see cref="DeviceWait.DurationMs"/>) and may come back, so no warning yet.</summary>
+    public bool IsJustGone { get; init; }
+}
 
 /// <summary>A calculated sensor with a limit or a fan rule on it that has no value, as one of its sensors gives none.</summary>
 /// <param name="NotFound">The names of those that aren't there at all: others can take their place.</param>
 /// <param name="Silent">The names of those that are there and give no reading.</param>
 public sealed record StatusBlocked(string SensorId, string Name, IReadOnlyList<string> NotFound, IReadOnlyList<string> Silent)
 {
+    /// <summary>The names of those that aren't read because they are switched off: nothing has to take their place.</summary>
+    public IReadOnlyList<string> SwitchedOff { get; init; } = [];
+
     /// <summary>"No value. Not found: GPU Power."</summary>
     public string Reason => $"No value. {Why}";
 
-    internal string Why => string.Join(' ', new[] { Say("Not found", NotFound), Say("No reading", Silent) }.Where(s => s.Length > 0));
+    internal string Why => string.Join(' ', new[] { Say("Not found", NotFound), Say("Switched off", SwitchedOff), Say("No reading", Silent) }.Where(s => s.Length > 0));
 
     private static string Say(string what, IReadOnlyList<string> names) => names.Count == 0 ? "" : $"{what}: {string.Join(", ", names)}.";
 }
@@ -230,7 +277,7 @@ public sealed record StatusInput
     /// <summary>The replay's name, or null for this PC's own readings.</summary>
     public string? Replay { get; init; }
 
-    /// <summary>The sensors the user can see that have delivered readings; calculated ones only repeat those.</summary>
+    /// <summary>The sensors the user can see that have delivered readings, without those switched off; calculated ones only repeat those.</summary>
     public IReadOnlyList<StatusSensor> Sensors { get; init; } = [];
 
     public IReadOnlyList<StatusAlert> Alerts { get; init; } = [];
@@ -241,7 +288,7 @@ public sealed record StatusInput
     /// <summary><see cref="LimitWatch.HasUncountedNow"/>: then nothing may be called back within its limits either.</summary>
     public bool HasFreshMarks { get; init; }
 
-    /// <summary>What dashboards and the sidebar show as "Not found" (or as waited for, while <see cref="IsSettling"/>).</summary>
+    /// <summary>What dashboards and the sidebar show without a reading: not found (or waited for, while <see cref="IsSettling"/>), or switched off.</summary>
     public IReadOnlyList<StatusMissing> Missing { get; init; } = [];
 
     /// <summary>Calculated sensors whose limits and rules don't work now.</summary>
@@ -261,6 +308,9 @@ public sealed record StatusInput
 
     /// <summary>A problem with the user's own files, or null.</summary>
     public string? Storage { get; init; }
+
+    /// <summary>Since a card was swapped, limits or rules go by another reading (<see cref="Customization.SwapNotice"/>); null = none.</summary>
+    public string? Swapped { get; init; }
 
     /// <summary>The background service is older (below 0) or newer (above 0) than the app.</summary>
     public int ServiceAge { get; init; }

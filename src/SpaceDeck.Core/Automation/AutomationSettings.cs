@@ -54,6 +54,10 @@ public sealed class AutomationRule
     /// <summary>Also record a session (Recordings page) while this rule is active.</summary>
     public bool Record { get; set; }
 
+    /// <summary>It turns on at the same reading.</summary>
+    public bool HasSameCondition(AutomationRule? other) =>
+        other is not null && Trigger == other.Trigger && SensorId == other.SensorId && Threshold == other.Threshold && ForSeconds == other.ForSeconds;
+
     public bool IsSensorRule => Trigger is TriggerKind.SensorAbove or TriggerKind.SensorBelow;
 
     public AutomationRule Clone() => new()

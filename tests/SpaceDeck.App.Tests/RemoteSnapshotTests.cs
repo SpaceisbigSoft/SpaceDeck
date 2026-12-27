@@ -6,6 +6,7 @@ using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.Tests;
@@ -56,6 +57,36 @@ public sealed class RemoteSnapshotTests : IDisposable
             new SensorInfo(Cpu, "lhm:/intelcpu/0", "CPU Package", SensorKind.Temperature, "°C", "lhm", null),
             new SensorInfo(Gpu, "lhm:/gpu-nvidia/0", "GPU Core", SensorKind.Temperature, "°C", "lhm", null),
         ]));
+
+    /// <summary>A laptop's time left, on a tile, in the battery group, in the rule dialog and on the phone.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheTimeLeft_IsInHoursAndMinutes_Everywhere(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        const string battery = "lhm:/battery/x";
+        const string time = battery + "/timespan/0";
+        const string shown = "1\u00A0h\u00A054 min";
+        _store.ApplyCatalog(new SensorCatalog(3, [new HardwareInfo(battery, "Battery", HardwareKind.Battery, null, "lhm")],
+            [new SensorInfo(time, battery, "Remaining Time (Estimated)", SensorKind.TimeSpan, "s", "lhm", null)]));
+        var sensor = _store.SensorsById[time];
+        sensor.Update(6840, 1990, 6840, 1000);
+        Assert.Equal((shown, "1\u00A0h\u00A054", "min", "33 min"), (sensor.DisplayValue, sensor.DisplayNumber, sensor.DisplayUnit, sensor.DisplayMin));
+
+        using var tile = new TileReading(sensor, new TileSpec { Type = WidgetType.BigNumber, Sensors = [time], Decimals = 1 }, _store.Display);
+        Assert.Equal((shown, "1\u00A0h\u00A054", " min", "Peak " + shown), (tile.DisplayValue, tile.Bar.Number, tile.Bar.Unit, tile.Bar.PeakText));
+
+        using var section = new SectionTile(new TileSpec { Type = WidgetType.Section, Section = "battery" }, _store);
+        Assert.Contains(section.Rows.SelectMany(r => r.Values).OfType<SectionValue>(), v => v.DisplayValue == shown);
+
+        using var rule = new RuleEditorViewModel(_store, [], [], new Core.Automation.AutomationRule { Trigger = Core.Automation.TriggerKind.SensorBelow, SensorId = time, Threshold = 600 });
+        Assert.Equal(("s", "Now: " + shown), (rule.UnitText, rule.CurrentValueText)); // typed in seconds
+
+        using var phone = new DashboardDocumentViewModel(new DashboardDocument { Tiles = [new TileSpec { Id = "n", Type = WidgetType.BigNumber, Sensors = [time] }] },
+            new DashboardServices(_store, null!, null!, null!, null!));
+        using var json = JsonDocument.Parse(RemoteSnapshot.Values(_store, 1000, [phone], Status, newLook, revision: 7, profile: null));
+        Assert.Equal((6840, shown), (json.RootElement.GetProperty("v").GetProperty(time)[0].GetDouble(), json.RootElement.GetProperty("v").GetProperty(time)[1].GetString()));
+    });
 
     [Fact]
     public void NewLook_SendsWhatTheBarsShowAndTheStatusLine()
@@ -108,6 +139,35 @@ public sealed class RemoteSnapshotTests : IDisposable
     {
         using var json = JsonDocument.Parse(RemoteSnapshot.Values(_store, 1000, [_dashboard], Status, newLook: false, revision: 7, profile: null));
         Assert.Equal(["t", "rev", "fp", "v"], json.RootElement.EnumerateObject().Select(p => p.Name));
+    }
+
+    /// <summary>A repeated value is shown, but the page's graph must not draw a point for it.</summary>
+    [Fact]
+    public void ARepeatedValue_IsMarked()
+    {
+        Assert.Equal(5, Sent().Count);
+        _store.SensorsById[Cpu].Update(97, 38, 97, 2000, isRepeated: true);
+        var sent = Sent();
+        Assert.Equal((6, 97, 1), (sent.Count, sent[0].GetInt32(), sent[5].GetInt32()));
+        _store.SensorsById[Cpu].Update(96, 38, 97, 3000);
+        Assert.Equal(5, Sent().Count);
+
+        List<JsonElement> Sent()
+        {
+            using var json = JsonDocument.Parse(RemoteSnapshot.Values(_store, 1000, [_dashboard], Status, newLook: false, revision: 0, profile: null));
+            return [.. json.RootElement.GetProperty("v").GetProperty(Cpu).EnumerateArray().Select(e => e.Clone())];
+        }
+    }
+
+    [Fact]
+    public void ASwitchedOffCard_IsCalledThatOnThePage()
+    {
+        _store.ApplyCatalog(new SensorCatalog(3, [new HardwareInfo("lhm:/intelcpu/0", "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm")],
+            [new SensorInfo(Cpu, "lhm:/intelcpu/0", "CPU Package", SensorKind.Temperature, "°C", "lhm", null)]));
+        _store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
+        using var json = JsonDocument.Parse(RemoteSnapshot.Values(_store, 1000, [_dashboard], Status, newLook: true, revision: 7, profile: null));
+        var row = json.RootElement.GetProperty("b").GetProperty("list")[0];
+        Assert.Equal(("Switched off", "RTX 3060 Ti"), (row[8].GetString(), row[9].GetString()));
     }
 
     /// <summary>The samples are copied on the UI thread and written on another, while readings go on.</summary>

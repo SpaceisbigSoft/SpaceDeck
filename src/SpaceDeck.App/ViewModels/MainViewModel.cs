@@ -35,6 +35,8 @@ public sealed partial class MainViewModel : ObservableObject
     private Action? _bannerAction;
 
     /// <summary>The collector or sensor-source problem there is, or null; its rank decides what it goes before.</summary>
+    private readonly TrayService _tray;
+    private bool _toldSwap;
     private (string Text, string? ActionText, Action? Action, NoticeSeverity Severity, SystemNoticeRank Rank)? _systemNotice;
     private bool _suppressProfileSwitch;
 
@@ -103,6 +105,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         Status = status;
         _recorder = recorder;
+        _tray = tray;
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(settings);
         _store = store;
@@ -240,7 +243,12 @@ public sealed partial class MainViewModel : ObservableObject
                 Open(PageMap.Dashboard);
                 Dashboards.Selected = Dashboards.Dashboards.FirstOrDefault(d => d.Id == action.DashboardId) ?? Dashboards.Selected;
                 System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeAsync( // once the page is there, if it wasn't
-                    () => Dashboards.Selected?.AskForDevice(), System.Windows.Threading.DispatcherPriority.Loaded);
+                    () => Dashboards.Selected?.AskForDevice(action.Device), System.Windows.Threading.DispatcherPriority.Loaded);
+                break;
+            case StatusActionKind.RemoveTiles when action.Device is { } card:
+                Open(PageMap.Dashboard);
+                Dashboards.Selected = Dashboards.Dashboards.FirstOrDefault(d => d.Id == action.DashboardId) ?? Dashboards.Selected;
+                Dashboards.RemoveTilesOf(card, action.DashboardId);
                 break;
             case StatusActionKind.ShowAll:
                 Open("alerts");
@@ -270,6 +278,9 @@ public sealed partial class MainViewModel : ObservableObject
             case StatusActionKind.Dismiss:
                 StorageNotices.Shared.Dismiss();
                 break;
+            case StatusActionKind.CheckSwap:
+                CheckSwap();
+                break;
             case StatusActionKind.StopRecording:
                 _recorder.StopByUser(); // or its rule would start another at once
                 break;
@@ -277,6 +288,12 @@ public sealed partial class MainViewModel : ObservableObject
                 _alerts.Silence(id);
                 break;
         }
+    }
+
+    private void CheckSwap()
+    {
+        Dashboards.CheckSwap();
+        UpdateNotices();
     }
 
     public ObservableCollection<string> FanProfiles { get; } = [];
@@ -591,24 +608,37 @@ public sealed partial class MainViewModel : ObservableObject
         var until = _automation.HoldUntil is { } hold && hold != DateTimeOffset.MaxValue ? Appearance.Time(hold.LocalDateTime) : null;
         var storage = AppNotices.ForStorage(StorageNotices.Shared.Current);
         var paused = AppNotices.ForPausedAutomation(_automation.IsHolding, rulesInUse, until);
+        var swapped = AppNotices.ForSwapped(Dashboards.SwapNotice);
+        if (swapped is not null && !_toldSwap)
+        {
+            _toldSwap = true; // the window may be in the tray; once per start until it is decided
+            _tray.Notify("Check your alert limits and rules", swapped.Text, critical: false, page: "alerts");
+        }
+
+        NavItems.Select(n => n.Page).OfType<AlertsViewModel>().First().SwapNotice = swapped?.Text; // the bar's one button may be another problem's
         var newLimits = AppNotices.ForNewLimits(_alerts.NewLimitsText);
-        var kind = AppNotices.Pick(_systemNotice?.Rank, storage is not null, level, paused is not null, newLimits is not null);
+        var kind = AppNotices.Pick(_systemNotice?.Rank, storage is not null, level, paused is not null, newLimits is not null, swapped is not null);
         _showsNewLimits = kind == NoticeKind.NewLimits;
 
         switch (kind)
         {
             case NoticeKind.System when _systemNotice is { } system:
-                // A lasting sensor-source error mustn't hide the alerts (with no readings or in a replay they're old).
+                // A lasting sensor-source error mustn't hide the alerts and a swapped card (with no readings or in a replay they're old).
                 var shown = new AppNotice(system.Severity, system.Text, system.ActionText);
+                var action = system.Action;
                 if (system.Rank is SystemNoticeRank.Error or SystemNoticeRank.Info)
                 {
-                    shown = AppNotices.WithAlerts(shown, AppNotices.ForAlerts(active));
+                    shown = AppNotices.WithAlerts(shown, AppNotices.ForAlerts(active), swapped);
+                    action ??= swapped is null ? null : CheckSwap;
                 }
 
-                ShowNotice(shown.Text, shown.ActionText, system.Action, shown.Severity);
+                ShowNotice(shown.Text, shown.ActionText, action, shown.Severity);
                 break;
             case NoticeKind.Storage:
                 Show(storage, StorageNotices.Shared.Dismiss); // "OK" shows whatever else there is
+                break;
+            case NoticeKind.Swapped:
+                Show(AppNotices.WithAlerts(swapped!, AppNotices.ForAlerts(active)), CheckSwap);
                 break;
             case NoticeKind.Alerts:
                 Show(AppNotices.ForAlerts(active), () => Open("alerts"));

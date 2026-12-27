@@ -62,7 +62,10 @@ public static partial class ReadingRules
     /// temperature ("CPU Package"). It is counted and listed like any mark, but never notifies.
     /// </summary>
     public static bool IsCpuCore(SensorKind kind, HardwareKind hardware, string name) =>
-        kind == SensorKind.Temperature && hardware == HardwareKind.Cpu && CoreName().IsMatch(name);
+        kind == SensorKind.Temperature && hardware == HardwareKind.Cpu && IsCoreName(name);
+
+    /// <summary>"Core #3", "P-Core #3" or "CPU Core #3": one core itself, not its "(Effective)" clock, a thread or an average.</summary>
+    public static bool IsCoreName(string name) => CoreName().IsMatch(name);
 
     [GeneratedRegex(@"^(CPU )?([PE]-)?Core #[0-9]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CoreName();
@@ -133,7 +136,7 @@ public static partial class ReadingRules
             return rule is { Enabled: true, HasLimits: true } ? new(rule, LimitSource.AlertRule) : null;
         }
 
-        if (reading.Colours.NearMax != SectionColours.Off && NearMaximumOf(reading) == NearMaximum.FillingUp && MaximumOf(reading) is { } full)
+        if (reading.Colours.NearMax != SectionColours.Off && NearMaximumOf(reading) == NearMaximum.FillingUp && !IsShareOfRam(reading.Hardware, reading.HardwareName) && MaximumOf(reading) is { } full)
         {
             var (warn, critical) = SectionColours.NormalizeThresholds(reading.Colours.NearMaxWarn, reading.Colours.NearMaxCritical);
             return new(new AlertRule { SensorId = reading.Id, WarningAbove = full * warn / 100, CriticalAbove = full * critical / 100 }, LimitSource.Section);
@@ -141,6 +144,16 @@ public static partial class ReadingRules
 
         return reading.Nominal is { } nominal ? new(VoltageRails.LimitsFor(reading.Id, nominal), LimitSource.VoltageRail) : null;
     }
+
+    /// <summary>
+    /// Graphics in the processor have a small part of the RAM set aside, often 512 MB, and take more as they need it: that part
+    /// is full in every game and nothing runs out.
+    /// </summary>
+    public static bool IsShareOfRam(HardwareKind hardware, string hardwareName) => hardware == HardwareKind.Gpu && GpuNames.IsIntegrated(hardwareName);
+
+    /// <summary>The limits that count now: not the rule of a fan that was never seen above its limit.</summary>
+    internal static ReadingLimits? LimitsInEffect(ReadingFacts reading) =>
+        LimitsOf(reading) is { } limits && (limits.Source != LimitSource.AlertRule || reading.IsRuleArmed) ? limits : null;
 
     /// <summary>
     /// The reading at 100 % of the bar: 100 for percentages, and for temperatures (°C) unless a limit is that high
@@ -204,9 +217,9 @@ public static partial class ReadingRules
         }
 
         var topOnly = reading.Colours.NearMax == SectionColours.Top;
-        if (LimitsOf(reading) is { } limits && (limits.Source != LimitSource.AlertRule || reading.IsRuleArmed))
+        if (LimitsInEffect(reading) is { } limits)
         {
-            var level = limits.Rule.Classify(v);
+            var level = limits.Rule.Classify(v, reading.Held, reading.Nominal);
             if (level != AlertLevel.Normal)
             {
                 return new(level == AlertLevel.Critical ? BarState.Critical : BarState.Warning, topOnly && limits.Source == LimitSource.Section);

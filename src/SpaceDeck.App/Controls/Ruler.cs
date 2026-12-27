@@ -140,7 +140,7 @@ public abstract class RulerBase : AnimatedValueElement, IPixelGridElement
 
 /// <summary>
 /// The new look's bar: a 2 px line for the whole scale with a tick at its end, the reading as a 6 px bar on it (10 px when
-/// critical, so the state doesn't show by colour alone) and one mark for the limit, which never moves.
+/// critical, so the state doesn't show by colour alone) and a mark for each limit, which never moves.
 /// <see cref="AnimatedValueElement.Value"/> is the reading's share of the scale (<see cref="ReadingScale.PositionOf"/>).
 /// </summary>
 public class Ruler : RulerBase
@@ -148,9 +148,9 @@ public class Ruler : RulerBase
     /// <summary>Past the limit, at least this much bar shows beyond the mark.</summary>
     private const double Beyond = 4;
 
-    public static readonly DependencyProperty MarkProperty = DependencyProperty.Register(
-        nameof(Mark), typeof(double), typeof(Ruler),
-        new FrameworkPropertyMetadata(double.NaN, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty MarksProperty = DependencyProperty.Register(
+        nameof(Marks), typeof(RulerMarks), typeof(Ruler),
+        new FrameworkPropertyMetadata(default(RulerMarks), FrameworkPropertyMetadataOptions.AffectsRender));
 
     public static readonly DependencyProperty MarkBrushProperty = DependencyProperty.Register(
         nameof(MarkBrush), typeof(Brush), typeof(Ruler),
@@ -165,11 +165,11 @@ public class Ruler : RulerBase
 
     public Ruler() => SetResourceReference(MarkBrushProperty, "Skin.Text");
 
-    /// <summary>The limit's share of the scale (<see cref="ReadingScale.Mark"/>); NaN = no mark.</summary>
-    public double Mark
+    /// <summary>The limits on the scale (<see cref="ReadingScale.Marks"/>).</summary>
+    public RulerMarks Marks
     {
-        get => (double)GetValue(MarkProperty);
-        set => SetValue(MarkProperty, value);
+        get => (RulerMarks)GetValue(MarksProperty);
+        set => SetValue(MarksProperty, value);
     }
 
     public Brush MarkBrush
@@ -187,7 +187,7 @@ public class Ruler : RulerBase
     protected override Size MeasureOverride(Size availableSize) =>
         new(double.IsInfinity(availableSize.Width) ? 100 : 0, Math.Max(Thickness, CriticalThickness));
 
-    protected override string Words => RulerWords.Of(Value, Mark);
+    protected override string Words => RulerWords.Of(Value, Marks);
 
     /// <summary>The room a marker on the line takes (<see cref="PeakRuler"/>): the line is cut there. Empty = none.</summary>
     protected virtual RulerPiece MarkerAt(int width, RulerGeometry geometry, double unit) => default;
@@ -200,16 +200,24 @@ public class Ruler : RulerBase
     protected override void Draw(DrawingContext dc, int width, int middle, double unit)
     {
         var markWidth = PixelGrid.Even(2, unit);
-        var geometry = RulerGeometry.Of(width, markWidth, Math.Max(4, (int)Math.Round(Beyond * unit)), Fraction, Mark);
+        var geometry = RulerGeometry.Of(width, markWidth, Math.Max(4, (int)Math.Round(Beyond * unit)), Fraction, Marks);
         var barHeight = PixelGrid.Even(State == BarState.Critical ? CriticalThickness : Thickness, unit);
 
-        // The line shows in the slit where the mark cuts the bar, so it is cut there too.
+        // The line shows in the slit where a mark cuts the bar, so it is cut there too.
         var line = PixelGrid.Even(2, unit);
-        var slit = geometry is { IsPast: true, Mark: { } at } ? at : width;
         var marker = MarkerAt(width, geometry, unit);
-        Line(0, slit);
-        Line(slit + markWidth, width);
-        Box(dc, Track, Math.Max(0, width - line), width, middle, PixelGrid.Even(8, unit));
+        var from = 0;
+        foreach (var mark in geometry.Marks.Where(m => m.IsInBar))
+        {
+            Line(from, mark.Left);
+            from = mark.Left + markWidth;
+        }
+
+        Line(from, width);
+        if (from <= width - line) // else the slit of a mark at the very end is there
+        {
+            Box(dc, Track, Math.Max(0, width - line), width, middle, PixelGrid.Even(8, unit));
+        }
 
         foreach (var piece in geometry.Bar)
         {
@@ -221,21 +229,19 @@ public class Ruler : RulerBase
             DrawMarker(dc, marker, middle, unit);
         }
 
-        if (geometry.Mark is not { } mark)
-        {
-            return;
-        }
-
-        if (!geometry.IsPast)
-        {
-            Box(dc, MarkBrush, mark, mark + markWidth, middle, PixelGrid.Even(14, unit));
-            return;
-        }
-
         var tick = Math.Max(3, (int)Math.Round(4 * unit));
         var reach = (barHeight / 2) + Math.Max(1, (int)Math.Round(unit));
-        dc.DrawRectangle(MarkBrush, null, new Rect(mark, middle - reach - tick, markWidth, tick));
-        dc.DrawRectangle(MarkBrush, null, new Rect(mark, middle + reach, markWidth, tick));
+        foreach (var (mark, isInBar) in geometry.Marks)
+        {
+            if (!isInBar)
+            {
+                Box(dc, MarkBrush, mark, mark + markWidth, middle, PixelGrid.Even(14, unit));
+                continue;
+            }
+
+            dc.DrawRectangle(MarkBrush, null, new Rect(mark, middle - reach - tick, markWidth, tick));
+            dc.DrawRectangle(MarkBrush, null, new Rect(mark, middle + reach, markWidth, tick));
+        }
 
         void Line(int from, int to)
         {

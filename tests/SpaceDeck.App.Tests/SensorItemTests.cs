@@ -77,4 +77,16 @@ public class SensorItemTests
         pump.RememberedRpm = 150;
         Assert.False(pump.IsRuleArmed);
     }
+
+    [Theory]
+    [InlineData("CCD1 (Tdie)", "AMD Ryzen 9 7950X", 95f, ValueLevel.Normal)] // works there on purpose
+    [InlineData("CCD1 (Tdie)", "AMD Ryzen 7 7800X3D", 89f, ValueLevel.Warning)]
+    [InlineData("Package", "AMD Ryzen 9 7950X", 111f, ValueLevel.Normal)] // a wrong value
+    [InlineData("P-Core #1", "Intel Core i9-14900K", 91f, ValueLevel.Critical)]
+    public void PartsOfARyzen_AreColouredByItsLimits(string name, string processor, float value, ValueLevel expected)
+    {
+        var item = new SensorItem(new SensorInfo("t", "cpu", name, SensorKind.Temperature, "°C", "lhm", null), processor, HardwareKind.Cpu, new DisplayOptions());
+        item.Update(value, value, value, 1000);
+        Assert.Equal((expected, expected), (item.Level, item.LevelRule()(value)));
+    }
 }

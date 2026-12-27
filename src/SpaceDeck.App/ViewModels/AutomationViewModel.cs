@@ -4,7 +4,9 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Automation;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -18,6 +20,13 @@ public sealed partial class AutomationRuleRow : ObservableObject
 
     [ObservableProperty]
     private string _summary = "";
+
+    /// <summary>False for the first rule, and the other one for the last: nothing would happen.</summary>
+    [ObservableProperty]
+    private bool _canMoveUp;
+
+    [ObservableProperty]
+    private bool _canMoveDown;
 
     /// <summary>What a missing sensor does to the rule; null while there is nothing to say.</summary>
     [ObservableProperty]
@@ -33,7 +42,12 @@ public sealed partial class AutomationRuleRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanReplace))]
     private bool _isInputGone;
 
-    public bool CanReplace => IsSensorGone || IsInputGone;
+    /// <summary>The sensor isn't there because reading its kind of device is switched off: nothing has to take its place.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReplace))]
+    private bool _isSensorSwitchedOff;
+
+    public bool CanReplace => (IsSensorGone && !IsSensorSwitchedOff) || IsInputGone;
 
     public AutomationRuleRow(AutomationRule rule, SensorStore store, Action save)
     {
@@ -77,12 +91,14 @@ public sealed partial class AutomationRuleRow : ObservableObject
 
         // Not before the first list of sensors came.
         IsSensorGone = Rule is { IsSensorRule: true, SensorId: { } id } && store.SensorsById.Count > 0 && !store.SensorsById.ContainsKey(id);
+        IsSensorSwitchedOff = IsSensorGone && store.IsSwitchedOff(ReadingState.KindOfId(Rule.SensorId!));
+        var what = IsSensorSwitchedOff ? "Its sensor is switched off" : "Its sensor gives no reading";
         var blocked = Rule.IsSensorRule ? BlockedSensors.Of(store, Rule.SensorId) : null;
         IsInputGone = blocked is { NotFound.Count: > 0 };
         Problem = !Rule.Enabled || !(isWithoutReading || IsSensorGone || blocked is not null) ? null
-            : (!isActive ? "Its sensor gives no reading, so the rule can’t turn on."
-            : AutomationEngine.IsCoolingRule(Rule.Trigger, store.KindOf(Rule.SensorId ?? "")) ? "Its sensor gives no reading. The rule stays on, so the cooling doesn’t drop."
-            : "Its sensor gives no reading, so the rule is about to turn off.")
+            : (!isActive ? $"{what}, so the rule can’t turn on."
+            : AutomationEngine.IsCoolingRule(Rule.Trigger, store.KindOf(Rule.SensorId ?? "")) ? $"{what}. The rule stays on, so the cooling doesn’t drop."
+            : $"{what}, so the rule is about to turn off.")
             + (blocked is null ? "" : $" {blocked.Name}: {blocked.Reason}");
     }
 
@@ -103,7 +119,7 @@ public sealed partial class AutomationRuleRow : ObservableObject
                 {
                     // Its name and unit as they were when it was last there.
                     var known = rule.SensorId is { } id ? store.Customizations.Known(id) : null;
-                    var name = known is null ? "a missing sensor" : $"{known.Name} (missing, {known.Hardware})";
+                    var name = known is null ? "a missing sensor" : $"{known.Name} ({(store.IsSwitchedOff(ReadingState.KindOfId(rule.SensorId!)) ? "switched off" : "missing")}, {known.Hardware})";
                     var value = rule.SensorId is { } missing && store.KindOf(missing) is { } kind
                         ? UnitFormatter.Format(kind, (float)rule.Threshold, store.TemperatureUnit)
                         : rule.Threshold.ToString("0.##", CultureInfo.CurrentCulture);
@@ -111,7 +127,7 @@ public sealed partial class AutomationRuleRow : ObservableObject
                 }
 
                 var threshold = UnitFormatter.Format(sensor.Kind, (float)rule.Threshold, store.TemperatureUnit);
-                return $"When {sensor.Name} {sign} {threshold} for {rule.ForSeconds} s";
+                return $"When {sensor.ListName} {sign} {threshold} for {rule.ForSeconds} s";
         }
     }
 }
@@ -153,14 +169,14 @@ public sealed partial class AutomationViewModel : ObservableObject
         _linker = linker;
         if (linker is not null)
         {
-            linker.Relinked += (_, _) => RefreshSummaries();
+            linker.Relinked += _ => RefreshSummaries();
         }
 
         automation.Evaluated += UpdateActive;
         store.CatalogApplied += RefreshSummaries;
         store.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(SensorStore.TemperatureUnit))
+            if (e.PropertyName is nameof(SensorStore.TemperatureUnit) or nameof(SensorStore.SwitchedOff))
             {
                 RefreshSummaries();
             }
@@ -295,10 +311,16 @@ public sealed partial class AutomationViewModel : ObservableObject
             return;
         }
 
-        var index = Settings.Rules.IndexOf(row.Rule);
+        var before = row.Rule;
+        var index = Settings.Rules.IndexOf(before);
         if (index >= 0)
         {
             Settings.Rules[index] = edited;
+            if (edited.SensorId is { } id && !edited.HasSameCondition(before))
+            {
+                _store.Customizations.Claim(id, SensorSettings.KeyOf(edited)); // set for this reading, whatever had its number before
+            }
+
             Save();
             RebuildRows();
         }
@@ -365,7 +387,16 @@ public sealed partial class AutomationViewModel : ObservableObject
 
         (Settings.Rules[index], Settings.Rules[target]) = (Settings.Rules[target], Settings.Rules[index]);
         Rules.Move(index, target);
+        MarkEnds();
         Save();
+    }
+
+    private void MarkEnds()
+    {
+        for (var i = 0; i < Rules.Count; i++)
+        {
+            (Rules[i].CanMoveUp, Rules[i].CanMoveDown) = (i > 0, i < Rules.Count - 1);
+        }
     }
 
     private void RebuildRows()
@@ -376,6 +407,7 @@ public sealed partial class AutomationViewModel : ObservableObject
             Rules.Add(new AutomationRuleRow(rule, _store, Save));
         }
 
+        MarkEnds();
         OnPropertyChanged(nameof(HasNoRules));
         UpdateActive();
     }

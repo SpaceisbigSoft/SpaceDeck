@@ -276,7 +276,7 @@ public sealed class DashboardRepository
     /// Kinds of tile that came after 0.2.3. That version can't read a file with a kind it doesn't know: it leaves the
     /// dashboard out, or goes back to the copy from before the tile was added and writes that over the file. Add every new kind.
     /// </summary>
-    private static readonly HashSet<WidgetType> LaterKinds = [WidgetType.ClosestToLimit, WidgetType.ActiveWarnings];
+    private static readonly HashSet<WidgetType> LaterKinds = [WidgetType.ClosestToLimit, WidgetType.ActiveWarnings, WidgetType.Devices];
 
     /// <summary>Kinds of section that came after 0.2.3, which shows one it doesn't know as the processor. Add every new kind.</summary>
     private static readonly HashSet<string> LaterSections = new(["cooling", "voltages"], StringComparer.Ordinal);
@@ -365,6 +365,12 @@ public sealed class DashboardRepository
         doc.Tiles.RemoveAll(t => !Enum.IsDefined(t.Type));
 
         leftOut = unread.Count;
+        doc.DeviceKeys?.RemoveAll(k => k is null);
+        if (doc.LateDevices is { } late)
+        {
+            DropNulls(late);
+        }
+
         TakeBackUnread(doc, unread);
         TakeBackMonitor(doc);
         foreach (var tile in doc.Tiles)
@@ -524,12 +530,12 @@ public sealed class DashboardRepository
     /// <summary>A null among the row names (a hand-made or damaged file) would throw later, while the section is built.</summary>
     private static void DropNulls(TileSpec tile)
     {
-        foreach (var keys in new[] { tile.Rows, tile.HiddenRows, tile.BarRows, tile.BarNumberRows, tile.BigRows, tile.PeakRows, tile.RowOrder, tile.Bars, tile.BarNumbers })
+        foreach (var keys in new[] { tile.Rows, tile.HiddenRows, tile.BarRows, tile.BarNumberRows, tile.BigRows, tile.PeakRows, tile.RowOrder, tile.Bars, tile.BarNumbers, tile.Only })
         {
             keys?.RemoveAll(k => k is null);
         }
 
-        foreach (var names in new[] { tile.Labels, tile.SensorDevices })
+        foreach (var names in new[] { tile.Labels, tile.SensorDevices, tile.KindColours, tile.ReadingSizes })
         {
             foreach (var key in names?.Where(p => p.Value is null).Select(p => p.Key).ToList() ?? [])
             {

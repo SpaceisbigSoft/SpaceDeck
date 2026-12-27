@@ -143,7 +143,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             SaveNudges();
             var wasLayout = IsScreenLayout;
             _lastScreen = Document.Screen ?? _lastScreen;
-            Document.Screen = value ? (_lastScreen ?? _screenUse)?.Clone() ?? new DashboardScreen() : null;
+            Document.Screen = value ? ScreenToMark?.Clone() ?? new DashboardScreen() : null;
             OnScreenChanged(rebuild: wasLayout != IsScreenLayout);
             Save(value ? "square layout on" : "square layout off");
         }
@@ -152,9 +152,19 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     /// <summary>The screen it had before the layout was switched off: switched on again it is the same, until the app closes.</summary>
     private DashboardScreen? _lastScreen;
 
-    /// <summary>The check box for it: "Screen layout (1920 × 480)".</summary>
-    public string ScreenLayoutLabel => (Document.Screen ?? _lastScreen) is not { } screen ? "Square layout"
-        : string.Create(CultureInfo.CurrentCulture, $"{(screen.Width == screen.Height ? "Square" : "Screen")} layout ({screen.Width} × {screen.Height})");
+    /// <summary>
+    /// The screen the check box is about: this layout's own, else the one it gets when ticked. Not ticked, that can be the
+    /// cooler's that shows it (<see cref="ScreenUse"/>), whose frame is drawn already.
+    /// </summary>
+    private DashboardScreen? ScreenToMark => Document.Screen ?? _lastScreen ?? _screenUse;
+
+    /// <summary>The check box for it: "Square layout", or "Screen layout" for a screen of another shape.</summary>
+    public string ScreenLayoutLabel => ScreenToMark is { } screen && screen.Width != screen.Height ? "Screen layout" : "Square layout";
+
+    /// <summary>The small note beside it: "480 × 480"; empty for a dashboard that has no screen.</summary>
+    public string ScreenLayoutSize => ScreenToMark is { } screen
+        ? string.Create(CultureInfo.CurrentCulture, $"{screen.Width} × {screen.Height}")
+        : "";
 
     /// <summary>"Move groups to fill a wide window", for this dashboard; off = every tile stays in its place.</summary>
     public bool MoveGroups
@@ -172,6 +182,13 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             }
         }
     }
+
+    /// <summary>The longest <see cref="MoveGroupsNote"/>: the page keeps its room, so that nothing moves from one dashboard to another.</summary>
+    public const string MoveGroupsHelp = "Only when you resize it. Off keeps every tile in place.";
+
+    /// <summary>The small note beside that switch: what it does, or why it can't be used here.</summary>
+    public string MoveGroupsNote => EffectiveScreen is not { } screen ? MoveGroupsHelp
+        : $"Not for a {(screen.Width == screen.Height ? "square" : "screen")} layout: its tiles stay inside.";
 
     /// <summary><see cref="MoveGroups"/>, except on a screen layout: its tiles belong to the frame.</summary>
     public bool MovesGroups => MoveGroups && !IsScreenLayout;
@@ -304,6 +321,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         SaveNudges();
         Document.Tiles = [.. layout.Tiles];
         Document.Screen = layout.Screen?.Clone();
+        ForgetDevices();
         OnScreenChanged(rebuild: false);
         Rebuild();
         Save($"reset {Name}");
@@ -402,6 +420,8 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         OnPropertyChanged(nameof(ScreenCaption));
         OnPropertyChanged(nameof(IsMarkedScreenLayout));
         OnPropertyChanged(nameof(ScreenLayoutLabel));
+        OnPropertyChanged(nameof(ScreenLayoutSize));
+        OnPropertyChanged(nameof(MoveGroupsNote));
         OnPropertyChanged(nameof(MovesGroups));
         if (rebuild)
         {
@@ -573,6 +593,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         SaveNudges();
         var step = $"update {Name}";
         Document.Tiles = [.. tiles];
+        ForgetDevices();
         if (!string.IsNullOrWhiteSpace(name) && name.Trim() != Document.Name)
         {
             Document.Name = name.Trim();
@@ -582,6 +603,9 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Rebuild();
         Save(step);
     }
+
+    /// <summary>With another layout it is no dashboard with a tile per device any more: a new device doesn't get one by itself.</summary>
+    internal void ForgetDevices() => (Document.DeviceKeys, Document.LateDevices) = (null, null);
 
     /// <summary>The dashboard the sidebar shows.</summary>
     public bool IsSidebar => _services.Settings?.Sidebar.DashboardId is { } id && id == Id;
@@ -629,11 +653,14 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             SaveNudges(); // another tile, or a new size after a move: a step of its own
         }
 
-        if (Place(tile, target) is not { } done)
+        if (Place(tile, target, isKey: true) is { } done)
         {
-            return;
+            SaveSoon(done);
         }
+    }
 
+    private void SaveSoon((string Step, string RepeatKey) done)
+    {
         _nudged = done;
         if (_nudgeTimer is null)
         {
@@ -666,7 +693,8 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     private static string RepeatKeyOf(TileViewModel tile, CellRect target) => $"{StepOf(tile, target)} {tile.Id}";
 
     /// <summary>Moves the tile and what it pushes away; the step's name and repeat key, or null when the tile is gone.</summary>
-    private (string Step, string RepeatKey)? Place(TileViewModel tile, CellRect target)
+    /// <param name="isKey">By an arrow key, one cell further.</param>
+    private (string Step, string RepeatKey)? Place(TileViewModel tile, CellRect target, bool isKey = false)
     {
         ArgumentNullException.ThrowIfNull(tile);
         if (!Document.Tiles.Contains(tile.Spec))
@@ -675,16 +703,21 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         }
 
         var (step, repeatKey) = (StepOf(tile, target), RepeatKeyOf(tile, target));
-        foreach (var t in Tiles)
-        {
-            t.SyncSpec();
-        }
-
+        SyncSpecs();
+        var before = CellRect.Of(tile.Spec);
         tile.Spec.Col = target.Col;
         tile.Spec.Row = target.Row;
         tile.Spec.ColSpan = target.ColSpan;
         tile.Spec.RowSpan = target.RowSpan;
-        GridLayout.ResolveCollisions(Document.Tiles, tile.Spec);
+        Settle(Document.Tiles, tile.Spec);
+        if (isKey && target.Row > before.Row && CellRect.Of(tile.Spec) == before
+            && Document.Tiles.Where(t => t.Row >= before.Bottom && t.Col < before.Right && t.Col + t.ColSpan > before.Col).MinBy(t => t.Row) is { } next)
+        {
+            // It closed up to where it was: it changes places with the one below.
+            tile.Spec.Row = next.Row + next.RowSpan;
+            Settle(Document.Tiles, tile.Spec);
+        }
+
         foreach (var t in Tiles)
         {
             t.LoadPosition();
@@ -693,26 +726,41 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         return ($"{step} {NameOf(tile)}", repeatKey);
     }
 
+    /// <summary>The devices that have a tile of their own here.</summary>
+    private IReadOnlyCollection<string> ShownDevices => [.. Document.Tiles.Where(t => t.Type == WidgetType.Devices).Select(t => t.Hardware).OfType<string>()];
+
     [RelayCommand]
     public void AddTile()
     {
         SaveNudges();
-        var spec = _services.Dialogs.EditTile(null);
+        var spec = _services.Dialogs.EditTile(null, ShownDevices);
         if (spec is null)
         {
             return;
         }
 
+        PlaceNew(spec);
+        Document.Tiles.Add(spec);
+        Tiles.Add(NewTile(spec));
+        OnPropertyChanged(nameof(IsEmpty));
+        Save($"add {NameOf(Tiles[^1])}");
+    }
+
+    /// <summary>The size a new tile starts with, in the first free place.</summary>
+    internal void PlaceNew(TileSpec spec)
+    {
         var (colSpan, rowSpan) = TileSpec.DefaultSize(spec.Type, spec.Sensors.Count);
+        if (spec.Type == WidgetType.Devices && DeviceCards.CardFor(Sensors, spec) is { } card)
+        {
+            var usual = Core.Dashboards.DeviceTiles.TileFor(card, Document); // as high as its card, in the other devices' colors
+            (colSpan, rowSpan, spec.KindColours, spec.OneColour) = (usual.ColSpan, usual.RowSpan, usual.KindColours, usual.OneColour);
+        }
+
         var columns = ScreenGrid?.Columns ?? GridLayout.Columns; // a screen layout's new tiles go inside its frame
         spec.ColSpan = Math.Min(colSpan, columns);
         spec.RowSpan = spec.Type == WidgetType.Section ? FitSection(spec) : rowSpan;
         (spec.Col, spec.Row) = GridLayout.FindFreeSpot(Document.Tiles, spec.ColSpan, spec.RowSpan, columns);
         GridLayout.Clamp(spec);
-        Document.Tiles.Add(spec);
-        Tiles.Add(NewTile(spec));
-        OnPropertyChanged(nameof(IsEmpty));
-        Save($"add {NameOf(Tiles[^1])}");
     }
 
     [RelayCommand]
@@ -725,7 +773,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
         tile.SyncSpec();
         SaveNudges();
-        var edited = _services.Dialogs.EditTile(tile.Spec);
+        var edited = _services.Dialogs.EditTile(tile.Spec, ShownDevices);
         if (edited is null)
         {
             return;
@@ -741,6 +789,10 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         {
             edited.RowSpan = FitSection(edited);
         }
+        else if (edited.Hardware != tile.Spec.Hardware && RowsFor(edited) is { } rows)
+        {
+            edited.RowSpan = rows;
+        }
 
         GridLayout.Clamp(edited);
 
@@ -752,7 +804,12 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
         var step = $"edit {NameOf(tile)}";
         Document.Tiles[index] = edited;
-        GridLayout.ResolveCollisions(Document.Tiles, edited);
+        if (edited.Type != tile.Spec.Type || edited.Hardware != tile.Spec.Hardware)
+        {
+            GiveBack(tile.Spec);
+        }
+
+        Settle(Document.Tiles, edited);
         Rebuild();
         Save(step);
     }
@@ -774,7 +831,8 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     /// sensor the device doesn't have stays as it is.
     /// </summary>
     /// <param name="all">Also every other one of this dashboard that was set to the same missing device.</param>
-    public void SetDevice(TileViewModel tile, string? hardwareId, bool all = false)
+    /// <param name="missing">Which of the tile's missing devices; null = the one its own button is for.</param>
+    public void SetDevice(TileViewModel tile, string? hardwareId, bool all = false, TileDevice? missing = null)
     {
         ArgumentNullException.ThrowIfNull(tile);
         SaveNudges();
@@ -785,23 +843,18 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
         var name = NameOf(tile);
         var store = _services.Store;
-        var from = DeviceOf(tile);
-        List<TileSpec> specs = all && hardwareId is not null ? SetToSameDevice(tile, hardwareId) : [tile.Spec];
+        var from = missing ?? DeviceOf(tile);
+        var wantsAll = hardwareId is not null && (all || CountFor(tile, hardwareId, from) <= 1); // else the user chose this tile alone
+        List<TileSpec> specs = all && hardwareId is not null ? SetToSameDevice(tile, hardwareId, from) : [tile.Spec];
         foreach (var spec in specs)
         {
             if (spec.Type == WidgetType.Section)
             {
-                spec.Hardware = hardwareId;
-                spec.HardwareName = Sections.DeviceName(hardwareId, store.Sensors);
-                spec.RowSpan = FitSection(spec);
-                GridLayout.ResolveCollisions(Document.Tiles, spec);
+                SetSection(spec, hardwareId);
             }
             else if (hardwareId is not null && from is not null)
             {
-                foreach (var (id, sensor) in TileDevices.Replacements(spec, from, hardwareId, store))
-                {
-                    TileDevices.Replace(spec, id, sensor);
-                }
+                TileDevices.Replace(spec, TileDevices.Replacements(spec, from, hardwareId, store));
             }
         }
 
@@ -809,25 +862,83 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Rebuild();
         var device = Sections.DeviceName(hardwareId, store.Sensors) is { } full ? Core.Formatting.DisplayNames.Short(full) : null;
         Save(LayoutStepNames.SetDevice(name, specs.Count, device));
+        if (wantsAll && from is not null)
+        {
+            DeviceReplaced?.Invoke(from, hardwareId!);
+        }
+    }
+
+    private void SetSection(TileSpec spec, string? hardwareId)
+    {
+        spec.Hardware = hardwareId;
+        spec.HardwareName = Sections.DeviceName(hardwareId, _services.Store.Sensors);
+        spec.RowSpan = FitSection(spec);
+        GridLayout.ResolveCollisions(Document.Tiles, spec);
+    }
+
+    /// <summary>
+    /// A tile of a device that is gone was set to another one (its hardware id), and so was every other one here the user
+    /// wanted: what else used the old device can follow (<see cref="RestOfDevice"/>).
+    /// </summary>
+    public event Action<TileDevice, string>? DeviceReplaced;
+
+    /// <summary>Sets everything here that still misses the old device to the new one.</summary>
+    public void Replace(RestOfDevice rest)
+    {
+        ArgumentNullException.ThrowIfNull(rest);
+        var store = _services.Store;
+        foreach (var tile in Tiles)
+        {
+            tile.SyncSpec();
+        }
+
+        var changed = false;
+        foreach (var spec in Document.Tiles.ToList())
+        {
+            if (RestOfDevice.IsSectionOf(spec, rest.From, rest.HardwareId, store))
+            {
+                SetSection(spec, rest.HardwareId);
+                changed = true;
+            }
+            else if (rest.Sensors.Where(s => RestOfDevice.IsMissingIn(spec, s.Key, rest.From, store)).ToDictionary(StringComparer.Ordinal) is { Count: > 0 } sensors)
+            {
+                TileDevices.Replace(spec, sensors);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            Rebuild(); // before saving, as in SetDevice
+            Save();
+        }
     }
 
     /// <summary>How many of this dashboard's tiles and sections "for all" would set to this device.</summary>
-    public int CountFor(TileViewModel tile, string hardwareId) => SetToSameDevice(tile, hardwareId).Count;
+    public int CountFor(TileViewModel tile, string hardwareId, TileDevice? missing = null) => SetToSameDevice(tile, hardwareId, missing).Count;
 
-    /// <summary>"Choose card…" in the status line: the view shows the choices for this tile.</summary>
-    public event Action<TileViewModel>? ChooseDeviceRequested;
+    /// <summary>"Choose card…" in the status line: the view shows the choices for this tile, and for this one of its missing devices.</summary>
+    public event Action<TileViewModel, TileDevice?>? ChooseDeviceRequested;
 
     /// <summary>Asks for another card or processor for the first tile whose own is gone.</summary>
-    public void AskForDevice()
+    /// <param name="card">Only for this graphics card (<see cref="TileDevice.Key"/>), first for a tile that shows nothing else.</param>
+    public void AskForDevice(string? card = null)
     {
-        if (Tiles.FirstOrDefault(t => t.ReplaceableDevice is not null) is { } tile)
+        if (card is null)
         {
-            ChooseDeviceRequested?.Invoke(tile);
+            if (Tiles.FirstOrDefault(t => t.ReplaceableDevice is not null) is { } first)
+            {
+                ChooseDeviceRequested?.Invoke(first, null);
+            }
+        }
+        else if (Tiles.Where(t => t.MissingCards.Any(c => c.HasOther && c.Device.Key == card)).OrderBy(t => t.GoneCard?.Key != card).FirstOrDefault() is { } tile)
+        {
+            ChooseDeviceRequested?.Invoke(tile, tile.MissingCards.First(c => c.Device.Key == card).Device);
         }
     }
 
     /// <summary>What <see cref="SetDevice"/> can set this tile to.</summary>
-    public IReadOnlyList<Option<string?>> DevicesFor(TileViewModel tile)
+    public IReadOnlyList<Option<string?>> DevicesFor(TileViewModel tile, TileDevice? missing = null)
     {
         ArgumentNullException.ThrowIfNull(tile);
         var store = _services.Store;
@@ -836,7 +947,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return Sections.Devices(tile.Spec.Section, store.Sensors);
         }
 
-        return DeviceOf(tile) is { } device
+        return (missing ?? DeviceOf(tile)) is { } device
             ? [.. Sections.Devices(device.Kind == Core.Model.HardwareKind.Cpu ? "cpu" : "gpu", store.Sensors)
                 .Where(d => d.Value is { } id && TileDevices.Replacements(tile.Spec, device, id, store).Count > 0)]
             : [];
@@ -846,18 +957,18 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     private TileDevice? DeviceOf(TileViewModel tile) => TileDevices.Of(tile.Spec, _services.Store) ?? tile.MissingDevice;
 
     /// <summary>"Another sensor…" for a tile whose device is gone: asks for any sensor.</summary>
-    public void ChooseSensor(TileViewModel tile)
+    public void ChooseSensor(TileViewModel tile, TileDevice? missing = null)
     {
         ArgumentNullException.ThrowIfNull(tile);
-        FixSensors(tile);
+        FixSensors(tile, missing);
     }
 
     /// <summary>This dashboard's tiles and sections set to the same missing device that can be set to this one instead.</summary>
-    private List<TileSpec> SetToSameDevice(TileViewModel tile, string hardwareId)
+    private List<TileSpec> SetToSameDevice(TileViewModel tile, string hardwareId, TileDevice? from)
     {
         ArgumentNullException.ThrowIfNull(tile);
         var store = _services.Store;
-        return DeviceOf(tile) is not { } missing ? []
+        return (from ?? DeviceOf(tile)) is not { } missing ? []
             : [.. Document.Tiles.Where(t => t.Type == WidgetType.Section
                 ? TileDevices.Of(t, store) is { } device && TileDevices.IsSame(missing, device)
                 : TileDevices.Replacements(t, missing, hardwareId, store).Count > 0)];
@@ -890,12 +1001,25 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         }
 
         SaveNudges();
-        var step = $"remove {NameOf(tile)}";
-        Document.Tiles.Remove(tile.Spec);
-        Tiles.Remove(tile);
-        tile.Dispose();
-        OnPropertyChanged(nameof(IsEmpty));
-        Save(step);
+        RemoveTiles([tile], $"remove {NameOf(tile)}");
+    }
+
+    /// <summary>The tiles that show nothing but this graphics card, which is gone (<see cref="TileViewModel.GoneCard"/>).</summary>
+    /// <param name="card"><see cref="TileDevice.Key"/>.</param>
+    internal IReadOnlyList<TileViewModel> TilesOf(string card) => [.. Tiles.Where(t => t.GoneCard?.Key == card)];
+
+    /// <summary>Removes tiles together, as one step.</summary>
+    internal void RemoveTiles(IReadOnlyList<TileViewModel> tiles, string step)
+    {
+        SaveNudges();
+        SyncSpecs();
+        foreach (var tile in tiles)
+        {
+            Remove(tile);
+        }
+
+        Settle(Document.Tiles, null);
+        Show(step, DeviceTiles);
     }
 
     /// <summary>What a step calls a tile: its heading, or what kind of tile it is ("clock").</summary>
@@ -909,17 +1033,25 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     [RelayCommand]
     private void FixSensors(TileViewModel? tile)
     {
-        if (tile is null)
+        if (tile is not null)
         {
-            return;
+            FixSensors(tile, null);
         }
+    }
 
+    private void FixSensors(TileViewModel tile, TileDevice? device)
+    {
         SaveNudges();
         var store = _services.Store;
         var spec = tile.Spec;
         var name = NameOf(tile);
-        foreach (var id in spec.Sensors.Where(id => TileDevices.SensorFor(spec, id, store) is null).Distinct().ToList())
+        foreach (var id in tile.SensorsToReplace(device))
         {
+            if (!spec.Sensors.Contains(id) || TileDevices.SensorFor(spec, id, store) is not null)
+            {
+                continue; // replaced along with the one before
+            }
+
             if (_services.Dialogs.PickReplacement(id) is not { } replacement)
             {
                 continue;
@@ -941,9 +1073,15 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
                     t.SyncSpec();
                 }
 
+                var from = TileDevices.Of(spec, id, store);
+                var kind = RestOfDevice.OldKindOf(id, store.Customizations);
                 TileDevices.Replace(spec, id, sensor);
                 Rebuild();
                 Save(LayoutStepNames.ReplaceSensor(name, sensor.Name));
+                if (from is not null && kind == sensor.Kind)
+                {
+                    DeviceReplaced?.Invoke(from, sensor.HardwareId);
+                }
             }
         }
     }
@@ -958,6 +1096,11 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             foreach (var spec in changedTiles)
             {
                 TileDevices.Remember(spec, [sensor]);
+            }
+
+            if (changed)
+            {
+                CardMoves.Rehome(Sensors, Document, newId);
             }
         }
 
@@ -992,11 +1135,8 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             PreviewRows(preview.Saved, null); // what "Choose rows…" shows is not saved before Done
         }
 
-        foreach (var tile in Tiles)
-        {
-            tile.SyncSpec();
-        }
-
+        SyncSpecs();
+        Core.Dashboards.DeviceTiles.NoteTiles(Document);
         try
         {
             _services.Repository.Save(Document);

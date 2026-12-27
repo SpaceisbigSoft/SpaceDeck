@@ -110,6 +110,76 @@ public class GpuHostFeedTests
         Assert.Equal(80f, readings[0].Max); // from the first run
     }
 
+    private static SensorCatalog Cards(params (string Id, string Name, string[] Sensors)[] cards) => new(
+        1,
+        [.. cards.Select(c => new HardwareInfo(c.Id, c.Name, HardwareKind.Gpu, null, "lhm"))],
+        [.. cards.SelectMany(c => c.Sensors.Select(s => new SensorInfo($"{c.Id}/{s}", c.Id, $"{c.Name}: {s}", SensorKind.Temperature, "°C", "lhm", null)))]);
+
+    [Fact]
+    public void ACardAndTheProcessorsGraphics_ThatChangedNumbers_KeepTheirOwnNames()
+    {
+        const string first = "lhm:/gpu-amd/0", second = "lhm:/gpu-amd/6", card = "AMD Radeon RX 7900 XTX", chip = "AMD Radeon(TM) Graphics";
+        var feed = new GpuHostFeed();
+        feed.StartRun(1);
+        feed.ApplyCatalog(1, Cards((first, card, ["temperature/0", "temperature/7"]), (second, chip, ["temperature/0"]), (Gpu, "NVIDIA GeForce RTX 4090", ["temperature/0"])));
+        Assert.True(feed.TryRefreshCatalog());
+        feed.ApplyValues(1, Values(1, 78f, 90f, 41f, 60f), S(1));
+        Read(feed, S(1));
+
+        // The driver was updated: the reader starts again.
+        feed.StartRun(2);
+        feed.ApplyCatalog(2, Cards((first, chip, ["temperature/0"]), (second, card, ["temperature/0", "temperature/7"]), (Gpu, "NVIDIA GeForce RTX 4090", ["temperature/0"])));
+        feed.ApplyValues(2, Values(1, 42f, 79f, 91f, 61f), S(2));
+        Assert.All(Read(feed, S(2)), r => Assert.Null(r.Value)); // the values are in the new list's order, which nobody has yet
+
+        Assert.True(feed.TryRefreshCatalog());
+        Assert.Empty(feed.Missing);
+        Assert.Equal([chip, card, "NVIDIA GeForce RTX 4090"], feed.Catalog.Hardware.Select(h => h.Name));
+        var shown = feed.Catalog.Sensors.Zip(Read(feed, S(2))).ToDictionary(x => x.First.Name, x => x.Second);
+        Assert.Equal(4, shown.Count);
+        Assert.Equal(new SensorReading(42, 42, 42), shown[$"{chip}: temperature/0"]);
+        Assert.Equal(new SensorReading(79, 79, 79), shown[$"{card}: temperature/0"]);
+        Assert.Equal(new SensorReading(91, 91, 91), shown[$"{card}: temperature/7"]);
+        Assert.Equal(new SensorReading(61, 60, 61), shown["NVIDIA GeForce RTX 4090: temperature/0"]); // not touched
+    }
+
+    [Theory]
+    [InlineData("NVIDIA", "NVIDIA GeForce RTX 4090")]
+    [InlineData("AMD", "AMD Radeon 780M Graphics")]
+    public void ACardWhoseDriverWasntReady_GetsItsNameLater_AndKeepsItsReadings(string bare, string name)
+    {
+        var feed = new GpuHostFeed();
+        feed.StartRun(1);
+        feed.ApplyCatalog(1, Cards((Gpu, bare, ["temperature/0"])));
+        feed.TryRefreshCatalog();
+        feed.ApplyValues(1, Values(1, 70f), S(1));
+        Read(feed, S(1));
+
+        feed.StartRun(2);
+        feed.ApplyCatalog(2, Cards((Gpu, name, ["temperature/0"])));
+        Assert.True(feed.TryRefreshCatalog());
+        Assert.Equal(name, Assert.Single(feed.Catalog.Hardware).Name);
+        feed.ApplyValues(2, Values(1, 50f), S(2));
+        Assert.Equal(new SensorReading(50, 50, 70), Assert.Single(Read(feed, S(2))));
+    }
+
+    [Theory]
+    [InlineData("NVIDIA")] // its driver isn't ready
+    [InlineData("NVIDIA GeForce RTX 4090 ")]
+    [InlineData("GeForce RTX 4090")]
+    public void TheSameCard_IsKeptAsItWas_WhateverTheDriverCallsIt(string name)
+    {
+        var feed = new GpuHostFeed();
+        feed.StartRun(1);
+        feed.ApplyCatalog(1, Cards((Gpu, "NVIDIA GeForce RTX 4090", ["temperature/0"])));
+        feed.TryRefreshCatalog();
+        feed.StartRun(2);
+        feed.ApplyCatalog(2, Cards((Gpu, name, ["temperature/0"])));
+
+        Assert.False(feed.TryRefreshCatalog());
+        Assert.Equal("NVIDIA GeForce RTX 4090", Assert.Single(feed.Catalog.Hardware).Name);
+    }
+
     [Fact]
     public void FramesOfAnotherRun_AreIgnored()
     {

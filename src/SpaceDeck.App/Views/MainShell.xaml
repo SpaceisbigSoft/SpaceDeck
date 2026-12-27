@@ -251,6 +251,9 @@
                          FontSize="{DynamicResource Skin.Size.Body}" Foreground="{DynamicResource Skin.TextMuted}"
                          Visibility="{Binding SelectedFanProfile, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
             </Grid>
+            <Button Content="Colors…" Command="{Binding Dashboards.Selected.ChooseReadingColoursCommand}" Style="{DynamicResource Ui.Button}" Margin="0,0,8,0"
+                    ToolTip="The colors of the graphs on this dashboard"
+                    Visibility="{Binding Dashboards.Selected.HasDevices, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
             <Button Content="Open in own window" Command="{Binding Dashboards.OpenWindowCommand}" Style="{DynamicResource Ui.Button}" Margin="0,0,8,0"
                     ToolTip="For a second monitor or full screen" />
             <Button Content="Edit layout" Command="{Binding Dashboards.ToggleEditCommand}" Style="{DynamicResource Ui.Button}" />
@@ -309,29 +312,84 @@
         </Border.Style>
         <DockPanel>
           <c:StateMark DockPanel.Dock="Left" State="{Binding Status.Line.Severity}" Margin="0,0,14,0" VerticalAlignment="Center" />
-          <!-- Two buttons, one shown: the button that repairs what the line is about is filled. -->
-          <Button DockPanel.Dock="Right" Content="{Binding StatusLineAction.Text}" Margin="16,0,0,0" VerticalAlignment="Center"
-                  Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineAction}" Style="{DynamicResource Ui.Button.Filled}"
-                  Visibility="{Binding StatusLineAction.IsRepair, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
-          <Button DockPanel.Dock="Right" Content="{Binding StatusLineAction.Text}" Margin="16,0,0,0" VerticalAlignment="Center"
-                  Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineAction}" Style="{DynamicResource Ui.Button}"
-                  Visibility="{Binding StatusLineAction.IsRepair, Converter={StaticResource VisibleWhen}, ConverterParameter=invert, FallbackValue=Collapsed}" />
-          <TextBlock Text="{Binding Status.Line.Text}" ToolTip="{Binding Status.Line.Text}" c:LiveRegion.Says="Polite" FontSize="{DynamicResource Skin.Size.Body}"
-                     TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
-            <TextBlock.Style>
-              <Style TargetType="TextBlock">
-                <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
-                <Style.Triggers>
-                  <DataTrigger Binding="{Binding Status.Line.Severity}" Value="Calm">
-                    <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
-                  </DataTrigger>
-                  <DataTrigger Binding="{Binding Status.Line.Severity}" Value="Waiting">
-                    <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
-                  </DataTrigger>
-                </Style.Triggers>
-              </Style>
-            </TextBlock.Style>
-          </TextBlock>
+          <!-- The sentence and its buttons, on a height that never changes: where they are too long together, the short sentence and then a symbol for the second button. -->
+          <c:StatusLineRow x:Name="LineRow">
+            <TextBlock x:Name="LineText" Text="{Binding Status.Line.Text}" ToolTip="{Binding Status.Line.Text}" c:LiveRegion.Says="Polite" FontSize="{DynamicResource Skin.Size.Body}"
+                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                  <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Status.Line.Severity}" Value="Calm">
+                      <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Status.Line.Severity}" Value="Waiting">
+                      <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
+                    </DataTrigger>
+                    <!-- Seen through, not hidden: this one is what a screen reader reads and tells, whichever is shown. -->
+                    <DataTrigger Binding="{Binding Fit, ElementName=LineRow}" Value="1">
+                      <Setter Property="Opacity" Value="0" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Fit, ElementName=LineRow}" Value="2">
+                      <Setter Property="Opacity" Value="0" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+            <c:UnspokenText x:Name="LineShortText" Text="{Binding StatusLineShortText}" ToolTip="{Binding Status.Line.Text}" FontSize="{DynamicResource Skin.Size.Body}"
+                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+              <c:UnspokenText.Style>
+                <Style TargetType="TextBlock">
+                  <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Fit, ElementName=LineRow}" Value="0">
+                      <Setter Property="Visibility" Value="Hidden" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </c:UnspokenText.Style>
+            </c:UnspokenText>
+            <!-- Two buttons, one shown: the button that repairs what the line is about is filled. -->
+            <Grid VerticalAlignment="Center">
+              <Button Content="{Binding StatusLineAction.Text}" Margin="16,0,0,0"
+                      Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineAction}" Style="{DynamicResource Ui.Button.Filled}"
+                      Visibility="{Binding StatusLineAction.IsRepair, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
+              <Button Content="{Binding StatusLineAction.Text}" Margin="16,0,0,0"
+                      Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineAction}" Style="{DynamicResource Ui.Button}"
+                      Visibility="{Binding StatusLineAction.IsRepair, Converter={StaticResource VisibleWhen}, ConverterParameter=invert, FallbackValue=Collapsed}" />
+            </Grid>
+            <Border VerticalAlignment="Center">
+              <Border.Style>
+                <Style TargetType="Border">
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Fit, ElementName=LineRow}" Value="2">
+                      <Setter Property="Visibility" Value="Hidden" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Border.Style>
+              <Button Content="{Binding StatusLineSecondAction.Text}" Margin="4,0,0,0"
+                      Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineSecondAction}" Style="{DynamicResource Ui.Button.Quiet}"
+                      Visibility="{Binding StatusLineSecondAction, Converter={StaticResource VisibleWhen}}" />
+            </Border>
+            <Border VerticalAlignment="Center">
+              <Border.Style>
+                <Style TargetType="Border">
+                  <Setter Property="Visibility" Value="Hidden" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Fit, ElementName=LineRow}" Value="2">
+                      <Setter Property="Visibility" Value="Visible" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Border.Style>
+              <Button Content="&#xE74D;" FontFamily="{DynamicResource IconFont}" Margin="4,0,0,0" ToolTip="{Binding StatusLineSecondAction.Text}"
+                      AutomationProperties.Name="{Binding StatusLineSecondAction.Text}"
+                      Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineSecondAction}" Style="{DynamicResource Ui.Button.Quiet}"
+                      Visibility="{Binding StatusLineSecondAction, Converter={StaticResource VisibleWhen}}" />
+            </Border>
+          </c:StatusLineRow>
         </DockPanel>
       </Border>
 

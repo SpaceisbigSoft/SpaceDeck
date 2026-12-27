@@ -3,10 +3,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="clr-namespace:SpaceDeck.App.Controls"
              xmlns:t="clr-namespace:SpaceDeck.App.Themes"
-             xmlns:v="clr-namespace:SpaceDeck.App.Views">
+             xmlns:v="clr-namespace:SpaceDeck.App.Views"
+             xmlns:vm="clr-namespace:SpaceDeck.App.ViewModels">
   <!--
     The dashboard page of the new look (DataContext: DashboardViewModel). Its tabs and main buttons are in the window's
     header (MainShell); here are the commands for editing, all with a button of their own, and the tiles.
+    Three fixed rows: commands, the two settings, and what takes tiles away. A button stands at the same place on every dashboard.
   -->
   <UserControl.Resources>
     <t:VisibleWhenConverter x:Key="VisibleWhen" />
@@ -39,8 +41,6 @@
             </ContextMenu>
           </Button.ContextMenu>
         </Button>
-        <CheckBox Content="{Binding Selected.ScreenLayoutLabel}" IsChecked="{Binding Selected.IsMarkedScreenLayout}" Style="{DynamicResource Ui.CheckBox}"
-                  Margin="8,0,12,4" MinHeight="32" ToolTip="For a cooler screen or a small monitor: edit in a frame of the screen’s shape. It shows exactly that area." />
         <Button Content="Import…" Command="{Binding ImportDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
                 ToolTip="Adds a dashboard from a file" />
         <Button Content="Export…" Command="{Binding ExportDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
@@ -48,33 +48,37 @@
         <Button Content="Move tab left" Command="{Binding MoveLeftCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4" />
         <Button Content="Move tab right" Command="{Binding MoveRightCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,0,4" />
       </WrapPanel>
-      <c:SideBySidePanel Margin="0,8,0,0" RowGap="4">
-        <WrapPanel VerticalAlignment="Center">
-          <CheckBox IsChecked="{Binding Selected.MoveGroups}" IsEnabled="{Binding Selected.IsScreenLayout, Converter={StaticResource Not}}"
-                    Style="{DynamicResource Ui.Switch}" Margin="-12,0,12,0" AutomationProperties.Name="Move groups to fill a wide window" />
-          <TextBlock Text="Move groups to fill a wide window" Style="{DynamicResource Ui.Label}" VerticalAlignment="Center" Margin="0,4,12,4" />
-          <TextBlock VerticalAlignment="Center" FontSize="{DynamicResource Skin.Size.Small}" Foreground="{DynamicResource Skin.TextMuted}" TextWrapping="Wrap">
-            <TextBlock.Style>
-              <Style TargetType="TextBlock">
-                <Setter Property="Text" Value="Only when you resize it. Tiles keep their size. Off keeps every tile in place." />
-                <Style.Triggers>
-                  <DataTrigger Binding="{Binding Selected.IsScreenLayout}" Value="True">
-                    <Setter Property="Text" Value="Not for a layout with a frame: its tiles stay inside." />
-                  </DataTrigger>
-                </Style.Triggers>
-              </Style>
-            </TextBlock.Style>
-          </TextBlock>
-        </WrapPanel>
-        <WrapPanel>
-          <Button Content="Restore my old layout…" Command="{Binding RestoreOldLayoutCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,0"
-                  ToolTip="Your dashboards and the sidebar as they were before the last update"
-                  Visibility="{Binding HasOldLayout, Converter={StaticResource VisibleWhen}}" />
-          <Button Content="Reset to default layout…" Command="{Binding ResetDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,20,0" />
-          <Button Content="Delete dashboard…" Command="{Binding DeleteDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" />
-        </WrapPanel>
-      </c:SideBySidePanel>
+      <!-- The two settings. Unseen: the widest texts of any dashboard, so that nothing stands elsewhere on another one. -->
+      <WrapPanel Margin="0,4,0,0">
+        <Grid Margin="0,0,24,4" MinHeight="32">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <CheckBox Content="Square layout" Style="{DynamicResource Ui.CheckBox}" Visibility="Hidden" />
+          <CheckBox Content="Screen layout" Style="{DynamicResource Ui.CheckBox}" Visibility="Hidden" />
+          <CheckBox Content="{Binding Selected.ScreenLayoutLabel}" IsChecked="{Binding Selected.IsMarkedScreenLayout}" Style="{DynamicResource Ui.CheckBox}"
+                    VerticalAlignment="Center" ToolTip="For a cooler screen or a small monitor: edit in a frame of the screen’s shape. It shows exactly that area." />
+          <TextBlock Grid.Column="1" Text="0000 × 0000" Style="{DynamicResource Ui.Caption}" TextWrapping="NoWrap" Visibility="Hidden" Margin="12,0,0,0" />
+          <TextBlock Grid.Column="1" Text="{Binding Selected.ScreenLayoutSize}" Style="{DynamicResource Ui.Caption}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="12,0,0,0" />
+        </Grid>
+        <CheckBox Content="Move groups to fill a wide window" IsChecked="{Binding Selected.MoveGroups}"
+                  IsEnabled="{Binding Selected.IsScreenLayout, Converter={StaticResource Not}}" Style="{DynamicResource Ui.Switch}" MinHeight="32" Margin="0,0,12,4" />
+        <Grid Margin="0,0,0,4" VerticalAlignment="Center">
+          <TextBlock Text="{x:Static vm:DashboardDocumentViewModel.MoveGroupsHelp}" Style="{DynamicResource Ui.Caption}" Visibility="Hidden" />
+          <TextBlock Text="{Binding Selected.MoveGroupsNote}" Style="{DynamicResource Ui.Caption}" />
+        </Grid>
+      </WrapPanel>
+      <WrapPanel Margin="0,4,0,0">
+        <Button Content="Restore my old layout…" Command="{Binding RestoreOldLayoutCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,0"
+                ToolTip="Your dashboards and the sidebar as they were before the last update"
+                Visibility="{Binding HasOldLayout, Converter={StaticResource VisibleWhen}}" />
+        <Button Content="Reset to default layout…" Command="{Binding ResetDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,20,0" />
+        <Button Content="Delete dashboard…" Command="{Binding DeleteDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" />
+      </WrapPanel>
       <TextBlock Text="Click a tile for its buttons. Drag it to move it, or its lower right corner to resize it." Style="{DynamicResource Ui.Caption}" Margin="0,8,0,0" />
+      <TextBlock Text="On a device’s tile: drag a reading or a heading to move it, or a reading’s lower right corner to resize it. Drag the tile by its title line."
+                 Style="{DynamicResource Ui.Caption}" Margin="0,2,0,0" Visibility="{Binding Selected.HasDevices, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
     </StackPanel>
 
     <!-- ── Tiles ─────────────────────────────────────────────────── -->

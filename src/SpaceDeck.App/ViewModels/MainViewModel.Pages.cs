@@ -64,6 +64,12 @@ public sealed partial class MainViewModel
     public StatusAction? StatusLineAction =>
         Status.Line.Action is { } action && !LeadsHere(action, Here, Dashboards.IsShowing) ? action : null;
 
+    /// <summary>The quieter button beside it: "Remove its tiles…".</summary>
+    public StatusAction? StatusLineSecondAction => Status.Line.Second;
+
+    /// <summary>Not null, so that it has no size where there is none.</summary>
+    public string StatusLineShortText => Status.Line.ShortText ?? "";
+
     internal static bool LeadsHere(StatusAction action, PagePlace here, Func<StatusAction, bool> isShowing) =>
         (here.Page == PageMap.Dashboard && isShowing(action))
         || (here.Page == PageMap.Alerts && action.Kind == StatusActionKind.ShowAll)
@@ -133,6 +139,8 @@ public sealed partial class MainViewModel
             {
                 NoteNewLimitsSeen();
                 OnPropertyChanged(nameof(StatusLineAction));
+                OnPropertyChanged(nameof(StatusLineSecondAction));
+                OnPropertyChanged(nameof(StatusLineShortText));
                 UpdateLive(); // "Waiting" ends with the line's
             }
         };

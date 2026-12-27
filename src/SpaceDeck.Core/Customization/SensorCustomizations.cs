@@ -68,6 +68,12 @@ public sealed class SensorCustomizations
     /// <summary>The hardware ids whose name in <see cref="FirstHardware"/> is known to be right (<see cref="TiedHardware.Remember"/>).</summary>
     public HashSet<string> CheckedHardware { get; set; } = new(StringComparer.Ordinal);
 
+    /// <summary>Sensor ids another device has now, with what they were before (<see cref="SwappedSensors"/>).</summary>
+    public Dictionary<string, SwappedSensor> Swapped { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Missing sensors → the ones the user put in their place by hand, so that the list for the rest of the device keeps to it.</summary>
+    public Dictionary<string, string> Chosen { get; set; } = new(StringComparer.Ordinal);
+
     /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? OtherKeys { get; set; }
@@ -159,11 +165,24 @@ public static class CustomizationStore
     {
         c.Overrides = Clean(c.Overrides);
         c.Known = new Dictionary<string, KnownSensor>(
-            (c.Known ?? new Dictionary<string, KnownSensor>()).Where(kv => !string.IsNullOrEmpty(kv.Key) && kv.Value is not null),
+            (c.Known ?? new Dictionary<string, KnownSensor>()).Where(kv => !string.IsNullOrEmpty(kv.Key) && kv.Value is { Name: not null, Hardware: not null }),
             StringComparer.Ordinal);
         c.FirstHardware = new Dictionary<string, string>(
             (c.FirstHardware ?? new Dictionary<string, string>()).Where(kv => !string.IsNullOrEmpty(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value)),
             StringComparer.Ordinal);
+        c.Swapped = new Dictionary<string, SwappedSensor>(
+            (c.Swapped ?? new Dictionary<string, SwappedSensor>()).Where(kv => !string.IsNullOrEmpty(kv.Key) && kv.Value is { Name: not null, Hardware: not null }),
+            StringComparer.Ordinal);
+        foreach (var swapped in c.Swapped.Keys.SelectMany(id => SwappedSensors.Of(c, id)))
+        {
+            swapped.Settings ??= [];
+            swapped.Next = swapped.Next is { Name: not null, Hardware: not null } next ? next : null;
+        }
+
+        c.Chosen = new Dictionary<string, string>(
+            (c.Chosen ?? new Dictionary<string, string>()).Where(kv => !string.IsNullOrEmpty(kv.Key) && !string.IsNullOrEmpty(kv.Value)),
+            StringComparer.Ordinal);
+
         c.CheckedHardware = new HashSet<string>((c.CheckedHardware ?? []).Where(c.FirstHardware.ContainsKey), StringComparer.Ordinal);
         return c;
     }

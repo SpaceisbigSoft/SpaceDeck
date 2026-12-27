@@ -33,7 +33,7 @@ public sealed record CrashRow(
     string? SensorCaption);
 
 /// <summary>
-/// Stability page: the WHEA logbook ("N hours clean", errors per day, the newest events) and the crash reports the
+/// Stability page: the WHEA logbook (the hours since the last one, errors per day, the newest events) and the crash reports the
 /// collector wrote after unexpected shutdowns. Everything comes from the collector (<see cref="StabilityMessage"/>).
 /// </summary>
 public sealed partial class StabilityViewModel : ObservableObject
@@ -71,7 +71,7 @@ public sealed partial class StabilityViewModel : ObservableObject
         _store = store;
         store.PropertyChanged += OnStoreChanged;
 
-        // "N hours clean" moves on by itself.
+        // The hours move on by themselves.
         _clock = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         _clock.Tick += (_, _) => UpdateClean();
         _clock.Start();
@@ -171,7 +171,7 @@ public sealed partial class StabilityViewModel : ObservableObject
         NotifyLists();
     }
 
-    /// <summary>"37 hours clean" and the counts; re-run every minute.</summary>
+    /// <summary>"37 hours since the last hardware error" and the counts; re-run every minute.</summary>
     private void UpdateClean()
     {
         var stability = _store.Stability;
@@ -195,7 +195,7 @@ public sealed partial class StabilityViewModel : ObservableObject
             return;
         }
 
-        CleanText = $"{StabilityText.Duration(TimeSpan.FromMilliseconds(until - since))} clean{(connected && stability.Problem is null ? "" : $" until {When(until)}")}";
+        CleanText = StabilityText.Headline(stability, until) + (connected && stability.Problem is null ? "" : $", as of {When(until)}");
 
         var whea = stability.LastWheaUnixMs ?? long.MinValue;
         var crash = stability.LastUnexpectedShutdownUnixMs ?? long.MinValue;

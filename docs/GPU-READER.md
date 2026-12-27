@@ -20,7 +20,7 @@ process keeps the rest of the collector running through such a crash, and costs 
   **off**, so `nvml.dll` is never loaded into the service.
 - **Same ids.** The reader builds its catalog with the same `LhmSource`, so sensor ids are unchanged
   (`lhm:/gpu-nvidia/0/temperature/0`) and dashboards, alerts and history carry on. The status entry is named `gpu`
-  (Diagnostics, in the new look Settings → Troubleshooting, shows "Sensor source: gpu"); `HardwareInfo.Source`/`SensorInfo.Source` stay `lhm`.
+  (Diagnostics shows "Sensor source: gpu"; in the new look Settings → Troubleshooting shows "Graphics card"); `HardwareInfo.Source`/`SensorInfo.Source` stay `lhm`.
 - **Protocol.** Standard input/output pipes, nothing else. Once per poll the collector writes one byte (`1`) to the
   reader's input; the reader updates its GPUs and answers on its output with `FrameCodec` frames (4-byte length +
   MessagePack, the app protocol's own messages): `SourceStatusMessage` and `CatalogMessage` after opening and whenever
@@ -73,12 +73,14 @@ process keeps the rest of the collector running through such a crash, and costs 
 | `InCollector` | in the collector itself, as before: a crash in a GPU library ends the collector |
 | `Off` | not at all (no GPU sensors; no GPU library is loaded) |
 
+The app's switch "Graphics cards" is a separate key, `Collector:GpuEnabled` (default `true`); `false` acts like `Off` and
+leaves `GpuReader` as it is. Switching on in the app replaces a `"GpuReader": "Off"` with `SeparateProcess`; restoring a backup
+doesn't.
+
 If `SpaceDeck.GpuHost.exe` isn't next to the collector (a `dotnet run` of the collector project alone, or a damaged
 install), the collector logs a warning and reads the GPUs itself, as with `InCollector`.
 
 ## Not done
 
-- No job object: if the collector itself is ended while the reader is stuck inside a driver call, that reader can stay
-  until the call returns (a reader that isn't stuck exits as soon as its input closes).
 - Only GPUs are isolated. Other vendor libraries LHM loads (Intel's `ControlLib.dll` is part of the GPU group, so it is
   covered; FTDI's `Ftd2xx.dll` belongs to the controller group, off by default) stay in the collector.

@@ -67,8 +67,12 @@ public sealed partial class HistorySensorRow(SensorItem sensor) : ObservableObje
     [ObservableProperty]
     private string _whenLine = "";
 
+    /// <summary>With the kind where the list has another sensor of that name (<see cref="SensorNames"/>).</summary>
     [ObservableProperty]
-    private string _spokenName = sensor.Name;
+    private string _name = sensor.ListName;
+
+    [ObservableProperty]
+    private string _spokenName = sensor.ListName;
 
     /// <summary>Its line, lowest to highest and limits stand out on its chart.</summary>
     [ObservableProperty]
@@ -152,6 +156,10 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
     /// <summary>The line that shows its lowest to highest and its limits.</summary>
     [ObservableProperty]
     private string? _activeSensorId;
+
+    /// <summary>The words of all limits on the page, for the room beside the charts: it follows the sensors and their limits, never the readings.</summary>
+    [ObservableProperty]
+    private IReadOnlyList<RangeLimitText> _pageLimits = [];
 
     [ObservableProperty]
     private bool _isLoading;
@@ -383,7 +391,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
         return Ranges.Any(r => r.Seconds == saved) ? saved : 300;
     }
 
-    /// <param name="closer">A closer look at what is shown: "Back" returns from it.</param>
+    /// <param name="closer">A closer look at what is shown: "Zoom out" returns from it.</param>
     private void Go(View view, bool closer = false)
     {
         if (closer)
@@ -605,6 +613,11 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             Rows.RemoveAt(Rows.Count - 1);
         }
 
+        foreach (var (row, name) in Rows.Zip(NamesOf(_sensors)))
+        {
+            row.Name = name;
+        }
+
         var groups = HistoryGroups.Of([.. _sensors.Select(s => new HistoryGroupMember(s.Kind, s.Unit, IsCoolant(s)))]);
         var sameCharts = groups.Select(g => (g.Title, g.Kind, g.ZoomsScale)).SequenceEqual(_groups.Select(g => (g.Title, g.Kind, g.ZoomsScale)));
         _groups = groups;
@@ -632,14 +645,42 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
     private static bool IsCoolant(SensorItem sensor) => sensor.Kind == SensorKind.Temperature
         && (sensor.HardwareKind == HardwareKind.Cooler || sensor.OriginalName.Contains("Coolant", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Two graphics cards have a "GPU core" each: those say which card, two of one model with a number.</summary>
+    internal static IReadOnlyList<string> NamesOf(IEnumerable<SensorItem> sensors)
+    {
+        var list = sensors.ToList();
+        var names = SensorNames.Distinct(list.Select(s => (s.ListName, s.Kind)));
+        var shared = list.Zip(names, (s, name) => (s, name)).Where(x => x.s.HardwareKind == HardwareKind.Gpu)
+            .GroupBy(x => (x.name, x.s.Kind)).Where(g => g.Select(x => x.s.HardwareId).Distinct().Skip(1).Any()).SelectMany(g => g.Select(x => x.s)).ToHashSet();
+        var ids = shared.Select(s => (s.HardwareId, Card: DisplayNames.Short(s.GroupName))).Distinct().OrderBy(c => c.HardwareId, StringComparer.Ordinal).ToList();
+        string CardOf(SensorItem s)
+        {
+            var twins = ids.FindAll(c => c.Card == DisplayNames.Short(s.GroupName));
+            return twins.Count == 1 ? twins[0].Card : $"{twins[0].Card} #{twins.FindIndex(c => c.HardwareId == s.HardwareId) + 1}";
+        }
+
+        return shared.Count == 0 ? names : [.. list.Zip(names, (s, name) => shared.Contains(s) ? $"{name} ({CardOf(s)})" : name)];
+    }
+
     private void ShowLines()
     {
         var endsNow = _view.Fixed?.EndsAt(Now) != false; // a line that ends in the past doesn't look live anyway
         for (var i = 0; i < _groups.Count; i++)
         {
             var sensors = _groups[i].Places.Select(p => (Place: p, Sensor: _sensors[p])).ToList();
-            Charts[i].Lines = [.. sensors.Select(s => new RangeChartLine(LineOf(s.Sensor), s.Sensor.Name, s.Place, IsStopped: endsNow && s.Sensor.History.IsStopped))];
-            Charts[i].Limits = [.. LimitsOf([.. sensors.Select(s => s.Sensor)])];
+            var names = NamesOf(sensors.Select(s => s.Sensor)); // its heading says the kind: added only where one chart has two of a name
+            Charts[i].Lines = [.. sensors.Zip(names, (s, name) => new RangeChartLine(LineOf(s.Sensor), name, s.Place, IsStopped: endsNow && s.Sensor.History.IsStopped))];
+            List<RangeChartLimit> limits = [.. LimitsOf([.. sensors.Select(s => s.Sensor)])];
+            if (!limits.SequenceEqual(Charts[i].Limits))
+            {
+                Charts[i].Limits = limits; // only then: the chart is measured again
+            }
+        }
+
+        List<RangeLimitText> words = [.. Charts.SelectMany(c => c.Limits.Select(l => RangeLimitText.Of(l, c.Kind, _store.TemperatureUnit))).Distinct()];
+        if (!words.SequenceEqual(PageLimits))
+        {
+            PageLimits = words;
         }
 
         foreach (var row in Rows)
@@ -650,8 +691,8 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             row.Highest = Text(row.Sensor, line.Highest?.High);
             row.When = line.Highest is { } highest ? Moment(highest.AtUnixMs, HourRollup.IsOfAnHour(highest)) : "";
             row.WhenLine = row.When.Length > 0 ? $"Highest: {row.When}" : "";
-            row.SpokenName = row.When.Length > 0 ? $"{row.Sensor.Name}, highest {row.Highest}, {row.When}" : $"{row.Sensor.Name}, nothing stored";
-            row.Note = line.FromAverages ? "Worked out from stored averages: single readings of a calculated sensor aren’t kept that long, so short moments can differ." : null;
+            row.SpokenName = row.When.Length > 0 ? $"{row.Name}, highest {row.Highest}, {row.When}" : $"{row.Name}, nothing stored";
+            row.Note = line.FromAverages ? "Where its own values weren’t recorded, this is worked out from the averages of its sensors, so short moments can differ." : null;
         }
     }
 
@@ -662,7 +703,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
 
     /// <summary>
     /// The limits their bars would have. Only the line that stands out shows its own, or six sensors would fill the chart with
-    /// them; the one of "Show graph" always does. A limit that isn't every line's says whose it is.
+    /// them; the one of "Show graph" always does. The tooltip of a limit that isn't every line's says whose it is.
     /// </summary>
     private IEnumerable<RangeChartLimit> LimitsOf(IReadOnlyList<SensorItem> sensors)
     {
@@ -673,13 +714,13 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             yield return new RangeChartLimit(
                 value,
                 isCritical,
-                isBelow ? $"{(isCritical ? "Critical" : "Warns")} below {UnitFormatter.Format(sensor.Kind, (float)value, _store.TemperatureUnit)}" : null,
+                isBelow,
                 sensor.Id == History.Focus?.Id ? null : sensor.Id,
-                owners.Count == sensors.Count ? null : string.Join(", ", owners.Select(s => s.Name)));
+                owners.Count == sensors.Count ? null : string.Join(", ", owners.Select(s => s.ListName)));
         }
     }
 
-    private static IEnumerable<(SensorItem Sensor, double Value, bool IsCritical, bool IsBelow)> LimitsOf(SensorItem sensor)
+    internal static IEnumerable<(SensorItem Sensor, double Value, bool IsCritical, bool IsBelow)> LimitsOf(SensorItem sensor)
     {
         if (ReadingRules.LimitsOf(ReadingStates.FactsOf(sensor)) is not { Rule: var rule })
         {

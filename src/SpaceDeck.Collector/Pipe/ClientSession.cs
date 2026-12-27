@@ -92,7 +92,7 @@ internal sealed partial class ClientSession
     private readonly Lock _accessLock = new();
     private readonly ControlQueue _control = new();
     private readonly SemaphoreSlim _wake = new(0);
-    private ValuesMessage? _latestValues;
+    private readonly ValuesMailbox _latestValues = new();
     private int _sentCatalogVersion = -1;
     private readonly SemaphoreSlim _historySlots = new(MaxPendingHistory, MaxPendingHistory);
 
@@ -314,7 +314,7 @@ internal sealed partial class ClientSession
 
     private void OnValues(ValuesMessage values)
     {
-        Interlocked.Exchange(ref _latestValues, values);
+        _latestValues.Put(values);
         Wake();
 
         // Once a poll: a switch of users (or a return from Remote Desktop) changes what the app may do while it stays connected.
@@ -379,7 +379,7 @@ internal sealed partial class ClientSession
                 }
             }
 
-            var values = Interlocked.Exchange(ref _latestValues, null);
+            var values = _latestValues.Take();
             if (values is not null && values.CatalogVersion == _sentCatalogVersion)
             {
                 await WriteFrameAsync(values, token).ConfigureAwait(false);
@@ -447,6 +447,14 @@ internal sealed partial class ClientSession
                     _screens?.RefuseNotAllowed();
                     break;
 
+                case SetCalculatedRequest when !MayChange():
+                    // Sent by the app itself, not by a press: nothing to tell the user. Without it, history is worked out from averages.
+                    break;
+
+                case SetCalculatedRequest calculated:
+                    _hub.RequestCalculated(calculated.Columns);
+                    break;
+
                 case HistoryRequest request:
                     // Asking faster than the answers are sent: wait for a slot instead of queueing more answers in
                     // the service's memory. Cancelled when the session ends.
@@ -477,7 +485,8 @@ internal sealed partial class ClientSession
                     break;
 
                 case SetConfigRequest config:
-                    LogConfigRequested(_logger, _id, config.PollIntervalMs, config.StorageEnabled, config.NetworkEnabled, config.ControllersEnabled, config.Persist);
+                    LogConfigRequested(_logger, _id, config.PollIntervalMs, config.StorageEnabled, config.NetworkEnabled, config.ControllersEnabled,
+                        config.MemoryTemperaturesEnabled, config.GpuEnabled, config.Persist);
                     _hub.RequestConfig(config);
                     break;
 
@@ -587,8 +596,8 @@ internal sealed partial class ClientSession
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} disconnected.")]
     private static partial void LogDisconnected(ILogger logger, int id);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} requested config: interval {IntervalMs}, storage {Storage}, network {Network}, controllers {Controllers}, save {Persist}.")]
-    private static partial void LogConfigRequested(ILogger logger, int id, int? intervalMs, bool? storage, bool? network, bool? controllers, bool persist);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} requested config: interval {IntervalMs}, storage {Storage}, network {Network}, controllers {Controllers}, memory temperatures {Memory}, graphics cards {Gpus}, save {Persist}.")]
+    private static partial void LogConfigRequested(ILogger logger, int id, int? intervalMs, bool? storage, bool? network, bool? controllers, bool? memory, bool? gpus, bool persist);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Client {Id} session failed.")]
     private static partial void LogSessionFailed(ILogger logger, Exception ex, int id);

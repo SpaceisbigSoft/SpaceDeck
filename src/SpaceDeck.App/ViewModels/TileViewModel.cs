@@ -11,7 +11,7 @@ namespace SpaceDeck.App.ViewModels;
 
 /// <summary>One of a tile's sensors that isn't there: its own row in place of a reading.</summary>
 /// <param name="Name">The sensor's name when it was there; "Sensor" when it was never seen.</param>
-/// <param name="State">"Not found" with the device, or "Waiting for the graphics card".</param>
+/// <param name="State">"Not found" or "Switched off" with the device, or "Waiting for the graphics card".</param>
 public sealed record MissingRow(string Name, ReadingState State);
 
 /// <summary>
@@ -45,8 +45,17 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     /// <summary>The tile's sensors in the order they were chosen; null for one that isn't there.</summary>
     private readonly IReadOnlyList<SensorItem?> _chosen = [];
 
-    /// <summary>The missing ones: sensor id, name, device (short) and what kind of device it is.</summary>
-    private readonly List<(string Name, string? Device, string StatusName, HardwareKind Hardware)> _missing = [];
+    /// <summary>One that isn't there.</summary>
+    /// <param name="Device">Its device's short name.</param>
+    /// <param name="StatusName">What the status line calls it.</param>
+    /// <param name="Hardware">What kind of device it is.</param>
+    /// <param name="Card">Its graphics card, when that is gone as a whole; null while only the sensor is.</param>
+    private sealed record MissingSensor(string Id, string Name, string? Device, string StatusName, HardwareKind Hardware, TileDevice? Card);
+
+    private readonly List<MissingSensor> _missing = [];
+
+    /// <summary><see cref="MissingDevice"/> is a graphics card that is gone: in the new look the status line has its button.</summary>
+    private readonly bool _isDeviceAGoneCard;
 
     /// <summary>A sensor's id is there, but another processor or graphics card has it now.</summary>
     private readonly bool _isTaken;
@@ -87,15 +96,22 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
             ? [.. store.Sensors.Where(s => s.Kind == Core.Model.SensorKind.Throughput && !s.IsHidden
                                             && s.HardwareKind is Core.Model.HardwareKind.Network or Core.Model.HardwareKind.Storage)]
             : [.. _chosen.OfType<SensorItem>()];
-        Readings = [.. sensors.Select(s => new TileReading(s, spec, store.Display))];
+        Readings = [.. sensors.Select(s => new TileReading(s, spec, store.Display) { Chip = spec.Type is WidgetType.Fans or WidgetType.Rails ? BoardChips.Of(s, sensors) : null })];
         MissingCount = _chosen.Count(s => s is null);
         _store = store;
         for (var i = 0; i < _chosen.Count && store.Sensors.Count > 0; i++)
         {
             if (_chosen[i] is null)
             {
-                _missing.Add(Describe(spec, spec.Sensors[i], store));
-                MissingDevice ??= TileDevices.Of(spec, spec.Sensors[i], store);
+                var missing = Describe(spec, spec.Sensors[i], store);
+                _missing.Add(missing);
+                if (TileDevices.Of(spec, spec.Sensors[i], store) is { } of
+                    && (MissingDevice is null || (SkinManager.NewLook && _isDeviceAGoneCard && missing.Card is null))) // the tile's button is for this one
+                {
+                    MissingDevice = of;
+                    _isDeviceAGoneCard = missing.Card is not null;
+                }
+
                 _isTaken |= store.SensorsById.ContainsKey(spec.Sensors[i]);
             }
         }
@@ -121,7 +137,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
                 break;
             case WidgetType.Fans:
                 var all = FanRow.Build(store.Sensors).ToList();
-                FanRows = [.. sensors.Select(s => all.FirstOrDefault(r => r.Fan == s) ?? new FanRow(s, null))];
+                FanRows = [.. sensors.Select(s => new FanRow(s, all.FirstOrDefault(r => r.Fan == s)?.Duty) { Chip = BoardChips.Of(s, sensors) })];
                 break;
         }
 
@@ -138,6 +154,10 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
                 break;
             case WidgetType.ActiveWarnings:
                 Warnings = new ActiveWarningsTile(store);
+                break;
+            case WidgetType.Devices:
+                Devices = new DevicesTile(spec, store);
+                Devices.PropertyChanged += OnDevicesChanged; // it goes with the tile
                 break;
             case WidgetType.CoreMap:
                 CoreGroups = CoreMap.Build(store.Sensors, spec.Metric, store.Display);
@@ -164,6 +184,17 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     /// <summary>The "Warnings" tile's content; null on every other kind.</summary>
     public ActiveWarningsTile? Warnings { get; }
 
+    private void OnDevicesChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DevicesTile.Title))
+        {
+            OnPropertyChanged(nameof(Title));
+        }
+    }
+
+    /// <summary>A device's card; null on every other kind.</summary>
+    public DevicesTile? Devices { get; }
+
     /// <summary>Section tile content (heading, hardware name, rows).</summary>
     public SectionTile? Section { get; }
 
@@ -171,7 +202,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     /// In a stacked layout (the sidebar) this tile is exactly as tall as its content. Until the sensors are known there are no
     /// rows: it then keeps its saved height, so the sidebar has its shape from the start (new look).
     /// </summary>
-    public bool FitsContent => Spec.Type == WidgetType.Section && !(SkinManager.NewLook && _store.Sensors.Count == 0);
+    public bool FitsContent => Spec.Type is WidgetType.Section or WidgetType.Devices && !(SkinManager.NewLook && _store.Sensors.Count == 0);
 
     public bool HasReadings => Readings.Count > 0;
 
@@ -179,6 +210,13 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
 
     /// <summary>Core map: nothing matched (sensors not loaded, or a CPU LibreHardwareMonitor names differently).</summary>
     public bool HasNoCores => CoreGroups.All(g => g.Cells.Count == 0);
+
+    /// <summary>Why the core map is empty. AMD processors have one temperature for all cores: waiting brings none.</summary>
+    public string NoCoresText => Spec.Metric == "temperature"
+        && !_store.Sensors.Any(s => Core.Readings.ReadingRules.IsCpuCore(s.Kind, s.HardwareKind, s.OriginalName)) // hidden ones are there all the same
+        && CoreMap.Describe(_store.Sensors, "clock").Groups.Any(g => g.Cells.Count > 0)
+        ? "This processor has no temperature per core. Choose load or clock."
+        : "No per-core sensors found yet.";
 
     /// <summary>Text tile: the template with {1}, {2}… replaced by readings ({1:name} = the sensor's name).</summary>
     public string TextValue
@@ -203,7 +241,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
                 // {n} is the n-th chosen sensor, even when an earlier one is missing right now.
                 if (index >= _chosen.Count || Readings.FirstOrDefault(r => r.Sensor == _chosen[index]) is not { } reading)
                 {
-                    return SkinManager.NewLook && index < _chosen.Count && !IsWaiting ? ReadingState.NotFound(null).ShortText : "–";
+                    return SkinManager.NewLook && Slots().ElementAtOrDefault(index).Missing is { State: { Kind: not ReadingStateKind.Waiting } state } ? state.ShortText : "–";
                 }
 
                 return m.Groups["name"].Success ? reading.Name : TextOf(reading);
@@ -234,7 +272,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     public WidgetType Type => Spec.Type;
 
     /// <summary>The tile's heading: the override if set (empty hides it), else the first sensor's name.</summary>
-    public string Title => Spec.Title ?? Spec.Type switch
+    public string Title => Devices is { } device ? device.Title : OwnTitle ?? Spec.Type switch
     {
         WidgetType.Rails => SkinManager.NewLook ? "Voltages" : "Voltage rails",
         WidgetType.Fans => SkinManager.NewLook ? "Fans and pump" : "Fans & pump",
@@ -253,6 +291,15 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         WidgetType.Section => Section?.HardwareName ?? Sections.Find(Spec.Section)?.Title ?? "Section", // "Intel Core i9-14900K" beats "CPU"
         _ => (Reading is { } reading ? AutomaticName(reading.Sensor) : KeepsClassicWords ? null : AutomaticMissingName) ?? "Sensor",
     };
+
+    /// <summary>
+    /// The saved title. The main dashboard SpaceDeck 0.3.0 made has "Motherboard pump" saved in it: in the new look that
+    /// reading has one name everywhere, so it is not taken for a name the user gave.
+    /// </summary>
+    private string? OwnTitle =>
+        SkinManager.NewLook && Spec.Title == Core.Status.StatusNames.FormerBoardPump && Reading?.Sensor is { } sensor
+            && sensor.Kind == SensorKind.Fan && PumpNames.SaysPump(sensor.OriginalName)
+            ? Core.Status.StatusNames.Pump(sensor.HardwareKind) : Spec.Title;
 
     /// <summary>
     /// A sensor's name as a tile's title. The hardware calls the load and the temperature of a graphics card "GPU Core" both,
@@ -303,7 +350,13 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
 
     /// <summary>The tile's sensors that aren't there, in order, each a row of its own beside <see cref="Readings"/>.</summary>
     public IReadOnlyList<MissingRow> MissingRows =>
-        [.. _missing.Select(m => new MissingRow(m.Name, _store.IsSettling ? ReadingState.WaitingFor(m.Hardware) : ReadingState.NotFound(m.Device)))];
+        [.. _missing.Select(m => new MissingRow(m.Name, _store.StateOfMissing(m.Hardware, m.Device)))];
+
+    /// <summary>The missing ones that aren't just switched off: only those can be replaced.</summary>
+    public int GoneCount => _missing.Count(m => !_store.IsSwitchedOff(m.Hardware));
+
+    /// <summary>The classic tile's advice to pick another sensor or remove the tile: not while its sensors are only switched off.</summary>
+    public bool AsksForSensor => !IsWaiting && (MissingCount == 0 || GoneCount > 0);
 
     /// <summary>Per chosen sensor, in the tile's own order: the sensor, or the row that stands in for it.</summary>
     internal IEnumerable<(SensorItem? Sensor, MissingRow? Missing)> Slots()
@@ -316,7 +369,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     public IEnumerable<string> MissingNames =>
         Section is not null ? Section.MissingName is { } device ? [device] : [] : _missing.Select(m => m.StatusName);
 
-    private static (string Name, string? Device, string StatusName, HardwareKind Hardware) Describe(TileSpec spec, string id, SensorStore store)
+    private static MissingSensor Describe(TileSpec spec, string id, SensorStore store)
     {
         var known = store.Customizations.Known(id);
         var device = TileDevices.Of(spec, id, store);
@@ -326,7 +379,9 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         var status = device is not null && hardware is not null ? hardware
             : name is null ? "a sensor"
             : Core.Status.StatusNames.For(name, known!.Kind, kind, hardware ?? "");
-        return (name ?? "Sensor", hardware, status.Trim(), kind);
+        var card = device is { Kind: HardwareKind.Gpu } && hardware is not null && TileDevices.IdNow(device, store) is null
+            ? device with { Name = device.Name ?? known?.Hardware } : null;
+        return new(id, name ?? "Sensor", hardware, status.Trim(), kind, card);
     }
 
     /// <summary>
@@ -339,13 +394,14 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         : !IsMissing ? ReadingState.Live
         : _store.Sensors.Count == 0 ? ReadingState.WaitingForSensors
         : Spec.Sensors.Count == 0 ? ReadingState.NotChosen
-        : _store.IsSettling ? ReadingState.WaitingFor(ReadingState.KindOfId(Spec.Sensors[0]))
-        : ReadingState.NotFound(_missingDevice);
+        : _store.StateOfMissing(_missing.Count > 0 ? _missing[0].Hardware : ReadingState.KindOfId(Spec.Sensors[0]), _missingDevice); // none: made before the sensor list came
 
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(SensorStore.IsSettling))
+        if (e.PropertyName is nameof(SensorStore.IsSettling) or nameof(SensorStore.SwitchedOff))
         {
+            OnPropertyChanged(nameof(GoneCount));
+            OnPropertyChanged(nameof(AsksForSensor));
             OnPropertyChanged(nameof(IsWaiting));
             OnPropertyChanged(nameof(CanReplace));
             OnPropertyChanged(nameof(CanChooseDevice));
@@ -379,16 +435,16 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>The tile's sensors are gone (not just never chosen, or without a reading), so "Replace sensor…" makes sense.</summary>
-    public bool CanReplace => MissingCount > 0 && !IsWaiting && Spec.Sensors.Count > 0 && !CanChooseDevice;
+    /// <summary>The tile's sensors are gone (not just never chosen, switched off, or without a reading), so "Replace sensor…" makes sense.</summary>
+    public bool CanReplace => MissesOthers && !IsWaiting && Spec.Sensors.Count > 0 && !CanChooseDevice;
 
     /// <summary>
     /// The tile's processor or graphics card is gone: "Choose another…" offers the ones there are (and any other sensor). In the
     /// new look not without another one: "Replace sensor…" then says what there is to do.
     /// </summary>
-    public bool CanChooseDevice => (SkinManager.NewLook ? _hasOtherDevice : _hasDevice) && State.CanChooseAnother && !KeepsClassicWords;
+    public bool CanChooseDevice => (SkinManager.NewLook ? _hasOtherDevice && !_isDeviceAGoneCard : _hasDevice) && State.CanChooseAnother && !KeepsClassicWords;
 
-    public string MissingText => !KeepsClassicWords ? State.TextWithDevice
+    public string MissingText => !KeepsClassicWords || State.Kind == ReadingStateKind.SwitchedOff ? State.TextWithDevice
         : _store.Sensors.Count == 0 ? "Waiting for sensors…"
         : Spec.Sensors.Count == 0 ? "No sensor chosen"
         : "Sensor not found";
@@ -413,6 +469,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     {
         >= 5 => SkinManager.Double("Skin.Size.Hero", 52) * 1.25,
         4 => SkinManager.Double("Skin.Size.Hero", 52),
+        3 when IsNewNumber => ThreeRowNumber.Size,
         3 => SkinManager.Double("Skin.Size.Large", 28) * 1.25,
         _ => SkinManager.Double("Skin.Size.Large", 28),
     };
@@ -489,6 +546,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         Clock?.Dispose();
         Closest?.Dispose();
         Warnings?.Dispose();
+        Devices?.Dispose();
         Section?.Dispose();
         foreach (var cell in CoreGroups.SelectMany(g => g.Cells))
         {

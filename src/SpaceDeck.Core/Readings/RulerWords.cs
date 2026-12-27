@@ -10,19 +10,26 @@ public static class RulerWords
     /// <param name="position">The reading on the scale (0–1); NaN without one.</param>
     /// <param name="mark">The limit on the scale; NaN without one.</param>
     /// <param name="peak">The peak on the scale; NaN when it isn't shown.</param>
-    public static string Of(double position, double mark = double.NaN, double peak = double.NaN)
+    public static string Of(double position, double mark = double.NaN, double peak = double.NaN) => Of(position, RulerMarks.Of([new(mark)]), peak);
+
+    /// <summary>The same for up to two limits: "limits at 85 % and 95 %", "past the limit at 85 %, another at 95 %".</summary>
+    public static string Of(double position, RulerMarks marks, double peak = double.NaN)
     {
         if (!double.IsFinite(position))
         {
             return "";
         }
 
-        var words = $"{Percent(position)} of the scale";
-        if (double.IsFinite(mark))
+        var passed = marks.All.Where(m => m.IsPassedBy(position)).Select(m => Percent(m.At)).ToList();
+        var ahead = marks.All.Where(m => !m.IsPassedBy(position)).Select(m => Percent(m.At)).ToList();
+        var words = $"{Percent(position)} of the scale" + (passed, ahead) switch
         {
-            words += position >= mark ? $", past the limit at {Percent(mark)}" : $", limit at {Percent(mark)}";
-        }
-
+            ([], []) => "",
+            ([], [var only]) => $", limit at {only}",
+            ([], _) => $", limits at {string.Join(" and ", ahead)}",
+            (_, []) => $", past the limit at {string.Join(" and the one at ", passed)}",
+            _ => $", past the limit at {passed[0]}, another at {ahead[0]}",
+        };
         return double.IsFinite(peak) ? $"{words}, peak at {Percent(peak)}" : words;
     }
 

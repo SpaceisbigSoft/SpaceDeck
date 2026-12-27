@@ -481,6 +481,12 @@
                     IsEnabled="{Binding CollectorSupportsSettings}" />
           <TextBlock Style="{StaticResource Caption}" Margin="24,4,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.Warning}"><Run Text="&#xE7BA; " FontFamily="{StaticResource IconFont}" /><Run
                      Text="Leave off while FanControl (or its plugins, like FanControl.LianLi) controls a USB device: two programs talking to one controller can interfere." /></TextBlock>
+          <CheckBox Content="Memory temperatures" IsChecked="{Binding MemoryTemperaturesEnabled}" Margin="0,8,0,0"
+                    IsEnabled="{Binding CollectorSupportsSettings}" Visibility="{Binding KnowsMemoryAndGraphics, Converter={StaticResource VisibleWhen}}"
+                    ToolTip="If the PC stutters or readings get stuck, try turning this off. Other programs, such as lighting tools, use the same connection to the memory." />
+          <CheckBox Content="Graphics cards" IsChecked="{Binding GpuEnabled}" Margin="0,8,0,0"
+                    IsEnabled="{Binding CollectorSupportsSettings}" Visibility="{Binding KnowsMemoryAndGraphics, Converter={StaticResource VisibleWhen}}"
+                    ToolTip="If games stutter, try turning this off to see whether reading the graphics card is the cause." />
           <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Text="Changes are saved and the collector reopens the hardware; dashboards keep their tiles." />
 

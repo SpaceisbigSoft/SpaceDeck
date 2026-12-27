@@ -192,15 +192,15 @@ public sealed class SensorCell : FrameworkElement
         switch (part)
         {
             case SensorPart.Name:
-                return (sensor.Name, sensor.IsHidden, LevelOf(sensor));
+                return (sensor.ListName, sensor.IsHidden, LevelOf(sensor));
             case SensorPart.Now:
                 return sensor.State.Kind == ReadingStateKind.Live ? (sensor.DisplayValue, false, AlertLevel.Normal) : (sensor.State.ShortText, true, AlertLevel.Normal);
             case SensorPart.Lowest:
-                return (SensorWords.WithoutUnit(sensor.Kind, sensor.DisplayMin), false, AlertLevel.Normal);
+                return (sensor.DisplayMin, false, AlertLevel.Normal);
             case SensorPart.Highest:
-                return (SensorWords.WithoutUnit(sensor.Kind, sensor.DisplayMax), false, AlertLevel.Normal);
+                return (sensor.DisplayMax, false, AlertLevel.Normal);
             case SensorPart.Limit:
-                return (LimitOf(sensor), true, AlertLevel.Normal);
+                return (SensorWords.LimitInFull(LimitOf(sensor), UnitOf(sensor)), true, AlertLevel.Normal);
             case SensorPart.Duty:
                 return (DutyOf(sensor) ?? "", false, AlertLevel.Normal);
             case SensorPart.Deviation:
@@ -249,7 +249,9 @@ public sealed class SensorCell : FrameworkElement
     protected override void OnMouseEnter(MouseEventArgs e)
     {
         base.OnMouseEnter(e);
-        var full = Part == SensorPart.Detail && Sensor is { } sensor ? FullDetail(sensor, GetMissing(this)) : _shown.Text;
+        var full = Sensor is not { } sensor ? _shown.Text
+            : Part == SensorPart.Detail ? FullDetail(sensor, GetMissing(this))
+            : Part == SensorPart.Limit ? FullLimit(sensor) : _shown.Text;
         ToolTip = string.Join(Environment.NewLine, new[] { full != _shown.Text || IsCut ? full : null, Hint }.OfType<string>()) is { Length: > 0 } words ? words : null;
     }
 
@@ -271,12 +273,19 @@ public sealed class SensorCell : FrameworkElement
     /// <summary>The line under the name with nothing shortened.</summary>
     internal static string FullDetail(SensorItem sensor, MissingColumns missing) => DetailOf(sensor, StalledOf(sensor), missing, inFull: true);
 
+    /// <summary>Every limit, also those the column has no room for ("critical below 11.04 or above 12.96").</summary>
+    internal static string FullLimit(SensorItem sensor) => SensorWords.LimitInFull(LimitOf(sensor, inFull: true), UnitOf(sensor));
+
     private static string? StalledOf(SensorItem sensor) =>
         sensor.State.Kind == ReadingStateKind.Live ? SensorWords.Stalled(sensor.Value, sensor.Duty?.Value, sensor.Duty?.DisplayValue ?? "") : null;
 
     private static string DetailOf(SensorItem sensor, string? stalled, MissingColumns missing, bool inFull)
     {
-        var limit = missing.HasFlag(MissingColumns.Limit) ? LimitOf(sensor) : null;
+        var limit = missing.HasFlag(MissingColumns.Limit) ? LimitOf(sensor, inFull) : null;
+        if (inFull && limit is not null)
+        {
+            limit = SensorWords.LimitInFull(limit, UnitOf(sensor)); // the line itself has no room for the unit
+        }
 
         // Voltages: both numbers must be readable in a narrow row, and the page holds nothing but voltages.
         var saysType = inFull || !missing.HasFlag(MissingColumns.Limit | MissingColumns.Deviation);
@@ -293,12 +302,15 @@ public sealed class SensorCell : FrameworkElement
             inFull);
     }
 
+    private static string UnitOf(SensorItem sensor) => UnitFormatter.UnitOf(sensor.Kind, sensor.Display.TemperatureUnit);
+
     private const string NoLimit = "no limit set";
 
-    private static string LimitOf(SensorItem sensor)
+    /// <summary>It doesn't depend on the reading, so a row's words stay when its state changes.</summary>
+    private static string LimitOf(SensorItem sensor, bool inFull = false)
     {
-        var facts = ReadingStates.FactsOf(sensor);
-        var text = ReadingStates.ScaleOf(facts, sensor.Display).LimitTextFor(ReadingRules.Decide(facts, sensor.Value, isFullLoad: false).State);
+        var scale = ReadingStates.ScaleOf(ReadingStates.FactsOf(sensor), sensor.Display);
+        var text = inFull ? scale.FullLimitText : scale.BothLimitsText;
         return text.Length > 0 ? text : NoLimit; // under the heading "Limit" nothing at all would look like a fault
     }
 
@@ -338,6 +350,12 @@ public sealed class SensorCell : FrameworkElement
             ReadingStates.LostChanged += OnLostChanged;
         }
 
+        ReadingStates.FullLoadChanged -= OnStateChanged;
+        if (on && Part is (SensorPart.Name or SensorPart.Detail))
+        {
+            ReadingStates.FullLoadChanged += OnStateChanged; // a mark can run out while the reading stays the same
+        }
+
         _heard = on ? Sensor : null;
         _heardDuty = Part is SensorPart.Duty or SensorPart.Detail ? _heard?.Duty : null;
         if (_heard is not null)
@@ -358,7 +376,8 @@ public sealed class SensorCell : FrameworkElement
 
     /// <summary>
     /// A reading raises many properties at once; each part looks only at those that can change its words. Rule, Level and
-    /// Kind also come after a change of the limits, the unit or the skin.
+    /// Kind also come after a change of the limits, the unit or the skin. The limit's words follow every reading too: used memory gets
+    /// its limit once its total is read, and a core has the rule of another sensor, which this one doesn't announce.
     /// </summary>
     private void OnReading(object? sender, PropertyChangedEventArgs e)
     {
@@ -383,6 +402,14 @@ public sealed class SensorCell : FrameworkElement
 
     private void OnLostChanged() => ShowNew();
 
+    private void OnStateChanged(string id)
+    {
+        if (id == _heard?.Id)
+        {
+            ShowNew();
+        }
+    }
+
     private void ShowNew()
     {
         if (IsVisible)
@@ -406,8 +433,9 @@ public sealed class SensorCell : FrameworkElement
         }
     }
 
+    /// <summary>Two limits stand on two lines, each whole.</summary>
     private FormattedText Format() => new(
-        _shown.Text, CultureInfo.CurrentCulture, FlowDirection, new Typeface(FontFamily, FontStyles.Normal, FontWeight, FontStretches.Normal), FontSize,
+        Part == SensorPart.Limit ? _shown.Text.Replace(", critical ", ",\ncritical ", StringComparison.Ordinal) : _shown.Text, CultureInfo.CurrentCulture, FlowDirection, new Typeface(FontFamily, FontStyles.Normal, FontWeight, FontStretches.Normal), FontSize,
         _shown.Muted ? Muted : Ink, null, TextOptions.GetTextFormattingMode(this), VisualTreeHelper.GetDpi(this).PixelsPerDip);
 
     private sealed class Peer(SensorCell owner) : FrameworkElementAutomationPeer(owner)

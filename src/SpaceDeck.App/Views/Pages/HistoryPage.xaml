@@ -72,18 +72,21 @@
     </WrapPanel>
 
     <DockPanel DockPanel.Dock="Top" Margin="4,0,18,8">
-      <Button Style="{DynamicResource Ui.Button.Small}" Content="Previous" Command="{Binding EarlierCommand}" Margin="0,0,4,0" VerticalAlignment="Center"
+      <Button Style="{DynamicResource Ui.Button.Small}" Content="Earlier" Command="{Binding EarlierCommand}" Margin="0,0,4,0" VerticalAlignment="Center"
               ToolTip="As much time again, right before this" />
-      <Button Style="{DynamicResource Ui.Button.Small}" Content="Next" Command="{Binding LaterCommand}" Margin="0,0,4,0" VerticalAlignment="Center"
+      <Button Style="{DynamicResource Ui.Button.Small}" Content="Later" Command="{Binding LaterCommand}" Margin="0,0,16,0" VerticalAlignment="Center"
               ToolTip="As much time again, right after this" />
-      <!-- Always there, so nothing moves with the first zoom. -->
-      <Button Style="{DynamicResource Ui.Button.Small}" Content="Back" Command="{Binding BackCommand}" Margin="0,0,16,0" VerticalAlignment="Center"
-              ToolTip="Zooms out again (Esc)" />
-      <TextBlock DockPanel.Dock="Right" Style="{DynamicResource Ui.Caption}" Text="Loading…" VerticalAlignment="Center" Margin="12,0,0,0"
-                 Visibility="{Binding IsLoading, Converter={StaticResource VisibleWhen}}" />
+      <!-- Apart from the two that move in time. Always there, so nothing moves with the first zoom. -->
+      <Button Style="{DynamicResource Ui.Button.Small}" Content="Zoom out" Command="{Binding BackCommand}" Margin="0,0,16,0" VerticalAlignment="Center"
+              ToolTip="Back to the time shown before you zoomed in (Esc)" />
+      <!-- The time shown is never cut off: it wraps, and "Loading…" stands in the line below, where its room is kept. -->
       <StackPanel VerticalAlignment="Center">
-        <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding RangeText}" FontWeight="{DynamicResource Skin.Weight.Strong}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-        <TextBlock Style="{DynamicResource Ui.Caption}" Text="Drag across a chart to zoom" />
+        <TextBlock x:Name="ShownTime" Style="{DynamicResource Ui.Label}" Text="{Binding RangeText}" FontWeight="{DynamicResource Skin.Weight.Strong}" />
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Right" Style="{DynamicResource Ui.Caption}" Text="Loading…" Margin="12,0,0,0"
+                     Visibility="{Binding IsLoading, Converter={StaticResource VisibleWhen}, ConverterParameter=hidden}" />
+          <TextBlock Style="{DynamicResource Ui.Caption}" Text="Drag across a chart to zoom" />
+        </DockPanel>
       </StackPanel>
     </DockPanel>
 
@@ -100,7 +103,7 @@
           <ItemsControl ItemsSource="{Binding RecordingSpans}" Focusable="False" Height="22" AutomationProperties.Name="Recordings">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <c:TimeLane FromUnixMs="{Binding FromUnixMs}" ToUnixMs="{Binding ToUnixMs}" />
+                <c:TimeLane FromUnixMs="{Binding FromUnixMs}" ToUnixMs="{Binding ToUnixMs}" PageLimits="{Binding PageLimits}" />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemContainerStyle>
@@ -142,7 +145,7 @@
                 <StackPanel Margin="0,0,0,8">
                   <TextBlock Style="{DynamicResource Ui.Heading}" Text="{Binding Title}" Margin="0,4,0,2" />
                   <c:RangeChart Height="{Binding Height}" Lines="{Binding Lines}" Kind="{Binding Kind}" ZoomsScale="{Binding ZoomsScale}"
-                                Limits="{Binding Limits}" Marks="{Binding Marks}" AutomationProperties.Name="{Binding Title}"
+                                Limits="{Binding Limits}" PageLimits="{Binding DataContext.PageLimits, ElementName=Page}" Marks="{Binding Marks}" AutomationProperties.Name="{Binding Title}"
                                 FromUnixMs="{Binding DataContext.FromUnixMs, ElementName=Page}" ToUnixMs="{Binding DataContext.ToUnixMs, ElementName=Page}"
                                 PointMs="{Binding DataContext.PointMs, ElementName=Page}" TemperatureUnit="{Binding DataContext.TemperatureUnit, ElementName=Page}"
                                 HoverUnixMs="{Binding DataContext.HoverUnixMs, ElementName=Page, Mode=TwoWay}"
@@ -152,11 +155,13 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <!-- Over the empty first chart. -->
-          <Border Background="{DynamicResource Skin.Background}" Padding="12,8" Margin="72,96,12,0" HorizontalAlignment="Center" VerticalAlignment="Top"
-                  Visibility="{Binding EmptyText, Converter={StaticResource VisibleWhen}}">
-            <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding EmptyText}" TextAlignment="Center" />
-          </Border>
+          <!-- Over the empty first chart: in the middle of its plot, which a lane has the ends of. -->
+          <c:TimeLane FromUnixMs="0" ToUnixMs="1" PageLimits="{Binding PageLimits}" Margin="0,96,0,0" VerticalAlignment="Top" IsHitTestVisible="False"
+                      Visibility="{Binding EmptyText, Converter={StaticResource VisibleWhen}}">
+            <Border c:TimeLane.Start="0" c:TimeLane.End="1" Background="{DynamicResource Skin.Background}" Padding="12,8" HorizontalAlignment="Center">
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding EmptyText}" TextAlignment="Center" />
+            </Border>
+          </c:TimeLane>
         </Grid>
 
         <!-- Crashes and alerts, in words; switches of the fan profile only on the charts. -->
@@ -194,7 +199,8 @@
         <!-- Chosen sensors that aren't there, a removed graphics card's: they stay chosen. -->
         <WrapPanel Margin="4,4,0,0" Visibility="{Binding History.NotFoundText, Converter={StaticResource VisibleWhen}}">
           <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding History.NotFoundText}" VerticalAlignment="Center" Margin="0,0,12,4" />
-          <Button Style="{DynamicResource Ui.Button.Small}" Content="Replace sensor…" Command="{Binding History.ReplaceMissingCommand}" Margin="0,0,0,4" />
+          <Button Style="{DynamicResource Ui.Button.Small}" Content="Replace sensor…" Command="{Binding History.ReplaceMissingCommand}" Margin="0,0,0,4"
+                  Visibility="{Binding History.CanReplaceMissing, Converter={StaticResource VisibleWhen}}" />
         </WrapPanel>
 
         <!-- The sensors: which line is whose, and the numbers of the time shown. The headings carry the widest texts, unseen, so
@@ -246,7 +252,7 @@
                       <DockPanel>
                         <Line X1="0" X2="28" Y1="1" Y2="1" Height="2" StrokeThickness="2" Stroke="{Binding Brush}" StrokeDashArray="{Binding Dash}" VerticalAlignment="Center" Margin="0,0,10,0" />
                         <StackPanel VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Sensor.Name}" TextTrimming="CharacterEllipsis">
+                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis">
                             <TextBlock.Style>
                               <Style TargetType="TextBlock">
                                 <Style.Triggers>
@@ -270,7 +276,7 @@
                     <TextBlock Grid.Column="5" Style="{DynamicResource Ui.Label}" Text="{Binding When}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="16,0,0,0"
                                Visibility="{Binding IsNarrow, ElementName=Root, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
                     <Button Grid.Column="6" Style="{DynamicResource Ui.Button.Quiet.Small}" Margin="12,0,0,0" VerticalAlignment="Center" Click="Remove_Click"
-                            ToolTip="Take off the charts" AutomationProperties.Name="{Binding Sensor.Name, StringFormat='Take {0} off the charts'}">
+                            ToolTip="Take off the charts" AutomationProperties.Name="{Binding Name, StringFormat='Take {0} off the charts'}">
                       <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" />
                     </Button>
                   </Grid>
@@ -336,8 +342,8 @@
                       <!-- Ticking runs the command, which decides; the box follows IsCharted. -->
                       <CheckBox x:Name="Tick" IsChecked="{Binding IsCharted, Mode=OneWay}" Style="{DynamicResource Ui.CheckBox}" VerticalAlignment="Center"
                                 Command="{Binding DataContext.History.ToggleCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
-                                AutomationProperties.Name="{Binding Name, StringFormat='{}{0} on the charts'}">
-                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                AutomationProperties.Name="{Binding PickerName, StringFormat='{}{0} on the charts'}">
+                        <TextBlock Text="{Binding PickerName}" TextTrimming="CharacterEllipsis" />
                       </CheckBox>
                       <!-- Unseen: as wide as the longest text a reading can have, in every skin. -->
                       <TextBlock Grid.Column="1" Style="{DynamicResource Ui.Caption}" Text="0 RPM, stopped" TextWrapping="NoWrap" Visibility="Hidden" Margin="8,0,2,0" />

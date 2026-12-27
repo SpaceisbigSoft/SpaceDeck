@@ -10,6 +10,42 @@ namespace SpaceDeck.Core.Status;
 /// </summary>
 public static class SourceWords
 {
+    /// <summary>
+    /// The setup checklist's summary while a source has failed: its row is one of many there, and "a few things could be better" is
+    /// too little for a silent cooler. <paramref name="missing"/> (<see cref="SetupReadings.Summary"/>) unchanged when none has.
+    /// </summary>
+    public static string? Summary(string? missing, IReadOnlyList<SourceStatusEntry> sources)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+        var failed = sources.Where(s => s.Status == SourceStatus.Error).Select(s => s.Source switch
+        {
+            "lianli" => "gets no readings from the cooler",
+            "gpu" => "can't read the graphics card",
+            "lhm" => "can't read some of the PC's sensors",
+            "history" => "isn't saving history to disk",
+            _ => null,
+        }).OfType<string>().ToList();
+        if (failed.Count == 0)
+        {
+            return missing;
+        }
+
+        var what = failed.Count == 1 ? failed[0] : $"{string.Join(", ", failed.SkipLast(1))} and {failed[^1]}";
+        return missing is null
+            ? $"SpaceDeck works, but it {what}. See the marked {(failed.Count == 1 ? "line" : "lines")} below."
+            : $"{missing} It also {what}. See the marked lines below.";
+    }
+
+    /// <summary>What a source reads, as the title of its check: "lhm" says nothing to anyone.</summary>
+    public static string Title(string source) => source switch
+    {
+        "lhm" => "Processor, motherboard, memory and drives",
+        "gpu" => "Graphics card",
+        "lianli" => "Lian Li cooler",
+        "history" => "History on disk",
+        _ => $"Sensor source “{source}”",
+    };
+
     public static string Of(SourceStatusEntry source)
     {
         ArgumentNullException.ThrowIfNull(source);

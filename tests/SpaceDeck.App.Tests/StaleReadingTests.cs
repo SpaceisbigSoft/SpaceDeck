@@ -40,6 +40,71 @@ public class StaleReadingTests
         Assert.Equal(3, item.History.Count);
     }
 
+    /// <summary>The classic look's mark went on and off with every reading at a limit.</summary>
+    [Fact]
+    public void AReadingAtItsLimit_KeepsItsLevel_AlsoByATilesOwnLimit()
+    {
+        var item = new SensorItem(new SensorInfo("cpu", "cpu", "CPU Package", SensorKind.Temperature, "°C", "lhm", null), "CPU", HardwareKind.Cpu, new DisplayOptions());
+        using var tile = new TileReading(item, new Core.Dashboards.TileSpec { Warning = 70 }, new DisplayOptions());
+        Assert.Equal([(false, true), (true, true), (true, true), (false, true), (false, false), (false, false)], new[] { 79f, 80, 79, 78, 68, 69 }.Select(Read));
+        Read(80);
+        item.Rule = new Core.Alerts.AlertRule { WarningAbove = 81 }; // another limit starts over
+        Assert.Equal(ValueLevel.Normal, item.Level);
+        Read(81);
+        item.Blank();
+        Assert.Equal((false, false), Read(69));
+
+        (bool Sensor, bool Tile) Read(float value)
+        {
+            item.Update(value, 20, 90, 1000);
+            return (item.Level == ValueLevel.Warning, tile.Level == ValueLevel.Warning);
+        }
+    }
+
+    /// <summary>The value stays the same, so nothing but the time says that the mark is over.</summary>
+    [Fact]
+    public void ATouchOfALimit_IsToldToEnd_AlsoForATilesOwnLimit()
+    {
+        var item = new SensorItem(new SensorInfo("cpu", "cpu", "CPU Package", SensorKind.Temperature, "°C", "lhm", null), "CPU", HardwareKind.Cpu, new DisplayOptions());
+        using var tile = new TileReading(item, new Core.Dashboards.TileSpec { Critical = 80 }, new DisplayOptions());
+        item.Update(80, 20, 90, 1000);
+        var told = new List<string>();
+        item.PropertyChanged += (_, e) => told.Add("sensor " + e.PropertyName);
+        tile.PropertyChanged += (_, e) => told.Add("tile " + e.PropertyName);
+        for (var i = 2; i <= 10; i++)
+        {
+            item.Update(79, 20, 90, i * 1000);
+            Assert.Equal((ValueLevel.Warning, ValueLevel.Critical), (item.Level, tile.Level));
+        }
+
+        told.Clear();
+        item.Update(79, 20, 90, 11_000);
+        Assert.Equal((ValueLevel.Normal, ValueLevel.Normal), (item.Level, tile.Level));
+        Assert.Contains("sensor Level", told);
+        Assert.Contains("tile Level", told);
+        Assert.Contains("tile Brush", told);
+    }
+
+    [Fact]
+    public void ARepeatedValue_StaysOnScreen_ButIsNoReading()
+    {
+        var item = Item();
+        item.Update(95, 30, 96, 1000);
+        for (var i = 2; i <= 8; i++)
+        {
+            item.Update(95, 30, 96, i * 1000, isRepeated: true);
+            Assert.Equal((95f, null, ValueLevel.Critical), (item.Value, item.ValueNow, item.Level));
+            Assert.False(item.IsStale);
+        }
+
+        Assert.Single(Samples(item.History));
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1000).LocalDateTime, item.LastReading);
+
+        item.Update(50, 30, 96, 9000);
+        Assert.Equal((50f, 50f), (item.Value, item.ValueNow));
+        Assert.Equal(2, item.History.Count);
+    }
+
     [Fact]
     public void IsLost_AlsoForASensorGoneBeforeTheAppStarted()
     {
@@ -129,4 +194,17 @@ public class StaleReadingTests
 
         Assert.Equal([(1000L, 1f), (1001L, float.NaN), (4000L, 40f), (5000L, 50f), (6000L, 60f), (7000L, 7f)], Samples(series));
     }
+
+    /// <summary>A transfer rate around 1 MB/s keeps its unit wherever the reading stands.</summary>
+    [Fact]
+    public void ARate_KeepsItsUnit() => WpfApp.Run(() => // for the numbers of en-US
+    {
+        var item = Item(SensorKind.Throughput, "B/s");
+        var texts = new[] { 1_048_576f, 1_047_000, 1_060_000, 700_000 }.Select((value, i) =>
+        {
+            item.Update(value, 0, 1_060_000, (i + 1) * 1000);
+            return item.DisplayValue;
+        }).ToArray();
+        Assert.Equal(["1.0 MB/s", "1.0 MB/s", "1.0 MB/s", "683.6 KB/s"], texts);
+    });
 }

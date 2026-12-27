@@ -11,8 +11,8 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 
 ![The SpaceDeck dashboard: big numbers with their limits, graphs, voltages and fans](docs/images/dashboard.png)
 
-*The pictures show the new look of 0.3.0 in Monochrome dark, with example readings. The look from before is still in the Look list, as
-"classic".*
+*The pictures show the new look in Monochrome dark, with example readings. They were made with 0.3.0; a few details look different
+now. The look from before 0.3.0 is still in the Look list, as "classic".*
 
 > **Status: early access (0.3).** What to expect:
 > - **Tested** on one PC: an Intel desktop with an NVIDIA graphics card and a Lian Li GA II LCD cooler, Windows 11.
@@ -31,6 +31,10 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
   fans, core maps, network and disk throughput, clocks, pictures and animated GIFs, the readings closest to their
   limits, what is wrong now), with an optional picture or GIF behind all tiles. Several dashboards as tabs, or each in
   its own window or overlay. Undo and redo while you edit.
+- **Every device on one page** (new look): the starter "All devices" makes a dashboard with a tile for each part of the PC:
+  processor with every core, graphics card, motherboard, cooler, memory, drives. Move, resize or remove each like any other
+  tile, and do the same with every single reading on it. Each reading has a graph, its lowest and its peak, and each kind of reading has its own color, which you can
+  change. New hardware gets its tile by itself.
 - **Ready-made layouts for small screens** (new look): 1920 × 480, 480 × 1920 and 480 × 480, made from the readings your
   PC has, with one group for each part of the PC. For each section you choose the rows, their order, and which have a
   bar, a peak or a big number.
@@ -110,7 +114,8 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
    "Add to Home screen" in the phone's browser menu makes it look like an app.
 
 **Requirements:** Windows 10 (2004 or later) or Windows 11 on a real PC with an Intel or AMD processor (x64). Windows on
-Arm isn't supported, and virtual machines expose few or no sensors.
+Arm isn't supported, and virtual machines expose few or no sensors. AMD processors older than Ryzen (FX, A-series)
+show no temperature, clock, power or load, because LibreHardwareMonitor 0.9.6 doesn't list them.
 
 **Closing the window:** the first time, SpaceDeck asks whether to keep running in the tray or to end. Alerts, sidebar, phone page
 and cooler screen go on only while it runs. Change it in Settings → Start-up and tray (classic look: Settings → Window & tray).
@@ -272,8 +277,8 @@ dotnet run --project src/SpaceDeck.Cli -- fancontrol        # find FanControl an
 Release builds and the installer (Windows, needs nothing beyond the .NET SDK; WiX is restored from NuGet):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Installer.ps1 -Version 0.3.0
-# -> artifacts\installer\SpaceDeck-0.3.0-x64.msi and SHA256SUMS.txt
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Installer.ps1 -Version 0.3.1
+# -> artifacts\installer\SpaceDeck-0.3.1-x64.msi and SHA256SUMS.txt
 ```
 
 GitHub Actions builds, tests and packages every push. A push to `main` publishes the `<Version>` in

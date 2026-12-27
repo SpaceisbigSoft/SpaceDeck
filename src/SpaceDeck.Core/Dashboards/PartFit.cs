@@ -19,6 +19,9 @@ public sealed record PartFit
     /// <summary>The space before each column of numbers, and after the label.</summary>
     public const double ColumnGap = 6;
 
+    /// <summary>What "limits 80 and 90 %" takes in the column of limits; it is narrower while no row has two of them.</summary>
+    private const double BothLimits = 110;
+
     private const double LeastBar = 40;
 
     /// <summary>The same without a column of peaks: "System Fan #3" tells the fans apart only when it is whole.</summary>
@@ -66,6 +69,9 @@ public sealed record PartFit
 
     public double LimitMin { get; private init; }
 
+    /// <summary>The most the column of limits may take; words that need more have a shorter form.</summary>
+    public double LimitMax { get; private init; }
+
     /// <summary>Rows say "peak 182" and "of 287"; else the peak stands alone under a heading.</summary>
     public bool IsWide { get; private init; }
 
@@ -91,8 +97,9 @@ public sealed record PartFit
         var value = (wide ? 88 : 78) * text;
         var peak = !peaks ? 0 : (!wide ? 40 : limits ? 72 : 86) * text;
         var limit = limits ? 72 * text : 0;
+        var limitMax = limits ? BothLimits * text : 0;
         var bar = !bars ? 0 : peaks ? LeastBar : LeastNarrowBar;
-        var taken = (Symbol * text) + value + peak + limit + bar
+        var taken = (Symbol * text) + value + peak + limitMax + bar
             + (ColumnGap * (2 + (peaks ? 1 : 0) + (limits ? 1 : 0)));
         var labelMax = Math.Max(48, width - taken);
         var labelMin = Math.Min(labelMax, (wide ? 88 : 98) * text);
@@ -119,6 +126,7 @@ public sealed record PartFit
             ValueMin = value,
             PeakMin = peak,
             LimitMin = limit,
+            LimitMax = limitMax,
             IsWide = wide,
             HasPeaks = peaks,
             HasBars = bars,

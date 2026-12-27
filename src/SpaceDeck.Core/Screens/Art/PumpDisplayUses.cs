@@ -8,6 +8,10 @@ public static class PumpDisplayUses
 {
     public const string Cooling = "CPU and GPU with coolant or pump";
     public const string Pair = "CPU and GPU";
+
+    /// <summary>One temperature, the other one's not at all.</summary>
+    public const string Single = "CPU or GPU";
+
     public const string Loop = "Coolant and pump";
     public const string Everything = "Many readings at once";
 
@@ -17,14 +21,14 @@ public static class PumpDisplayUses
     public const string Growing = "Growing (no text)";
 
     /// <summary>In the order the settings show them.</summary>
-    public static IReadOnlyList<string> Headings { get; } = [Cooling, Pair, Loop, Everything, Other, Growing];
+    public static IReadOnlyList<string> Headings { get; } = [Cooling, Pair, Single, Loop, Everything, Other, Growing];
 
     private static readonly Dictionary<string, string> Uses = new(StringComparer.Ordinal)
     {
         ["colour-ring"] = Cooling, ["grey-ring"] = Cooling, ["opus-redline"] = Cooling, ["opus-ridges"] = Cooling, ["opus-deep-pool"] = Cooling, ["helium-furnace"] = Cooling,
         ["opus-silk"] = Pair, ["opus-embers"] = Pair, ["opus-split"] = Pair, ["opus-corona"] = Pair, ["opus-two-tone"] = Pair, ["opus-slipstream"] = Pair,
-        ["opus-cassette"] = Pair, ["opus-halo"] = Pair, ["opus-seventies"] = Pair, ["astra-turbine"] = Pair, ["astra-overdrive"] = Pair, ["astra-double-bend"] = Pair,
-        ["astra-afterglow"] = Pair, ["astra-raceway"] = Pair, ["astra-return-loop"] = Pair,
+        ["opus-cassette"] = Pair, ["opus-halo"] = Pair, ["opus-seventies"] = Pair, ["astra-turbine"] = Single, ["astra-overdrive"] = Pair, ["astra-double-bend"] = Pair,
+        ["astra-afterglow"] = Single, ["astra-raceway"] = Pair, ["astra-return-loop"] = Pair,
         ["astra-tide"] = Loop, ["astra-vortex"] = Loop, ["astra-undertow"] = Loop,
         ["helium-mirror"] = Everything, ["helium-orbits"] = Everything, ["helium-rails"] = Everything, ["helium-ceramic"] = Everything,
         ["helium-chronometer"] = Everything, ["helium-diagonal"] = Everything, ["helium-contours"] = Everything, ["helium-lab"] = Everything,

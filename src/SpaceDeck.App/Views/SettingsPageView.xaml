@@ -24,7 +24,7 @@
       </TextBox>
       <Button Grid.Column="1" Margin="8,0,0,0" Style="{DynamicResource Ui.Button.Quiet}" Content="Clear" Command="{Binding ClearSearchCommand}"
               AutomationProperties.Name="Clear the search" Visibility="{Binding IsSearching, Converter={StaticResource VisibleWhen}}" />
-      <TextBlock Grid.Column="2" Margin="16,0,0,0" VerticalAlignment="Center" Text="Changes apply at once." Style="{DynamicResource Ui.Caption}"
+      <TextBlock Grid.Column="2" Margin="16,0,0,0" VerticalAlignment="Center" Text="{Binding ApplyText}" Style="{DynamicResource Ui.Caption}"
                  Visibility="{Binding IsSearching, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
     </Grid>
 

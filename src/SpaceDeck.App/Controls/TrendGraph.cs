@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Media;
@@ -19,7 +20,7 @@ public sealed record TrendLine(TimeSeries Series, Brush Brush, bool IsDashed, st
 /// readings with times below). It always spans the whole scale, whose ends are printed: a line near the top means a high
 /// reading, not just the highest lately.
 /// </summary>
-public sealed class TrendGraph : FrameworkElement, IPixelGridElement
+public sealed partial class TrendGraph : FrameworkElement, IPixelGridElement
 {
     public static readonly DependencyProperty LinesProperty = DependencyProperty.Register(
         nameof(Lines), typeof(IReadOnlyList<TrendLine>), typeof(TrendGraph),
@@ -142,7 +143,7 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
         set => SetValue(LimitProperty, value);
     }
 
-    /// <summary>The limit in words, "warns at 85": its number stands beside the dashed line where there is room.</summary>
+    /// <summary>The limit in words, "warns at 85" or "warns at 85, critical from 95": its number always stands beside the dashed line; the scale's own give way.</summary>
     public string LimitText
     {
         get => (string)GetValue(LimitTextProperty);
@@ -249,6 +250,41 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
         }));
     }
 
+    /// <summary>The number of the line at <see cref="Limit"/>, the first upper limit, else the first lower one: "85" of "warns at 85, critical from 95"; empty without one.</summary>
+    internal static string NumberOf(string? limitText)
+    {
+        var upper = UpperLimit().Match(limitText ?? "");
+        return (upper.Success ? upper : LowerLimit().Match(limitText ?? "")).Groups[1].Value;
+    }
+
+    [GeneratedRegex("(?: at | from | above )(.+?)(?:, |$)", RegexOptions.CultureInvariant)]
+    private static partial Regex UpperLimit();
+
+    [GeneratedRegex(" below (.+?)(?:, |$)", RegexOptions.CultureInvariant)]
+    private static partial Regex LowerLimit();
+
+    /// <summary>
+    /// Where the texts of the scale's ends start (y): inside the graph, centred on their lines when the limit's number is too
+    /// close for that, and null (left out) when it is closer still or there is no room outside the graph.
+    /// </summary>
+    /// <param name="limit">The limit's line; null without a number there.</param>
+    /// <param name="size">The font size: numbers this far apart (from middle to middle) don't touch.</param>
+    /// <param name="above">The free height above the graph; a number centred on its line reaches out by less than half its size.</param>
+    /// <param name="below">The same below it.</param>
+    internal static (double? Maximum, double? Minimum) EndTexts(double top, double bottom, double? limit, double height, double size, double above, double below)
+    {
+        var (maximum, minimum) = (top - 2, bottom - height + 2);
+        if (limit is not { } line)
+        {
+            return (maximum, minimum);
+        }
+
+        var (half, digits) = (height / 2, size * 0.45);
+        return (
+            line - half >= maximum + height ? maximum : line - top >= size && digits <= above ? top - half : null,
+            line + half <= minimum ? minimum : bottom - line >= size && digits <= below ? bottom - half : null);
+    }
+
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
     protected override Size MeasureOverride(Size availableSize) =>
@@ -269,7 +305,8 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
         var minimum = Text(isKnown ? MinimumText : "0");
         var half = Text(isKnown && ShowsTimes ? HalfText : "");
         var maximum = Text(isKnown ? MaximumText : "");
-        var column = Math.Max(TextColumn, Math.Max(minimum.Width, Math.Max(half.Width, maximum.Width)) + TextGap);
+        var limitNumber = isKnown && double.IsFinite(Limit) && NumberOf(LimitText) is { Length: > 0 } number ? Text(number) : null;
+        var column = Math.Max(TextColumn, Math.Max(Math.Max(minimum.Width, limitNumber?.Width ?? 0), Math.Max(half.Width, maximum.Width)) + TextGap);
         var hasTimes = ShowsTimes || ActualHeight >= RoomForTimes;
         var below = hasTimes ? minimum.Height + 5 : 0;
         var plot = new Rect(0, 0, Math.Max(0, ActualWidth - column), Math.Max(0, ActualHeight - below));
@@ -291,31 +328,38 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
 
         // Tall enough for three texts above each other.
         var showsHalf = half.Width > 0 && plot.Height > 3.5 * minimum.Height;
+        var limit = Snap(double.IsFinite(Limit) ? Math.Clamp(1 - Limit, 0, 1) * (plot.Height - hair) : 0);
+        var (maximumTop, minimumTop) = EndTexts(top, bottom, limitNumber is null ? null : limit, minimum.Height, LabelSize, Margin.Top, below + Margin.Bottom);
         var grid = Line(GridBrush, hair);
         dc.DrawLine(grid, new Point(0, top), new Point(plot.Width, top));
         dc.DrawLine(grid, new Point(0, bottom), new Point(plot.Width, bottom));
         var x = plot.Width + TextGap;
-        dc.DrawText(maximum, new Point(x, top - 2));
-        dc.DrawText(minimum, new Point(x, bottom - minimum.Height + 2));
+        if (maximumTop is { } above)
+        {
+            dc.DrawText(maximum, new Point(x, above));
+        }
+
+        if (minimumTop is { } under)
+        {
+            dc.DrawText(minimum, new Point(x, under));
+        }
+
         if (showsHalf)
         {
             var middle = Snap((plot.Height - hair) / 2);
             dc.DrawLine(grid, new Point(0, middle), new Point(plot.Width, middle));
-            dc.DrawText(half, new Point(x, middle - (half.Height / 2)));
+            if (limitNumber is null || Math.Abs(limit - middle) >= half.Height)
+            {
+                dc.DrawText(half, new Point(x, middle - (half.Height / 2)));
+            }
         }
 
         if (double.IsFinite(Limit))
         {
-            var limit = Snap(Math.Clamp(1 - Limit, 0, 1) * (plot.Height - hair));
             dc.DrawLine(Line(LimitBrush, hair, 3), new Point(0, limit), new Point(plot.Width, limit));
-
-            // Its number on the scale, unless one of the scale's own is there.
-            var words = Text(LimitText[(LimitText.LastIndexOf(' ') + 1)..]);
-            var (over, under) = (limit - (words.Height / 2), limit + (words.Height / 2));
-            if (isKnown && over >= top - 2 + maximum.Height && under <= bottom - minimum.Height + 2 && words.Width + TextGap <= column
-                && !(showsHalf && Math.Abs(limit - (plot.Height / 2)) < half.Height))
+            if (limitNumber is not null)
             {
-                dc.DrawText(words, new Point(x, over));
+                dc.DrawText(limitNumber, new Point(x, limit - (limitNumber.Height / 2)));
             }
         }
 
@@ -353,17 +397,24 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
             var smooth = ArrayPool<float>.Shared.Rent(capacity);
             try
             {
+                // The reading before the window comes first: without it a smoothed spike would show again just before it leaves.
                 var count = 0;
+                var first = 0;
                 line.Series.ForEach((t, v) =>
                 {
-                    if (t >= since && count < capacity)
+                    if (t < since)
+                    {
+                        (times[0], raw[0]) = (t, v);
+                        count = first = 1;
+                    }
+                    else if (count < capacity)
                     {
                         times[count] = t;
                         raw[count] = v;
                         count++;
                     }
                 });
-                if (count == 0)
+                if (count == first)
                 {
                     continue;
                 }
@@ -373,7 +424,7 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
                     SparklineScale.Smooth(raw.AsSpan(0, count), smooth.AsSpan(0, count)); // keeps the newest: the line ends at the printed value
                 }
 
-                DrawLine(dc, line, new ArraySegment<long>(times, 0, count), ShowsTimes ? raw : smooth, t => (t - since) / (double)(last - since) * width, y);
+                DrawLine(dc, line, new ArraySegment<long>(times, first, count - first), new ArraySegment<float>(ShowsTimes ? raw : smooth, first, count - first), t => (t - since) / (double)(last - since) * width, y);
             }
             finally
             {
@@ -384,8 +435,8 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
         }
     }
 
-    /// <param name="shown">The values, one per time; the array may be longer.</param>
-    private void DrawLine(DrawingContext dc, TrendLine line, IReadOnlyList<long> times, float[] shown, Func<long, double> x, Func<double, double> y)
+    /// <param name="shown">The values, one per time.</param>
+    private void DrawLine(DrawingContext dc, TrendLine line, IReadOnlyList<long> times, IReadOnlyList<float> shown, Func<long, double> x, Func<double, double> y)
     {
         var usualStep = HistoryGaps.UsualStep(times);
         var geometry = new StreamGeometry();

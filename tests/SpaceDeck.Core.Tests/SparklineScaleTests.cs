@@ -97,4 +97,73 @@ public class SparklineScaleTests
     [Fact]
     public void Smooth_RejectsAShortResult() =>
         Assert.Throws<ArgumentException>(() => SparklineScale.Smooth(new float[3], new float[2]));
+
+    /// <summary>45, 45, 62, 45 °C, one reading a second: the scale stays through the spike and after it.</summary>
+    [Fact]
+    public void RangeOf_ASpikeOfOneReading_LeavesTheScaleAlone()
+    {
+        float[] values = [45, 45, 45, 62, 45, 45];
+        for (var count = 3; count <= values.Length; count++)
+        {
+            Assert.Equal((45, 45), RangeAfter(values, count));
+        }
+    }
+
+    [Fact]
+    public void RangeOf_ARealRise_CountsFromItsSecondReading()
+    {
+        float[] values = [45, 45, 45, 62, 63, 63];
+        Assert.Equal((45, 45), RangeAfter(values, 4));
+        Assert.Equal((45, 62), RangeAfter(values, 5));
+        Assert.Equal((45, 63), RangeAfter(values, 6));
+    }
+
+    [Fact]
+    public void RangeOf_AFirstReading_IsAllThereIs()
+    {
+        Assert.Equal((62, 62), SparklineScale.RangeOf([62]));
+        Assert.Equal((62, 62), SparklineScale.RangeOf([float.NaN, 62]));
+        Assert.Equal((45, 45), SparklineScale.RangeOf([45, float.NaN]));
+        Assert.True(float.IsNaN(SparklineScale.RangeOf([float.NaN, float.NaN]).Min));
+        Assert.True(float.IsNaN(SparklineScale.RangeOf([]).Max));
+    }
+
+    private static (float, float) RangeAfter(float[] values, int count)
+    {
+        var smooth = new float[count];
+        SparklineScale.Smooth(values.AsSpan(0, count), smooth);
+        return SparklineScale.RangeOf(smooth);
+    }
+
+    [Fact]
+    public void Steady_HasRoundEnds_AndKeepsThemWhileTheReadingsStayInside()
+    {
+        var span = SparklineScale.For(SensorKind.Temperature);
+        var first = SparklineScale.Steady(null, 36, 42, span);
+        Assert.Equal((30, 45), first);
+        for (var max = 42.0; max <= 45; max += 0.25)
+        {
+            Assert.Equal(first, SparklineScale.Steady(first, 35, max, span));
+        }
+
+        var wider = SparklineScale.Steady(first, 35, 88, span);
+        Assert.Equal((20, 100), wider);
+        Assert.Equal(wider, SparklineScale.Steady(wider, 35, 70, span)); // it cools down: not at once
+        Assert.Equal(first, SparklineScale.Steady(wider, 36, 42, span)); // the peak has left the graph
+    }
+
+    [Theory]
+    [InlineData(SensorKind.Fan, 0)]
+    [InlineData(SensorKind.Load, 0)]
+    [InlineData(SensorKind.Throughput, 0)]
+    [InlineData(SensorKind.Throughput, 1.5e9)]
+    [InlineData(SensorKind.Data, 7.1)]
+    [InlineData(SensorKind.Voltage, 12.1)]
+    [InlineData(SensorKind.Voltage, -12.1)]
+    public void Steady_HasRoomForAFlatLine_AndNeverGoesBelowZeroForIt(SensorKind kind, double value)
+    {
+        var (low, high) = SparklineScale.Steady(null, value, value, SparklineScale.For(kind));
+        Assert.True(low <= value && value < high, $"{low} {high}");
+        Assert.True(value < 0 || low >= 0, $"{low} {high}");
+    }
 }

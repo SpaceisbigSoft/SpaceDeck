@@ -82,6 +82,21 @@ public sealed class DashboardFrameTests
     private static TileSpec Tile(WidgetType type, int row, params string[] sensors) => new() { Type = type, Row = row, ColSpan = 6, RowSpan = 4, Sensors = [.. sensors] };
 
     [Fact]
+    public void ATabAtTheEnd_CannotMoveOn() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(Document(Tile(WidgetType.Clock, 0)), Document(Tile(WidgetType.Clock, 0)));
+        var tabs = pc.Dashboards;
+        tabs.Selected = tabs.Dashboards[0];
+        Assert.Equal((false, true), Can());
+        tabs.MoveRightCommand.Execute(null);
+        Assert.Equal((true, false), Can());
+        tabs.Selected = tabs.Dashboards[0];
+        Assert.Equal((false, true), Can());
+
+        (bool, bool) Can() => (tabs.MoveLeftCommand.CanExecute(null), tabs.MoveRightCommand.CanExecute(null));
+    });
+
+    [Fact]
     public void Reset_IsForEverySensorOfTheDashboard_AlsoASectionsOwn() => WpfApp.Run(true, () =>
     {
         var section = Tile(WidgetType.Section, 0);
@@ -126,6 +141,7 @@ public sealed class DashboardFrameTests
         pc.Dashboards.Selected = broken;
         Assert.True(pc.Dashboards.IsShowing(action));
         Assert.True(pc.Dashboards.IsShowing(action with { DashboardId = whole.Id })); // it has a tile to repair itself
+        Assert.False(pc.Dashboards.IsShowing(action with { DashboardId = whole.Id, Device = "RTX 3060 Ti" })); // that card's tiles are elsewhere
         pc.Dashboards.Selected = whole;
         Assert.False(pc.Dashboards.IsShowing(action));
         Assert.False(pc.Dashboards.IsShowing(new StatusAction(StatusActionKind.ShowGraph, "Show graph", Package)));

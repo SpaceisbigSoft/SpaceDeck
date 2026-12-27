@@ -98,16 +98,22 @@
         </Grid>
         <StackPanel x:Name="Scale">
           <Grid Height="14">
-            <c:PeakRuler x:Name="Ruler" Value="{Binding Bar.Position}" Mark="{Binding Bar.Mark}" Peak="{Binding Bar.PeakPosition}" State="{Binding Bar.State}"
+            <c:PeakRuler x:Name="Ruler" Value="{Binding Bar.Position}" Marks="{Binding Bar.Marks}" Peak="{Binding Bar.PeakPosition}" State="{Binding Bar.State}"
                          Fill="{Binding Bar.Fill, Mode=OneTime}" Visibility="{Binding Bar.HasRuler, Converter={StaticResource VisibleWhen}}" />
             <c:DeviationRuler Nominal="{Binding Bar.Nominal, Mode=OneTime}" Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
                               Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}}" />
           </Grid>
-          <c:RulerLabels MinHeight="16" Mark="{Binding Bar.Mark}">
+          <c:RulerLabels MinHeight="16" Mark="{Binding Bar.WordsMark}">
             <TextBlock Text="{Binding Bar.MinimumText}" Style="{StaticResource PartFaint}" />
             <TextBlock Text="{Binding Bar.MaximumText}" Style="{StaticResource PartFaint}" ToolTip="{Binding Bar.ScaleToolTip}" />
             <TextBlock Text="{Binding Bar.MiddleText}" Style="{StaticResource PartFaint}" />
+            <TextBlock Text="{Binding Bar.LimitText}" Style="{StaticResource PartSmall}"
+                       Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
             <TextBlock Text="{Binding Bar.ShortLimitText}" Style="{StaticResource PartSmall}"
+                       Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+            <TextBlock Text="{Binding Bar.ShortestLimitText}" Style="{StaticResource PartSmall}"
+                       Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+            <TextBlock c:RulerLabels.EndsAt="{Binding Bar.FirstLimitMark}" Text="{Binding Bar.FirstLimitText}" Style="{StaticResource PartSmall}"
                        Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
           </c:RulerLabels>
         </StackPanel>
@@ -238,18 +244,6 @@
         <Grid Margin="0,0,6,0" MinWidth="{Binding Sizes.LabelMin, RelativeSource={RelativeSource AncestorType=v:PartView}}">
           <TextBlock x:Name="Name" Text="{Binding Label, Mode=OneTime}" Style="{StaticResource PartLabel}" HorizontalAlignment="Left"
                      MaxWidth="{Binding Sizes.LabelMax, RelativeSource={RelativeSource AncestorType=v:PartView}}" />
-          <!-- A long name with a short form gives way to the bars; the tooltip and the screen reader have it whole. -->
-          <c:FirstThatFits x:Name="Names" HorizontalAlignment="Left" Visibility="Collapsed"
-                           MaxWidth="{Binding Sizes.LabelRoom, RelativeSource={RelativeSource AncestorType=v:PartView}}">
-            <c:FirstThatFits.ToolTip>
-              <StackPanel>
-                <TextBlock Text="{Binding Label, Mode=OneTime}" />
-                <TextBlock Text="{Binding Bar.ToolTip}" Visibility="{Binding Bar.ToolTip, Converter={StaticResource VisibleWhen}}" />
-              </StackPanel>
-            </c:FirstThatFits.ToolTip>
-            <TextBlock Text="{Binding Label, Mode=OneTime}" Style="{StaticResource PartLabel}" />
-            <TextBlock Text="{Binding ShortLabel, Mode=OneTime}" Style="{StaticResource PartLabel}" AutomationProperties.Name="{Binding Label, Mode=OneTime}" />
-          </c:FirstThatFits>
         </Grid>
         <c:StateMark x:Name="Mark" Grid.Column="1" Size="14" Margin="0,0,6,0" VerticalAlignment="Center" State="{Binding Bar.State}" HasNotice="{Binding Bar.HasNotice}" />
         <Grid Grid.Column="2">
@@ -262,7 +256,7 @@
               <ColumnDefinition Width="Auto" SharedSizeGroup="PartLimit" />
             </Grid.ColumnDefinitions>
             <Grid x:Name="Bars" Visibility="{Binding Sizes.HasBars, RelativeSource={RelativeSource AncestorType=v:PartView}, Converter={StaticResource VisibleWhen}}">
-              <c:PeakRuler x:Name="Ruler" VerticalAlignment="Center" Height="14" Value="{Binding Bar.Position}" Mark="{Binding Bar.Mark}" Peak="{Binding Bar.PeakPosition}"
+              <c:PeakRuler x:Name="Ruler" VerticalAlignment="Center" Height="14" Value="{Binding Bar.Position}" Marks="{Binding Bar.Marks}" Peak="{Binding Bar.PeakPosition}"
                            State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}" Visibility="{Binding Bar.HasRuler, Converter={StaticResource VisibleWhen}}" />
               <c:DeviationRuler VerticalAlignment="Center" ShowsNominal="True" Nominal="{Binding Bar.Nominal, Mode=OneTime}" Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
                                 Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}}" />
@@ -280,7 +274,10 @@
             </Grid>
             <Grid Grid.Column="3" Margin="6,0,0,0" MinWidth="{Binding Sizes.LimitMin, RelativeSource={RelativeSource AncestorType=v:PartView}}"
                   Visibility="{Binding Sizes.HasLimits, RelativeSource={RelativeSource AncestorType=v:PartView}, Converter={StaticResource VisibleWhen}}">
-              <TextBlock x:Name="Limit" MaxWidth="96" Text="{Binding Bar.ScaleText}" ToolTip="{Binding Bar.ScaleToolTip}" Style="{StaticResource PartFaint}" />
+              <c:FirstThatFits x:Name="Limit" MaxWidth="{Binding Sizes.LimitMax, RelativeSource={RelativeSource AncestorType=v:PartView}}">
+                <TextBlock Text="{Binding Bar.ScaleText}" ToolTip="{Binding Bar.ScaleToolTip}" Style="{StaticResource PartFaint}" />
+                <TextBlock Text="{Binding Bar.ShortScaleText}" ToolTip="{Binding Bar.ScaleToolTip}" Style="{StaticResource PartFaint}" />
+              </c:FirstThatFits>
             </Grid>
           </Grid>
           <!-- Without room for the time just "No reading": half a time says nothing. -->
@@ -291,10 +288,6 @@
         </Grid>
       </Grid>
       <DataTemplate.Triggers>
-        <DataTrigger Binding="{Binding HasShortLabel, Mode=OneTime}" Value="True">
-          <Setter TargetName="Name" Property="Visibility" Value="Collapsed" />
-          <Setter TargetName="Names" Property="Visibility" Value="Visible" />
-        </DataTrigger>
         <!-- Alone under the heading "Peak"; a voltage has its deviation there unless its peak is ticked. -->
         <DataTrigger Binding="{Binding Sizes.IsWide, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="False">
           <Setter TargetName="Peak" Property="Text" Value="{Binding Bar.PeakText, Converter={StaticResource PeakWords}, ConverterParameter=bare}" />
@@ -426,7 +419,7 @@
           <Border Visibility="{Binding ShowsRepairs, ElementName=Root, Converter={StaticResource VisibleWhen}}">
             <Button Content="{Binding Section.ChooseText}" Style="{DynamicResource Ui.Button.Small}" HorizontalAlignment="Left" Margin="0,8,0,4"
                     Command="{x:Static v:DashboardCanvas.ChooseDeviceCommand}" CommandParameter="{Binding}"
-                    Visibility="{Binding State.CanChooseAnother, Converter={StaticResource VisibleWhen}}" />
+                    Visibility="{Binding OffersDevice, Converter={StaticResource VisibleWhen}}" />
           </Border>
           <ItemsControl ItemsSource="{Binding Section.Part.Big}" ItemTemplate="{StaticResource Big}" Focusable="False" Margin="{Binding BigOverhang, ElementName=Root}">
             <ItemsControl.ItemsPanel>

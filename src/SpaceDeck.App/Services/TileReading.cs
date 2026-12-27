@@ -2,8 +2,10 @@ using System.ComponentModel;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SpaceDeck.App.Themes;
+using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Readings;
 
 namespace SpaceDeck.App.Services;
 
@@ -15,6 +17,7 @@ public sealed class TileReading : ObservableObject, IDisposable
 {
     private readonly TileSpec _spec;
     private readonly DisplayOptions _display;
+    private readonly HeldLevel _held = new();
     private ValueLevel _level;
     private ReadingBar? _bar;
 
@@ -26,11 +29,18 @@ public sealed class TileReading : ObservableObject, IDisposable
         _display = display;
         _level = ComputeLevel();
         sensor.PropertyChanged += OnSensorChanged;
+        if (HasOwnLimits)
+        {
+            sensor.Updated += UpdateLevel; // its mark can end although the value stays the same
+        }
     }
 
     public SensorItem Sensor { get; }
 
-    public string Name => Sensor.Name;
+    public string Name => BoardChips.Named(Sensor.ListName, Chip);
+
+    /// <summary>The motherboard's chip it is on, where the tile has another of its name (<see cref="BoardChips"/>).</summary>
+    public string? Chip { get; init; }
 
     /// <summary>The reading as the new look shows it; made when first asked for, so the classic look pays nothing.</summary>
     public ReadingBar Bar => _bar ??= new ReadingBar(Sensor, _spec, _display);
@@ -44,7 +54,8 @@ public sealed class TileReading : ObservableObject, IDisposable
 
     public SparklineSpan SparklineSpan => Sensor.SparklineSpan;
 
-    public string DisplayValue => UnitFormatter.Format(Sensor.Kind, Sensor.Value, _spec.Decimals, _display.TemperatureUnit);
+    /// <summary>A transfer rate as the sensor writes it: it keeps its unit, and has no decimals of its own.</summary>
+    public string DisplayValue => Sensor.Kind == Core.Model.SensorKind.Throughput ? Sensor.DisplayValue : UnitFormatter.Format(Sensor.Kind, Sensor.Value, _spec.Decimals, _display.TemperatureUnit);
 
     public string DisplayMin => UnitFormatter.Format(Sensor.Kind, Sensor.Min, _spec.Decimals, _display.TemperatureUnit);
 
@@ -74,24 +85,21 @@ public sealed class TileReading : ObservableObject, IDisposable
     public void Dispose()
     {
         Sensor.PropertyChanged -= OnSensorChanged;
+        Sensor.Updated -= UpdateLevel;
         _bar?.Dispose();
     }
 
+    private bool HasOwnLimits => _spec.Warning is not null || _spec.Critical is not null;
+
     private ValueLevel ComputeLevel()
     {
-        if (_spec.Warning is null && _spec.Critical is null)
+        if (!HasOwnLimits)
         {
             return Sensor.Level;
         }
 
-        if (Sensor.Value is not { } v || float.IsNaN(v))
-        {
-            return ValueLevel.Normal;
-        }
-
-        return _spec.Critical is { } c && v >= c ? ValueLevel.Critical
-            : _spec.Warning is { } w && v >= w ? ValueLevel.Warning
-            : ValueLevel.Normal;
+        return (ValueLevel)_held.Next(new AlertRule { WarningAbove = _spec.Warning, CriticalAbove = _spec.Critical },
+            Sensor.Value, Sensor.Nominal, Sensor.UpdatedMs, Sensor.IsRepeated);
     }
 
     private void OnSensorChanged(object? sender, PropertyChangedEventArgs e)
@@ -113,6 +121,11 @@ public sealed class TileReading : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(MinMaxText));
                 break;
             case nameof(SensorItem.State):
+                if (Sensor.IsStale)
+                {
+                    _held.Forget();
+                }
+
                 OnPropertyChanged(nameof(State));
                 break;
             case nameof(SensorItem.ScaleMaximum):

@@ -23,6 +23,41 @@ public class UnitFormatterTests
         Assert.Equal(expected, UnitFormatter.Format(kind, value, culture: Inv));
     }
 
+    /// <summary>A laptop's time left, a power supply's running time: LibreHardwareMonitor gives seconds.</summary>
+    [Theory]
+    [InlineData(0f, "0 s")]
+    [InlineData(45f, "45 s")]
+    [InlineData(59.7f, "1 min")]
+    [InlineData(1990f, "33 min")]
+    [InlineData(3599f, "59 min")]
+    [InlineData(3600f, "1 h 0 min")]
+    [InlineData(6840f, "1 h 54 min")]
+    [InlineData(86399f, "23 h 59 min")]
+    [InlineData(273600f, "3 d 4 h")]
+    [InlineData(-1990f, "-33 min")]
+    [InlineData(null, "—")]
+    public void ATime_IsInHoursAndMinutes(float? seconds, string expected)
+    {
+        string Plain(string text) => text.Replace('\u00A0', ' ');
+        var text = UnitFormatter.Format(SensorKind.TimeSpan, seconds, culture: Inv);
+        Assert.Equal(expected, Plain(text));
+        Assert.Equal(text, UnitFormatter.Format(SensorKind.TimeSpan, seconds, 1, culture: Inv)); // a tile's decimals mean nothing here
+        Assert.True(text.Count(c => c == ' ') <= 1); // what is before it is the number
+        Assert.Equal(text, SensorWords.WithoutUnit(SensorKind.TimeSpan, text)); // "1 h 54" alone could be anything
+        Assert.Equal("s", UnitFormatter.UnitOf(SensorKind.TimeSpan)); // limits are typed in seconds
+    }
+
+    [Fact]
+    public void ATimesLimit_IsWrittenLikeTheTime()
+    {
+        var facts = new SpaceDeck.Core.Readings.ReadingFacts("t", SensorKind.TimeSpan, HardwareKind.Battery, "Remaining Time (Estimated)", "Battery")
+        {
+            Rule = new SpaceDeck.Core.Alerts.AlertRule { WarningBelow = 600 }, IsRuleArmed = true, Maximum = 7200,
+        };
+        var scale = SpaceDeck.Core.Readings.ReadingScale.Of(facts, culture: Inv);
+        Assert.Equal(("warns below 10 min", "0", "2\u00A0h\u00A00 min"), (scale.LimitText, scale.MinimumText, scale.MaximumText));
+    }
+
     [Fact]
     public void Format_ConvertsToFahrenheit()
     {
@@ -85,5 +120,27 @@ public class UnitFormatterTests
         Assert.Equal("1\u00A0250.0 W", UnitFormatter.Format(SensorKind.Power, 1250, 1, culture: culture));
         Assert.Equal("1\u00A0250", SensorWords.WithoutUnit(SensorKind.Fan, UnitFormatter.Format(SensorKind.Fan, 1250, culture: culture)));
         Assert.Equal("1\u00A0250.0 of 2\u00A0000 GB", ReadingText.Memory(SensorKind.Data, 1250, 2000, culture));
+    }
+
+    /// <summary>A rate around 1 MB/s keeps its unit; one that is clearly lower gets the smaller one.</summary>
+    [Fact]
+    public void ALiveRate_KeepsItsUnit_AroundTheNextOne()
+    {
+        const float MB = 1024 * 1024;
+        int? unit = null;
+        string Show(float value)
+        {
+            unit = UnitFormatter.RateUnitOf(value, unit);
+            return UnitFormatter.Rate(value, unit.Value, Inv);
+        }
+
+        Assert.Equal("1023.0 KB/s", Show(1023 * 1024));
+        Assert.Equal(["1.0 MB/s", "1.0 MB/s", "1.0 MB/s", "0.8 MB/s"], new[] { MB, 1023 * 1024, 1.01f * MB, 0.76f * MB }.Select(Show));
+        Assert.Equal("716.8 KB/s", Show(0.7f * MB));
+        Assert.Equal("1023.0 KB/s", Show(1023 * 1024)); // and up only at the whole unit
+        Assert.Equal("5.0 MB/s", Show(5 * MB));
+        Assert.Equal("500 B/s", Show(500)); // more than one unit down: at once
+        Assert.Equal("0 B/s", Show(0));
+        Assert.Equal("2.0 GB/s", Show(2 * 1024 * MB));
     }
 }

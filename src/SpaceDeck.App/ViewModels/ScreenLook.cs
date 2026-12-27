@@ -114,13 +114,14 @@ public sealed partial class ScreenLook : ObservableObject, IDisposable
         Message = !hasValue && !_store.IsStale && !_sensor.State.HasValue ? _sensor.State.ShortText : "";
         var facts = ReadingStates.FactsOf(_sensor, _tile.Spec);
         var text = hasValue && _sensor.State.Kind == ReadingStateKind.StoppedFan ? _sensor.State.Text
+            : hasValue && _sensor.Kind == SensorKind.Throughput ? _sensor.DisplayValue
             : SectionText.Of(_sensor.Kind, _sensor.Value, _sensor.HardwareKind == HardwareKind.Gpu && facts.MaximumIsReal ? facts.Maximum : null,
                 _tile.Spec.Decimals, _store.Display.TemperatureUnit);
         var space = text.IndexOf(' ', StringComparison.Ordinal);
         (Number, Unit) = space < 0 ? (text, "") : (text[..space], text[(space + 1)..]);
         State = ReadingStates.StateOf(_sensor, facts).State;
         var isLost = !_store.IsStale && _sensor.State.Kind == ReadingStateKind.NoReading
-            && LostReadings.IsProblem(_sensor.HardwareKind, _sensor.HardwareId, _store.SourceStatuses);
+            && LostReadings.IsProblem(_sensor.HardwareKind, _sensor.HardwareId, _sensor.Kind, _store.SourceStatuses, _store.CollectorStatus);
         Sign = isLost && State < BarState.Warning ? BarState.Warning : State;
         var scale = ReadingStates.ScaleOf(facts, _store.Display);
         HasScale = scale.HasScale;
@@ -163,7 +164,7 @@ public sealed partial class ScreenLook : ObservableObject, IDisposable
     {
         if (e.PropertyName == nameof(TileViewModel.State))
         {
-            Refresh(); // a missing device: "Waiting…" became "Not found"
+            Refresh(); // a missing device: "Waiting…" became "Not found" or "Switched off"
         }
     }
 }

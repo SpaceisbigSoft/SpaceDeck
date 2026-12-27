@@ -75,10 +75,10 @@ public static class Sections
         new("core_clock", "Clock per core", true),
         new("core_temp", "Temperature per core", true),
         new("core_load", "Load per core", false),
-        new("temp", "Package temperature", true),
+        new("temp", "Processor temperature", true),
         new("coolant", "Coolant temperature (liquid cooler)", true) { PartDefault = false }, // it has a group of its own there
         new("load", "Total load", true),
-        new("power", "Package power", true),
+        new("power", "Processor power", true),
         new("vcore", "Core voltage", false) { PartDefault = true },
     ]);
 
@@ -165,7 +165,7 @@ public static class Sections
         var gpus = DefaultDashboard.GpusByImportance(sensors);
         for (var i = 0; i < gpus.Count; i++)
         {
-            var hasTemp = gpus[i].Any(s => s.Kind == SensorKind.Temperature);
+            var hasTemp = gpus[i].Any(s => s.Kind == SensorKind.Temperature) && !GpuNames.IsAmdIntegrated(gpus[i][0].GroupName);
             result.Add(new SectionCandidate(Gpu, gpus[i][0].HardwareId, $"GPU · {gpus[i][0].GroupName}", i == 0 || hasTemp));
         }
 
@@ -184,7 +184,7 @@ public static class Sections
             result.Add(new SectionCandidate(Network, null, "Network", true));
         }
 
-        if (sensors.Any(s => s.HardwareKind == HardwareKind.SuperIo))
+        if (sensors.Any(s => s.HardwareKind is HardwareKind.SuperIo or HardwareKind.EmbeddedController))
         {
             result.Add(new SectionCandidate(Motherboard, null, "Motherboard (temperatures, fans)", false));
         }
@@ -249,22 +249,25 @@ public static class Sections
                 name = cpu.FirstOrDefault()?.GroupName;
                 // Fixed columns for the core rows (only the switched-on ones): clock · temperature · load.
                 var columns = new[] { "core_clock", "core_temp", "core_load" }.Where(on.Contains).ToList();
+                SensorItem? Of(CoreMap.CoreReadings core, string column) =>
+                    column switch { "core_clock" => core.Clock, "core_temp" => core.Temperature, _ => core.Load };
+                var cores = columns.Count > 0 ? CoreMap.Cores(cpu) : [];
+                if (cores.Count > 0 && SkinManager.NewLook)
+                {
+                    columns.RemoveAll(c => cores.All(core => Of(core, c) is null)); // AMD has no temperature per core: no hole where it would be
+                }
+
                 if (columns.Count > 0)
                 {
                     string? previousType = null;
-                    foreach (var core in CoreMap.Cores(cpu))
+                    foreach (var core in cores)
                     {
                         // Space between the P-cores and the E-cores.
                         var type = core.Label.StartsWith("E-", StringComparison.Ordinal) ? "E" : "P";
                         var gap = previousType is not null && previousType != type;
                         previousType = type;
 
-                        SensorItem?[] values = [.. columns.Select(c => c switch
-                        {
-                            "core_clock" => core.Clock,
-                            "core_temp" => core.Temperature,
-                            _ => core.Load,
-                        })];
+                        SensorItem?[] values = [.. columns.Select(c => Of(core, c))];
                         if (values.Any(v => v is not null))
                         {
                             rows.Add(new SectionRowPlan(core.Label, values, GapBefore: gap));
@@ -298,7 +301,7 @@ public static class Sections
                 Row("power", "Power", DefaultDashboard.Pick(cpu, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package"], anyFallback: false));
                 Row("vcore", "Vcore",
                     DefaultDashboard.Pick(sensors, HardwareKind.SuperIo, SensorKind.Voltage, ["Vcore", "CPU Vcore", "CPU Core"], anyFallback: false)
-                    ?? DefaultDashboard.Pick(cpu, HardwareKind.Cpu, SensorKind.Voltage, ["CPU Core", "Core (SVI2 TFN)"], anyFallback: false));
+                    ?? DefaultDashboard.Pick(cpu, HardwareKind.Cpu, SensorKind.Voltage, DefaultDashboard.CpuVoltageNames, anyFallback: false));
                 break;
             }
 
@@ -306,12 +309,12 @@ public static class Sections
             {
                 var gpu = Hardware(spec, sensors, HardwareKind.Gpu, firstNames);
                 name = gpu.FirstOrDefault()?.GroupName;
-                Row("temp", "Temperature", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, DefaultDashboard.GpuTemperatureNames));
+                Row("temp", "Temperature", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, DefaultDashboard.GpuTemperatureNames, anyFallback: false));
                 Row("hotspot", "Hot spot", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, ["GPU Hot Spot"], anyFallback: false));
-                Row("core_clock", "Core clock", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Clock, ["GPU Core"]));
+                Row("core_clock", "Core clock", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Clock, ["GPU Core"], anyFallback: false));
                 Row("mem_clock", "Memory clock", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Clock, ["GPU Memory"], anyFallback: false));
                 // Load, VRAM, power and fan together at the end: the rows most often shown as bars.
-                Row("load", "Load", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Load, ["GPU Core", "D3D 3D"]));
+                Row("load", "Load", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Load, ["GPU Core", "D3D 3D"], anyFallback: false));
                 var vram = DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.SmallData, ["GPU Memory Used", "D3D Dedicated Memory Used"], anyFallback: false);
                 // Its total is the matching "... Total" sensor of the same card ("GPU Memory Total", "D3D Dedicated Memory Total").
                 var vramTotal = vram is null
@@ -323,7 +326,11 @@ public static class Sections
                     rows.Add(new SectionRowPlan("VRAM used", [vram], Total: vramTotal is null ? null : [vramTotal]));
                 }
 
-                Row("power", "Power", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Power, ["GPU Package", "GPU Power", "GPU Core"]));
+                if (on.Contains("power") && DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Power, [.. GpuNames.PowerOrCoreNames], anyFallback: false) is { } watts)
+                {
+                    rows.Add(new SectionRowPlan(watts.OriginalName == GpuNames.CorePower ? "Core power" : "Power", [watts], DefaultLabel: "Power"));
+                }
+
                 Row("fan", "Fan",
                     gpu.FirstOrDefault(s => s.Kind == SensorKind.Fan)
                     ?? gpu.FirstOrDefault(s => s.Kind == SensorKind.Control));
@@ -413,6 +420,12 @@ public static class Sections
             {
                 name = boardName ?? sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Motherboard)?.GroupName;
                 var board = sensors.Where(s => s.HardwareKind == HardwareKind.SuperIo && !s.IsHidden && !s.IsAdvanced).ToList();
+
+                // An embedded controller has some more on ASUS boards (chipset, voltage converters, the chipset's fan) and all there is
+                // on Framework's. What the chip reads under the same name stays the chip's, also when the user hid it, and an input without a probe is left out.
+                var ofTheChip = sensors.Where(s => s.HardwareKind == HardwareKind.SuperIo && s.HasDelivered).Select(s => (s.Kind, s.OriginalName)).ToHashSet();
+                board.AddRange(sensors.Where(s => s.HardwareKind == HardwareKind.EmbeddedController && !s.IsHidden && !s.IsAdvanced
+                    && s.HasDelivered && !ofTheChip.Contains((s.Kind, s.OriginalName))));
                 if (on.Contains("temps"))
                 {
                     rows.AddRange(board.Where(s => s.Kind == SensorKind.Temperature).Select(s => new SectionRowPlan(s.Name, [s])));
@@ -420,7 +433,7 @@ public static class Sections
 
                 if (on.Contains("fans"))
                 {
-                    rows.AddRange(board.Where(s => s.Kind == SensorKind.Fan).Select(s => new SectionRowPlan(s.Name, [s])));
+                    rows.AddRange(board.Where(s => s.Kind == SensorKind.Fan).Select(s => new SectionRowPlan(s.ListName, [s], DefaultLabel: s.Name)));
                 }
 
                 if (on.Contains("voltages"))
@@ -434,11 +447,10 @@ public static class Sections
             case "cooling":
             {
                 var usable = sensors.Where(s => !s.IsHidden && !s.IsAdvanced).ToList();
-                var coolant = usable.Where(s => s.Kind == SensorKind.Temperature && s.HardwareKind is HardwareKind.Cooler or HardwareKind.SuperIo or HardwareKind.EmbeddedController
-                        && CoolingParts.IsCoolant(s.OriginalName))
+                var coolant = usable.Where(s => IsCoolingGroupCoolant(s) && (s.HardwareKind == HardwareKind.Cooler || s.HasDelivered))
                     .OrderBy(s => s.HardwareKind == HardwareKind.Cooler ? 0 : 1).FirstOrDefault();
                 var fans = usable.Where(s => s.Kind == SensorKind.Fan && s.HardwareKind != HardwareKind.Gpu).ToList(); // a graphics card's are in its own section
-                var chosen = CoolingParts.Choose([.. fans.Select(f => new CoolingFan(f.OriginalName, f.HardwareKind == HardwareKind.Cooler, f.Duty is not null, HasTurned(f)))]);
+                var chosen = CoolingParts.Choose([.. fans.Select(f => new CoolingFan(f.OriginalName, f.HardwareKind == HardwareKind.Cooler, f.Duty is not null, HasTurned(f), f.Name))]);
                 var pump = chosen.Pump is { } index ? fans[index] : null;
                 var hasPumpRow = on.Contains("pump") && pump is not null;
                 List<SectionRowPlan> fanRows = !on.Contains("fans") ? []
@@ -447,9 +459,10 @@ public static class Sections
                 Row("coolant", "Coolant", coolant);
                 if (hasPumpRow)
                 {
-                    // Beside another pump's row it says whose it is.
-                    var isOneOfTwo = fanRows.Any(r => r.Label.Contains("pump", StringComparison.OrdinalIgnoreCase));
-                    rows.Add(new SectionRowPlan(isOneOfTwo ? StatusNames.Pump(pump!.HardwareKind) ?? CoolingParts.PumpKey : CoolingParts.PumpKey, [pump], DefaultLabel: CoolingParts.PumpKey));
+                    // Beside another pump's row it says whose it is; in the new look always, or by the user's own name, as everywhere else there.
+                    var own = Themes.SkinManager.NewLook && pump!.IsRenamed && !pump.Name.Trim().Equals("Pump", StringComparison.OrdinalIgnoreCase) ? pump.Name : null;
+                    var saysWhose = Themes.SkinManager.NewLook || fanRows.Any(r => r.Label.Contains("pump", StringComparison.OrdinalIgnoreCase));
+                    rows.Add(new SectionRowPlan(own ?? (saysWhose ? PumpName(pump!.HardwareKind) : null) ?? CoolingParts.PumpKey, [pump], DefaultLabel: CoolingParts.PumpKey));
                 }
 
                 rows.AddRange(fanRows);
@@ -501,15 +514,18 @@ public static class Sections
     }
 
     /// <summary>
-    /// A cooling row's name. The motherboard's pump header is "Motherboard pump", as on the main dashboard: beside the cooler's
+    /// A cooling row's name. The motherboard's pump header is "Board pump", as on the main dashboard: beside the cooler's
     /// own "Pump" another "Pump" says nothing. A name the user gave wins, unless it is that very word.
     /// </summary>
     /// <param name="pump">The pump shown in the row "Pump"; null without one.</param>
     private static string FanLabel(SensorItem fan, SensorItem? pump) =>
-        !StatusNames.IsPumpHeader(fan.Kind, fan.HardwareKind, fan.OriginalName) ? fan.Name
-        : !fan.IsRenamed ? StatusNames.For(fan.OriginalName, fan.Kind, fan.HardwareKind, fan.GroupName)
-        : pump is not null && fan.Name.Trim().Equals("Pump", StringComparison.OrdinalIgnoreCase) ? StatusNames.Pump(fan.HardwareKind)!
+        !StatusNames.IsPumpHeader(fan.Kind, fan.HardwareKind, fan.OriginalName, fan.Name) ? fan.Name
+        : !fan.IsRenamed ? fan.OriginalName is "Pump" or "Pump Fan" ? PumpName(fan.HardwareKind)! : fan.OriginalName
+        : pump is not null && fan.Name.Trim().Equals("Pump", StringComparison.OrdinalIgnoreCase) ? PumpName(fan.HardwareKind)!
         : fan.Name;
+
+    private static string? PumpName(HardwareKind hardware) =>
+        Themes.SkinManager.NewLook ? StatusNames.Pump(hardware) : StatusNames.ClassicPump(hardware);
 
     /// <summary>
     /// The sticks' names in the new look, as every other place there has them (<see cref="SensorStore.NameSticks"/>): the
@@ -525,6 +541,13 @@ public static class Sections
         var bySlot = MemorySlots.StickNames([.. sticks.Select(s => s.OriginalName)], [.. slots.Select(m => m.Slot)]);
         return [.. sticks.Select((s, i) => s.IsRenamed ? s.Name : bySlot[i])];
     }
+
+    /// <summary>
+    /// A coolant temperature the cooling group can show: the cooler's, or that of a loop's probe on the motherboard. The board's
+    /// counts only once it has given a reading: ASUS boards list "Water In" also without a probe.
+    /// </summary>
+    internal static bool IsCoolingGroupCoolant(SensorItem sensor) => sensor.Kind == SensorKind.Temperature
+        && sensor.HardwareKind is HardwareKind.Cooler or HardwareKind.SuperIo or HardwareKind.EmbeddedController && CoolingParts.IsCoolant(sensor.OriginalName);
 
     /// <summary>
     /// The fan has been seen turning, now or on an earlier day; false for a header that reads 0 or never sent anything, null
@@ -657,13 +680,7 @@ public static class Sections
         sensors.Where(s => s.HardwareKind == HardwareKind.Network)
             .GroupBy(s => s.HardwareId)
             .Select(g => g.ToList())
-            .Where(g => !IsVirtualAdapter(g[0].GroupName) && g.Any(s => s.Kind == SensorKind.Throughput));
-
-    private static readonly string[] VirtualAdapterWords =
-        ["vEthernet", "Loopback", "Bluetooth", "Teredo", "isatap", "Virtual", "VPN", "TAP-", "WAN Miniport", "Hyper-V"];
-
-    private static bool IsVirtualAdapter(string name) =>
-        VirtualAdapterWords.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
+            .Where(g => !AdapterNames.IsVirtual(g[0].GroupName) && g.Any(s => s.Kind == SensorKind.Throughput));
 
     private static readonly string[] ThresholdWords = ["Limit", "Threshold", "Low", "High", "Critical", "Resolution", "Max", "Min"];
 
@@ -829,6 +846,7 @@ public sealed class SectionValue : ObservableObject, IDisposable
     /// a fan running steadily would look "at maximum" (2026-12-05, every uncalibrated board fan showed red).
     /// </summary>
     private bool HasRealMaximum => _bar is { } bar && SectionColours.AppliesTo(bar.Kind)
+        && !(Kind == SensorKind.SmallData && ReadingRules.IsShareOfRam(Reading.Sensor.HardwareKind, Reading.Sensor.GroupName))
         && (bar.Kind != SectionBars.FansKey || Kind != SensorKind.Fan || FanScale.MaxFor(Reading.Sensor).Source == FanMaxSource.Calibration);
 
     /// <summary>
@@ -1215,15 +1233,15 @@ public sealed class SectionTile : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// The section as a whole: live while anything in it has a value, else "Not found" (its device is gone), "Waiting for
+    /// The section as a whole: live while anything in it has a value, else "Not found" (its device is gone), "Switched off", "Waiting for
     /// the graphics card" or "No reading since…".
     /// </summary>
     public ReadingState State { get; private set; }
 
     internal SectionPlan Plan => _plan;
 
-    /// <summary>In place of the rows when there are none. The classic look has words of its own only where a device is gone.</summary>
-    public string EmptyText => State.HasValue || (!SkinManager.NewLook && (!_plan.IsMissing || _store.Sensors.Count == 0))
+    /// <summary>In place of the rows when there are none. The classic look has words of its own only where a device is gone or switched off.</summary>
+    public string EmptyText => State.HasValue || (!SkinManager.NewLook && State.Kind != ReadingStateKind.SwitchedOff && (!_plan.IsMissing || _store.Sensors.Count == 0))
         ? "Nothing to show: no matching sensors, or every row is switched off."
         : State.TextWithDevice;
 
@@ -1245,11 +1263,18 @@ public sealed class SectionTile : ObservableObject, IDisposable
             return ReadingState.WaitingForSensors;
         }
 
+        var name = plan.MissingName is { } missing ? DisplayNames.Short(missing) : null;
         var device = Sections.DeviceKind(plan.Kind.Key);
+        var shown = device ?? (plan.Kind == Sections.Storage ? HardwareKind.Storage : plan.Kind == Sections.Network ? HardwareKind.Network : null);
+        if (plan.Rows.Count == 0 && shown is { } hardware && store.IsSwitchedOff(hardware) && store.Sensors.All(s => s.HardwareKind != hardware))
+        {
+            return ReadingState.SwitchedOff(name);
+        }
+
         if (plan.IsMissing || (plan.Rows.Count == 0 && device is { } kind && store.Sensors.All(s => s.HardwareKind != kind)))
         {
             return store.IsSettling ? ReadingState.WaitingFor(device!.Value)
-                : plan.IsMissing ? ReadingState.NotFound(plan.MissingName is { } name ? DisplayNames.Short(name) : null)
+                : plan.IsMissing ? ReadingState.NotFound(name)
                 : ReadingState.Live; // automatic, and this PC has none: nothing is missing
         }
 
@@ -1274,7 +1299,7 @@ public sealed class SectionTile : ObservableObject, IDisposable
 
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(SensorStore.IsSettling))
+        if (e.PropertyName is nameof(SensorStore.IsSettling) or nameof(SensorStore.SwitchedOff))
         {
             UpdateState();
         }

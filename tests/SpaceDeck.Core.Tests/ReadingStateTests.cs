@@ -53,6 +53,8 @@ public class ReadingStateTests
         var state = ReadingState.NotFound("RTX 3060 Ti");
         Assert.Equal(("Not found", "Not found: RTX 3060 Ti", true), (state.Text, state.TextWithDevice, state.CanChooseAnother));
         Assert.Equal("Not found", ReadingState.NotFound(null).TextWithDevice);
+        var off = ReadingState.SwitchedOff("RTX 3060 Ti");
+        Assert.Equal(("Switched off", "Switched off: RTX 3060 Ti", false, false), (off.ShortText, off.TextWithDevice, off.CanChooseAnother, off.HasValue));
         Assert.False(Sensor().CanChooseAnother);
     }
 
@@ -117,6 +119,26 @@ public class ReadingStateTests
         Assert.Null(TiedHardware.Resolve(Gpu1, "NVIDIA GeForce RTX 3060 Ti", present, _ => null)); // can't tell
         Assert.Null(TiedHardware.Resolve(Gpu1, null, present, First));
     }
+
+    /// <summary>A name without a model passes for any card, but not while the card itself is there.</summary>
+    [Fact]
+    public void TiedHardware_FollowsACardWhoseNumberAChipHasNow()
+    {
+        const string Card = "AMD Radeon RX 6800";
+        const string Chip = "AMD Radeon(TM) Graphics";
+        Assert.Equal(Gpu1, TiedHardware.Resolve(Gpu0, Card, [(Gpu0, Chip), (Gpu1, Card)]));
+        Assert.Equal(Gpu0, TiedHardware.Resolve(Gpu1, Chip, [(Gpu0, Chip), (Gpu1, Card)]));
+        Assert.Equal(Gpu0, TiedHardware.Resolve(Gpu0, Card, [(Gpu0, Chip)]));
+        Assert.Equal(Gpu0, TiedHardware.Resolve(Gpu0, Card, [(Gpu0, "AMD"), (Gpu1, Card)])); // a twin whose driver isn't ready
+    }
+
+    [Theory]
+    [InlineData("NVIDIA", true)]
+    [InlineData("Intel(R) Corporation", true)]
+    [InlineData("", true)]
+    [InlineData("AMD Radeon(TM) Graphics", false)]
+    [InlineData("NVIDIA GeForce RTX 3060 Ti", false)]
+    public void TheMakerAlone_IsNoName(string name, bool isBare) => Assert.Equal(isBare, TiedHardware.IsBareName(name));
 
     [Fact]
     public void TiedHardware_KeepsTheSameCard()
@@ -282,4 +304,12 @@ public class ReadingStateTests
         screen.Sent(stopped: false);
         Assert.True(screen.ShouldDraw(stopped: true)); // the next stop is told again
     }
+
+    /// <summary>"170 of 172 W" became "174 W" for a second at a short peak.</summary>
+    [Theory]
+    [InlineData(170, "170 of 172 W")]
+    [InlineData(174, "174 of 174 W")]
+    [InlineData(8.4f, "8.4 of 172 W")]
+    public void Watts_KeepTheirWords_AboveTheHighestHeld(float watts, string expected) =>
+        Assert.Equal(expected, ReadingText.Power(watts, 172, CultureInfo.InvariantCulture));
 }

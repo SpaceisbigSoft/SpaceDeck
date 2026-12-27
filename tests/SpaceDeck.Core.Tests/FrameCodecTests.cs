@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 
@@ -43,10 +44,12 @@ public class FrameCodecTests
             new HelloMessage(ProtocolInfo.Version, "0.1.0", 1000),
             new CatalogMessage(SampleCatalog()),
             new ValuesMessage(3, 42, 1_761_177_600_000, [12.096f, null], [11.9f, null], [12.2f, 1400f]),
+            new ValuesMessage(3, 43, 1_761_177_601_000, [12.096f, null], [11.9f, null], [12.2f, 1400f], Held: [12.096f, null]),
             new HistoryRequest(7, ["lhm:/lpc/nct6799d/0/fan/0"], 300),
             new HistoryResponse(7, [1, 2], ["a"], [[1f, null]]),
             new SetConfigRequest(500, true, null),
             new SetConfigRequest(null, null, null, ControllersEnabled: true, Persist: true),
+            new SetConfigRequest(null, null, null, Persist: true, MemoryTemperaturesEnabled: false, GpuEnabled: true),
             new CollectorStatusMessage(1000, false, true, false, 3600, IsService: true, IsElevated: true, @"C:\ProgramData\SpaceDeck\collector.json", null),
             new SourceStatusMessage([new SourceStatusEntry("lhm", SourceStatus.DriverMissing, "PawnIO is not installed.")]),
             new HistoryRequest(8, ["a", "b"], 0, 1_000, 2_000, MaxPoints: 600),
@@ -57,7 +60,9 @@ public class FrameCodecTests
             new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", "refused", ChangesRefused: "refused"),
             new ScreenFrameRequest("lianli:/LianLi/0", [0xFF, 0xD8, 0xFF, 0xD9]),
             new RestartSensorsRequest(),
+            new SetCalculatedRequest([new CalculatedColumn(CalcOperation.Sum, ["a", "b"], [1, 2], [0, 3])]),
             new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null, CanRestartSensors: true, HourlyHistory: true),
+            new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false),
             new RestartCoolerUsbRequest(),
             new RestartCoolerUsbRequest(1_766_000_000_000),
             new CoolerRestartMessage(CoolerRestartBlock.Answering),
@@ -182,19 +187,43 @@ public class FrameCodecTests
     [Fact]
     public void CollectorStatus_FromAnOlderCollector_WithoutChangesRefused_ReadsAsAllowed()
     {
-        // The same status as an older collector writes it: 12 fields, no ChangesRefused (key 12), no CanRestartSensors (13), no HourlyHistory (14).
+        // The same status as an older collector writes it: 12 fields, no ChangesRefused (key 12), no CanRestartSensors (13),
+        // no HourlyHistory (14), no MemoryTemperaturesEnabled (15), no GpuEnabled (16) and no CalculatedHistory (17).
         var current = FrameCodec.Serialize(new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null, 5, 6, true));
-        Assert.Equal(new byte[] { 0x92, 0x07, 0x9F }, current[..3]); // union [7, array of 15]
-        Assert.Equal(0xC0, current[^3]); // ChangesRefused: nil
-        Assert.Equal(new byte[] { 0xC2, 0xC2 }, current[^2..]); // CanRestartSensors, HourlyHistory: false
-        byte[] older = [0x92, 0x07, 0x9C, .. current[3..^3]];
+        Assert.Equal(new byte[] { 0x92, 0x07, 0xDC, 0, 18 }, current[..5]); // union [7, array of 18]
+        Assert.Equal(0xC0, current[^6]); // ChangesRefused: nil
+        Assert.Equal(new byte[] { 0xC2, 0xC2, 0xC0, 0xC0, 0xC2 }, current[^5..]); // CanRestartSensors, HourlyHistory: false; the next two: nil; CalculatedHistory: false
+        byte[] older = [0x92, 0x07, 0x9C, .. current[5..^6]];
 
         var status = Assert.IsType<CollectorStatusMessage>(FrameCodec.Deserialize(older));
         Assert.Null(status.ChangesRefused);
         Assert.False(status.CanRestartSensors); // the app hides "Restart sensors"
         Assert.False(status.HourlyHistory); // History says it only has 7 days
+        Assert.False(status.CalculatedHistory); // the app sends no calculated sensors
         Assert.True(status.DiskHistory);
         Assert.Equal(6, status.MinMaxResetUnixMs);
+        Assert.Null(status.MemoryTemperaturesEnabled); // the app shows no switch
+        Assert.Null(status.GpuEnabled);
+    }
+
+    [Fact]
+    public void SetConfig_FromAnOlderApp_LeavesMemoryAndGraphicsAlone()
+    {
+        var current = FrameCodec.Serialize(new SetConfigRequest(null, true, null, Persist: true));
+        Assert.Equal(new byte[] { 0x92, 0x05, 0x97 }, current[..3]); // union [5, array of 7]
+        byte[] older = [0x92, 0x05, 0x95, .. current[3..^2]];
+
+        Assert.Equal(new SetConfigRequest(null, true, null, Persist: true), FrameCodec.Deserialize(older));
+    }
+
+    [Fact]
+    public void FieldsAppendedLater_AreSkipped()
+    {
+        // As a 0.3.0 collector or app meets the appended fields: here one more than this version knows.
+        var current = FrameCodec.Serialize(new SetConfigRequest(500, null, null, GpuEnabled: false));
+        byte[] newer = [0x92, 0x05, 0x98, .. current[3..], 0xC3];
+
+        Assert.Equal(new SetConfigRequest(500, null, null, GpuEnabled: false), FrameCodec.Deserialize(newer));
     }
 
     [Fact]

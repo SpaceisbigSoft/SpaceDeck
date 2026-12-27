@@ -4,6 +4,8 @@ using System.IO;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Customization;
+using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.History;
 using SpaceDeck.Core.Model;
@@ -63,13 +65,14 @@ public sealed class AlertService : IDisposable
     private readonly StoppedReadings _stopped = new();
     private readonly DispatcherTimer _timer = new() { Interval = StoppedReadings.CheckEvery };
     private long? _firstReadingsMs;
+    private bool _memoryIsOff; // the switch for memory temperatures, as of the last status
     private bool _fansHadTime; // remembered fans may count: see FanMemory.StartDelayMs
 
     public AlertService(SensorStore store, AppSettings settings, TrayService tray, SensorLinker linker, NtfyService ntfy)
     {
         _ntfy = ntfy;
         ArgumentNullException.ThrowIfNull(linker);
-        linker.Relinked += (_, _) =>
+        linker.Relinked += _ =>
         {
             Rebuild();
             RulesChanged?.Invoke();
@@ -80,6 +83,15 @@ public sealed class AlertService : IDisposable
         _tray = tray;
         _fanMemory = new FanMemory(settings.FansSeenSpinning);
         store.CatalogApplied += Rebuild;
+        store.CustomizationApplied += _ =>
+        {
+            // A name can make a pump of a header that takes a fan as well, and take that back.
+            if (_store.Sensors.Any(s => s.Kind == SensorKind.Fan && CustomRuleFor(s.Id) is null && (s.Rule is null) != (DefaultRuleFor(s) is null)))
+            {
+                Rebuild();
+                RulesChanged?.Invoke();
+            }
+        };
         store.ValuesApplied += Evaluate;
         _seeksNewLimits = settings.NewLimitsPending == true && !AppMode.IsReplay;
         store.PropertyChanged += (_, e) =>
@@ -87,6 +99,15 @@ public sealed class AlertService : IDisposable
             if (e.PropertyName is nameof(SensorStore.IsSettling) or nameof(SensorStore.TemperatureUnit))
             {
                 FindNewLimits();
+            }
+            else if (e.PropertyName == nameof(SensorStore.CollectorStatus) && _store.CollectorStatus?.MemoryTemperaturesEnabled == false != _memoryIsOff)
+            {
+                _memoryIsOff = !_memoryIsOff;
+                Rebuild();
+            }
+            else if (e.PropertyName == nameof(SensorStore.SwitchedOff))
+            {
+                Rebuild(); // the sensor list without a card can come before the word that it is switched off
             }
         };
 
@@ -163,7 +184,8 @@ public sealed class AlertService : IDisposable
         }
 
         var text = NewLimits.Text(
-            _store.Sensors.Where(s => s.Kind == SensorKind.Temperature && CustomRuleFor(s.Id) is null)
+            _store.Sensors.Where(s => s.Kind == SensorKind.Temperature && CustomRuleFor(s.Id) is null
+                    && (s.HasDelivered || !CoolingParts.IsCoolant(s.OriginalName))) // an input for a probe that isn't there
                 .Select(s => (Sensor: s, Rule: DefaultRuleFor(s)))
                 .Where(s => s.Rule is { WarningAbove: not null, CriticalAbove: not null })
                 .Select(s => new NewLimits.Reading(s.Sensor.HardwareKind, s.Sensor.GroupName, s.Sensor.OriginalName, (s.Rule!.WarningAbove!.Value, s.Rule.CriticalAbove!.Value))),
@@ -206,6 +228,11 @@ public sealed class AlertService : IDisposable
     public void SetCustomRule(AlertRule rule)
     {
         ArgumentNullException.ThrowIfNull(rule);
+        if (!rule.HasSameLimits(CustomRuleFor(rule.SensorId)))
+        {
+            _store.Customizations.Claim(rule.SensorId, SensorSettings.LimitsKey); // not the old card's any more
+        }
+
         _settings.AlertRules.RemoveAll(r => r.SensorId == rule.SensorId);
         _settings.AlertRules.Add(rule);
         _settings.Save();
@@ -218,6 +245,7 @@ public sealed class AlertService : IDisposable
     {
         if (_settings.AlertRules.RemoveAll(r => r.SensorId == sensorId) > 0)
         {
+            _store.Customizations.Claim(sensorId, SensorSettings.LimitsKey);
             _settings.Save();
             Rebuild();
             RulesChanged?.Invoke();
@@ -270,7 +298,9 @@ public sealed class AlertService : IDisposable
             var rule = EffectiveRuleFor(sensor);
             sensor.Rule = rule;
             RecallFan(sensor);
-            if (rule is not { Enabled: true, HasLimits: true })
+            if (rule is not { Enabled: true, HasLimits: true }
+                || (_memoryIsOff && IsMemoryTemperature(sensor.Id))
+                || _store.CalculatedSensors.FirstOrDefault(c => c.SensorId == sensor.Id)?.IsWithout(IsInputOff) == true) // no reading would end its alert
             {
                 continue;
             }
@@ -294,7 +324,7 @@ public sealed class AlertService : IDisposable
             }
         }
 
-        // Rules removed/disabled (or sensors gone): end their alerts.
+        // Rules removed/disabled (or sensors gone or switched off): end their alerts.
         foreach (var (id, tracker) in _trackers.ToList())
         {
             if (!stillWatched.Contains(id))
@@ -314,6 +344,12 @@ public sealed class AlertService : IDisposable
         FindNewLimits();
     }
 
+    /// <summary>A stick's temperature at once, before its last value is gone.</summary>
+    private bool IsInputOff(string id) => (_memoryIsOff && IsMemoryTemperature(id)) || BlockedSensors.IsSwitchedOff(_store, id);
+
+    private bool IsMemoryTemperature(string id) =>
+        _store.SensorsById.TryGetValue(id, out var sensor) && sensor is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Temperature };
+
     private void Evaluate(long timestampUnixMs)
     {
         _guard.Frame(timestampUnixMs);
@@ -330,7 +366,7 @@ public sealed class AlertService : IDisposable
             // Readings right after a wake, and a rail that only just reads 0 V, neither raise nor clear.
             var counts = _guard.Counts(sensor.Id, sensor.Kind, sensor.RawValue, timestampUnixMs);
             var value = counts && sensor.IsRuleArmed ? sensor.Value : null;
-            if (tracker.Update(rule, value, timestampUnixMs) is { } transition)
+            if ((sensor.IsRepeated ? tracker.Repeat(rule, value, timestampUnixMs) : tracker.Update(rule, value, timestampUnixMs, _store.PollIntervalMs)) is { } transition)
             {
                 Handle(transition, sensor, rule, notify: true);
             }
@@ -383,7 +419,7 @@ public sealed class AlertService : IDisposable
         {
             if (sensor.Kind == SensorKind.Fan)
             {
-                learned |= _fanMemory.Add(sensor.Id, sensor.Value, timestampUnixMs);
+                learned |= _fanMemory.Add(sensor.Id, sensor.ValueNow, timestampUnixMs);
             }
         }
 
@@ -440,7 +476,7 @@ public sealed class AlertService : IDisposable
                 if (Active.FirstOrDefault(a => a.Sensor.Id == id) is { } alert)
                 {
                     var text = id == MonitoringId ? StoppedText() : Format(alert.Sensor, alert.Sensor.Value ?? double.NaN);
-                    Queue($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.Name}", $"{text}, since {Since(alert)}\n{alert.Sensor.GroupName}", critical: true, id, repeat);
+                    Queue($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.ListName}", $"{text}, since {Since(alert)}\n{alert.Sensor.GroupName}", critical: true, id, repeat);
                 }
             }
 
@@ -451,7 +487,7 @@ public sealed class AlertService : IDisposable
                 {
                     var text = id == MonitoringId ? StoppedText() : Format(alert.Sensor, alert.Sensor.Value ?? double.NaN);
                     var body = $"{text}, since {Since(alert)}\n{alert.Sensor.GroupName}{(repeat ? "\n" + StopRemindersText : "")}";
-                    _ = PublishToPhoneAsync($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.Name}", body, critical: true, repeat, [id]);
+                    _ = PublishToPhoneAsync($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.ListName}", body, critical: true, repeat, [id]);
                 }
             }
         }
@@ -553,7 +589,7 @@ public sealed class AlertService : IDisposable
     private void Report(SensorItem sensor, AlertLevel from, AlertLevel to, string message, bool notify, string? hint = null,
         (double Limit, bool IsBelow)? crossed = null, double? value = null)
     {
-        var entry = new AlertEvent(DateTime.Now, sensor.Name, sensor.GroupName, from, to, message) { GroupHeading = sensor.GroupHeading };
+        var entry = new AlertEvent(DateTime.Now, sensor.ListName, sensor.GroupName, from, to, message) { GroupHeading = sensor.GroupHeading };
         Log.Insert(0, entry);
         while (Log.Count > MaxLogEntries)
         {
@@ -562,7 +598,7 @@ public sealed class AlertService : IDisposable
 
         // Before the text log: the first time, this takes over what the log holds.
         Past.Append(new PastAlertEvent(
-            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), sensor.Id, OneLine(sensor.Name), OneLine(sensor.GroupName), from, to, OneLine(message),
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), sensor.Id, OneLine(sensor.ListName), OneLine(sensor.GroupName), from, to, OneLine(message),
             crossed is null ? null : sensor.Kind, value, crossed?.Limit, crossed?.IsBelow == true));
         AppendToFile(entry);
 
@@ -604,11 +640,11 @@ public sealed class AlertService : IDisposable
 
         if (entry.IsRaise && (to == AlertLevel.Critical || _settings.AlertNotifyWarnings))
         {
-            Queue($"{to}: {sensor.Name}", $"{message}\n{sensor.GroupName}{(hint is null ? "" : "\n" + hint)}", to == AlertLevel.Critical, sensor.Id);
+            Queue($"{to}: {sensor.ListName}", $"{message}\n{sensor.GroupName}{(hint is null ? "" : "\n" + hint)}", to == AlertLevel.Critical, sensor.Id);
         }
         else if (to == AlertLevel.Normal && _settings.AlertNotifyCleared)
         {
-            Queue($"Back to normal: {sensor.Name}", $"{message}\n{sensor.GroupName}", critical: false);
+            Queue($"Back to normal: {sensor.ListName}", $"{message}\n{sensor.GroupName}", critical: false);
         }
     }
 

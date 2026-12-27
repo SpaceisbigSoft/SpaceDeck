@@ -65,15 +65,34 @@ public class LimitWatchTests
     {
         var report = Look(0, [Package(60), Vram(6.8), Ram(40), Drive(93)]);
 
-        Assert.Equal((StatusSeverity.Critical, "Samsung 990 PRO used space is 93 %, critical from 90. 1 more alert.", "Show all"),
+        Assert.Equal((StatusSeverity.Critical, "Samsung 990 PRO used space is 93 %, critical from 90 %. 1 more alert.", "Show all"),
             (report.Line.Severity, report.Line.Text, report.Line.Action?.Text));
         Assert.Equal("1 critical, 1 warning", report.Header.Text);
         Assert.Equal(new StatusBadge(AlertLevel.Critical, "1 critical"), report.Badge);
-        Assert.Equal(new StatusAlertRow("vram", AlertLevel.Warning, "VRAM used is 6.8 of 8 GB, warns at 80 %.", "Sends no notifications.",
+        Assert.Equal(new StatusAlertRow("vram", AlertLevel.Warning, "VRAM used is 85 % (6.8 of 8 GB), warns at 80 %.", "Sends no notifications.",
             new(StatusActionKind.ShowGraph, "Show graph", "vram"), null), report.Alerts[1]);
         Assert.Equal(StatusActionKind.ShowGraph, report.Alerts[0].Action?.Kind); // nothing to silence, also when critical
 
         Assert.Equal("All 4 sensors reading, none past a limit.", Settled(1, [Package(60), Vram(5), Ram(40), Drive(70)]).Line.Text);
+    }
+
+    /// <summary>While a hardware read is late the same numbers come again: they count like an alert does, but end nothing.</summary>
+    [Fact]
+    public void ARepeatedReading_StartsWhatIsCounted_ButDoesntEndIt()
+    {
+        static ShownReading Again(double value) => Package(value) with { IsRepeated = true };
+        Look(0, [Package(60)]);
+        Look(1, [Package(90)]);
+        Look(2, [Again(90)]);
+        Assert.True(_watch.HasUncounted); // marked on screen, not counted yet
+        Assert.Equal("1 warning", Look(4, [Again(90)]).Header.Text);
+        Assert.Equal("1 warning", Look(9, [Package(90)]).Header.Text);
+        Look(10, [Package(60)]);
+        Assert.Equal("1 warning", Look(16, [Again(60)]).Header.Text);
+
+        var other = new LimitWatchTests(); // with the alert a repeat raised, at once
+        other.Look(0, [Package(60)]);
+        Assert.Equal("1 critical", other.Look(2, [Again(97)], new RaisedAlert("pkg", AlertLevel.Critical, Start)).Header.Text);
     }
 
     [Fact]
@@ -83,8 +102,8 @@ public class LimitWatchTests
         var report = Look(0, [Package(97), Core(97), Core(61, 2), hotSpot, Vram(6.8)], new("pkg", AlertLevel.Critical, Start), new("hot", AlertLevel.Warning, Start));
 
         Assert.Equal("2 critical, 2 warnings", report.Header.Text);
-        Assert.StartsWith("CPU package is 97 °C, critical from 95.", report.Line.Text, StringComparison.Ordinal); // the one with an alert leads
-        Assert.Equal(["CPU package is 97 °C, critical from 95.", "P-Core 5 is 97 °C, critical from 95.", "GPU hot spot is 96 °C, warns at 95.", "VRAM used is 6.8 of 8 GB, warns at 80 %."],
+        Assert.StartsWith("CPU package is 97 °C, critical from 95 °C.", report.Line.Text, StringComparison.Ordinal); // the one with an alert leads
+        Assert.Equal(["CPU package is 97 °C, critical from 95 °C.", "P-Core 5 is 97 °C, critical from 95 °C.", "GPU hot spot is 96 °C, warns at 95 °C.", "VRAM used is 85 % (6.8 of 8 GB), warns at 80 %."],
             report.Alerts.Select(a => a.Text));
         Assert.Equal(["Silence until it clears", "Show graph", "Show graph", "Show graph"], report.Alerts.Select(a => a.Action?.Text));
     }
@@ -105,7 +124,7 @@ public class LimitWatchTests
     {
         var tile = Package(75) with { Facts = Package(75).Facts with { TileWarning = 70 } };
         var row = Assert.Single(Look(0, [tile, Package(75)]).Alerts);
-        Assert.Equal(("CPU package is 75 °C, warns at 70.", "Since 9:12 PM. Sends no notifications."), (row.Text, row.Detail));
+        Assert.Equal(("CPU package is 75 °C, warns at 70 °C.", "Since 9:12 PM. Sends no notifications."), (row.Text, row.Detail));
     }
 
     [Fact]
@@ -131,7 +150,7 @@ public class LimitWatchTests
         var alert = new RaisedAlert("pkg", AlertLevel.Critical, Start);
         Look(0, [Package(97)], alert);
         var report = Settled(7, [Package(84)], alert);
-        Assert.Equal((StatusSeverity.Info, "CPU package is back at 84 °C, critical from 95. Its alert ends once it is clearly back.", "Back within limits"),
+        Assert.Equal((StatusSeverity.Info, "CPU package is back at 84 °C, critical from 95 °C. Its alert ends once it is clearly back.", "Back within limits"),
             (report.Line.Severity, report.Line.Text, report.Header.Text));
         Assert.Null(report.Badge);
         var row = Assert.Single(report.Alerts);
@@ -139,7 +158,7 @@ public class LimitWatchTests
 
         // Critical is over, the warning isn't: the triangle's level, but its reminders can still be stopped.
         report = Settled(20, [Package(94)], alert);
-        Assert.Equal(("1 warning", "CPU package is 94 °C, warns at 85."), (report.Header.Text, report.Alerts[0].Text));
+        Assert.Equal(("1 warning", "CPU package is 94 °C, warns at 85 °C."), (report.Header.Text, report.Alerts[0].Text));
         Assert.Equal(StatusActionKind.Silence, report.Alerts[0].Action?.Kind);
     }
 
@@ -148,9 +167,9 @@ public class LimitWatchTests
     {
         Look(0, [Ram(80)]);
         Assert.Empty(Settled(10, [Ram(79)]).Alerts);
-        Assert.Equal("RAM used is 81 %, warns at 80.", Settled(55, [Ram(81)]).Alerts[0].Text);
+        Assert.Equal("RAM used is 81 %, warns at 80 %.", Settled(55, [Ram(81)]).Alerts[0].Text);
         var report = Settled(67, [Ram(79)]);
-        Assert.Equal("RAM used is back at 79 %, warns at 80. It keeps coming back.", report.Line.Text);
+        Assert.Equal("RAM used is back at 79 %, warns at 80 %. It keeps coming back.", report.Line.Text);
         Assert.Equal("Back within limits", report.Header.Text);
         Assert.Empty(Look(75, [Ram(79) with { Facts = Ram(79).Facts with { Colours = SectionColours.Default with { NearMax = SectionColours.Off } } }]).Alerts); // switched off meanwhile
         Assert.Equal("All within limits", Look(140, [Ram(79)]).Header.Text);
@@ -175,8 +194,8 @@ public class LimitWatchTests
     {
         var hot = Look(0, [Package(97), Core(95.5, 1), Core(97, 5), Core(96, 8), Core(90, 2)], new RaisedAlert("pkg", AlertLevel.Critical, Start));
         Assert.Equal("2 critical", hot.Header.Text);
-        Assert.Equal("CPU package is 97 °C, critical from 95. Since 9:12 PM. 1 more alert.", hot.Line.Text);
-        Assert.Equal(("core5", "P-Core 5 is 97 °C, critical from 95.", "Since 9:12 PM. Stands for all cores. Sends no notifications."),
+        Assert.Equal("CPU package is 97 °C, critical from 95 °C. Since 9:12 PM. 1 more alert.", hot.Line.Text);
+        Assert.Equal(("core5", "P-Core 5 is 97 °C, critical from 95 °C.", "Since 9:12 PM. Stands for all cores. Sends no notifications."),
             (hot.Alerts[1].SensorId, hot.Alerts[1].Text, hot.Alerts[1].Detail));
 
         // Another one gets hotter: the row stays with its core while that is as bad.
@@ -256,10 +275,10 @@ public class LimitWatchTests
     public void AFullDrive_LeavesTheLineToEverythingElse_ButIsCounted()
     {
         List<ShownReading> full = [Package(60), Drive(93)];
-        Assert.Equal("Samsung 990 PRO used space is 93 %, critical from 90.", Look(0, full).Line.Text);
+        Assert.Equal("Samsung 990 PRO used space is 93 %, critical from 90 %.", Look(0, full).Line.Text);
 
         var report = Look(3, [Package(90), Drive(93)], new RaisedAlert("pkg", AlertLevel.Warning, Start));
-        Assert.Equal((StatusSeverity.Warning, "CPU package is 90 °C, warns at 85. Since 9:12 PM. 1 more alert."), (report.Line.Severity, report.Line.Text));
+        Assert.Equal((StatusSeverity.Warning, "CPU package is 90 °C, warns at 85 °C. Since 9:12 PM. 1 more alert."), (report.Line.Severity, report.Line.Text));
         Assert.Equal("1 critical, 1 warning", report.Header.Text);
         Assert.Equal(new StatusBadge(AlertLevel.Critical, "1 critical"), report.Badge);
         Assert.Equal(["drive", "pkg"], report.Alerts.Select(a => a.SensorId)); // the list: worst first

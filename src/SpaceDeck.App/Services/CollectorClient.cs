@@ -131,6 +131,11 @@ public sealed class CollectorClient : IDisposable
     public Task RestartSensorsAsync(CancellationToken cancellationToken = default) =>
         SendAsync(new RestartSensorsRequest(), cancellationToken);
 
+    /// <summary>What the collector is to work out and keep with its history. Only for a collector with
+    /// <see cref="CollectorStatusMessage.CalculatedHistory"/>; never answered.</summary>
+    public Task SetCalculatedAsync(SpaceDeck.Core.Calculated.CalculatedColumn[] columns, CancellationToken cancellationToken = default) =>
+        SendAsync(new SetCalculatedRequest(columns), cancellationToken);
+
     /// <summary>The user pressed "Restart cooler USB". Only for a collector that sent a <see cref="CoolerRestartMessage"/>, which
     /// is also its answer.</summary>
     public Task RestartCoolerUsbAsync(CancellationToken cancellationToken = default) =>

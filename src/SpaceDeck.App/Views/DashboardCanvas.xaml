@@ -472,6 +472,7 @@
 
     <DataTemplate x:Key="Tile.Section.New">
       <v:SectionView IsPlain="{Binding Stacked, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}}"
+                     SharesColumns="{Binding SharesColumns, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}}"
                      ShowsRepairs="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}}" />
     </DataTemplate>
 
@@ -484,7 +485,7 @@
       <Border Style="{StaticResource TileFrame}">
         <DockPanel>
           <TextBlock DockPanel.Dock="Top" Text="{Binding Title}" Style="{StaticResource TileTitle}" />
-          <TextBlock DockPanel.Dock="Top" Text="No per-core sensors found yet." Style="{StaticResource Caption}"
+          <TextBlock DockPanel.Dock="Top" Text="{Binding NoCoresText, Mode=OneTime}" Style="{StaticResource Caption}"
                      Visibility="{Binding HasNoCores, Converter={StaticResource VisibleWhen}}" />
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <ItemsControl ItemsSource="{Binding CoreGroups}" Focusable="False">
@@ -615,7 +616,7 @@
           <StackPanel Visibility="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}, Converter={StaticResource VisibleWhen}}">
             <TextBlock Text="The hardware may have changed. Pick the sensor that replaces it, or remove this tile." Style="{StaticResource Caption}"
                        Foreground="{DynamicResource Skin.TextFaint}" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0"
-                       Visibility="{Binding IsWaiting, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+                       Visibility="{Binding AsksForSensor, Converter={StaticResource VisibleWhen}}" />
             <Button Content="Choose another…" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,4" Click="ChooseDevice_Click"
                     Visibility="{Binding CanChooseDevice, Converter={StaticResource VisibleWhen}}" />
             <Button Content="Replace sensor…" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,4"
@@ -689,6 +690,8 @@
                 Click="NewChrome_Click" PreviewKeyDown="NewChrome_KeyDown"
                 PreviewMouseLeftButtonDown="Move_MouseDown" PreviewMouseMove="Drag_MouseMove" PreviewMouseLeftButtonUp="Drag_MouseUp"
                 LostMouseCapture="Drag_LostCapture" />
+        <!-- On a device's card: a handle on every reading and heading. -->
+        <c:ReadingHandles x:Name="Readings" />
         <!-- Larger than what it shows. -->
         <Border Width="24" Height="24" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="Transparent"
                 Cursor="SizeNWSE" ToolTip="Drag to resize"
@@ -734,6 +737,17 @@
         <DataTrigger Binding="{Binding IsRightHalf}" Value="True">
           <Setter TargetName="ToolRow" Property="Canvas.Right" Value="0" />
         </DataTrigger>
+        <!-- Below a device's card is mostly the title of another one: there they lie over its own last line, beside the corner. -->
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding IsTopRow}" Value="True" />
+            <Condition Binding="{Binding Type}" Value="Devices" />
+          </MultiDataTrigger.Conditions>
+          <Setter TargetName="ToolRow" Property="Canvas.Top" Value="-38" />
+          <Setter TargetName="ToolRow" Property="Canvas.Left" Value="5" />
+          <Setter TargetName="ToolRow" Property="MinWidth" Value="0" />
+          <Setter TargetName="ToolRow" Property="Background" Value="{DynamicResource Skin.Background}" />
+        </MultiDataTrigger>
         <Trigger SourceName="Chrome" Property="IsMouseOver" Value="True">
           <Setter TargetName="Outline" Property="Stroke" Value="{DynamicResource Skin.Text}" />
         </Trigger>
@@ -765,6 +779,23 @@
         at width ÷ scale and drawn back at the full width, so the content still fills it and text stays sharp.
       -->
       <Border x:Name="ScaleHost" Margin="0,6,16,12">
+        <DockPanel>
+        <!-- What each color of the devices' tiles stands for. -->
+        <ItemsControl x:Name="Legend" DockPanel.Dock="Top" ItemsSource="{Binding Legend}" Focusable="False" HorizontalAlignment="Right" Margin="0,0,14,0" AutomationProperties.Name="Colors">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <StackPanel Orientation="Horizontal" Margin="16,0,0,10">
+                <Rectangle Width="14" Height="2" Fill="{Binding Ink, Mode=OneTime}" VerticalAlignment="Center" Margin="0,0,6,0" SnapsToDevicePixels="True" />
+                <TextBlock Text="{Binding Name, Mode=OneTime}" FontFamily="{DynamicResource Skin.Font.Body}" FontSize="{DynamicResource Skin.Size.Small}" Foreground="{DynamicResource Skin.TextMuted}" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
         <Grid x:Name="Surface">
           <!--
             Screen layout (a cooler screen's dashboard): its background fills the screen's area; while editing, a frame
@@ -795,15 +826,16 @@
           <Canvas x:Name="GhostLayer" IsHitTestVisible="False">
             <Rectangle x:Name="Ghost" Visibility="Collapsed" Fill="{DynamicResource Skin.Hover}"
                        Stroke="{DynamicResource Skin.Accent}" StrokeThickness="1" StrokeDashArray="4 3" />
-            <!-- The same in the new look. -->
+            <!--
+              The same in the new look. Without words: tiles are transparent, and the dragged one is always over this place, so
+              they would run through its readings.
+            -->
             <Border x:Name="DropPlace" Visibility="Collapsed" Background="{DynamicResource Skin.Notice}"
-                    BorderBrush="{DynamicResource Skin.Control.Edge}" BorderThickness="1" SnapsToDevicePixels="True">
-              <TextBlock Text="Drops here" Style="{DynamicResource Ui.Label}" Foreground="{DynamicResource Skin.TextMuted}"
-                         HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
+                    BorderBrush="{DynamicResource Skin.Control.Edge}" BorderThickness="1" SnapsToDevicePixels="True" />
           </Canvas>
 
-          <ItemsControl x:Name="TilesHost" ItemsSource="{Binding Tiles}" Focusable="False">
+          <!-- One size scope for the sidebar's sections (SectionView.SharesColumns); every other view has one of its own. -->
+          <ItemsControl x:Name="TilesHost" ItemsSource="{Binding Tiles}" Focusable="False" Grid.IsSharedSizeScope="True">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
                 <c:DashboardGridPanel Loaded="Panel_Loaded" MoveGroups="{Binding MovesGroups}" />
@@ -854,7 +886,7 @@
                             Command="{Binding DataContext.FixSensorsCommand, ElementName=Root}" CommandParameter="{Binding}">
                       <Button.Visibility>
                         <MultiBinding Converter="{StaticResource PartialMissing}">
-                          <Binding Path="MissingCount" />
+                          <Binding Path="GoneCount" />
                           <Binding Path="IsMissing" />
                           <Binding Path="IsWaiting" />
                           <Binding Path="EditMode" ElementName="Root" />
@@ -921,6 +953,17 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
+          <!-- While a reading is dragged: the card it goes to, the place on it, and its name (or size) beside the pointer. -->
+          <Canvas x:Name="DragLayer" IsHitTestVisible="False">
+            <Border x:Name="ReadingCard" Visibility="Collapsed" BorderBrush="{DynamicResource Skin.Text}" BorderThickness="2" SnapsToDevicePixels="True" />
+            <Border x:Name="ReadingMark" Visibility="Collapsed" Background="{DynamicResource Skin.Text}" SnapsToDevicePixels="True" />
+            <Border x:Name="ReadingNote" Visibility="Collapsed" Background="{DynamicResource Skin.Surface}" BorderBrush="{DynamicResource Skin.Control.Edge}"
+                    BorderThickness="1" CornerRadius="4" Padding="8,4" SnapsToDevicePixels="True">
+              <TextBlock x:Name="ReadingNoteText" FontFamily="{DynamicResource Skin.Font.Body}" FontSize="{DynamicResource Skin.Size.Small}"
+                         Foreground="{DynamicResource Skin.Text}" c:LiveRegion.Says="Assertive" />
+            </Border>
+          </Canvas>
+
           <TextBlock FontSize="14" Margin="0,8,0,0" VerticalAlignment="Top" TextWrapping="Wrap" TextTrimming="None"
                      Visibility="{Binding IsEmpty, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}">
             <TextBlock.Style>
@@ -936,6 +979,7 @@
             </TextBlock.Style>
           </TextBlock>
         </Grid>
+        </DockPanel>
       </Border>
     </ScrollViewer>
     </c:ScrollStop>

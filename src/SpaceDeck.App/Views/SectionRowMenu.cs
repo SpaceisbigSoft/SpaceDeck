@@ -73,7 +73,7 @@ public static class SectionRowMenu
             items.Add(hide);
         }
 
-        if (tile.Spec.HiddenRows is { Count: > 0 } hidden)
+        if (tile.Devices is null && tile.Spec.HiddenRows is { Count: > 0 } hidden)
         {
             var show = new MenuItem { Header = "Show hidden row" };
             foreach (var key in hidden.ToList())

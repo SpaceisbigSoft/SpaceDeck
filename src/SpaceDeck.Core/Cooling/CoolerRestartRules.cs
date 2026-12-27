@@ -155,7 +155,7 @@ public static class CoolerRestartSensors
     /// restart names the header. A board with several must have them all turning (the lowest counts).
     /// </summary>
     public static int[] PumpHeaders(SensorCatalog catalog) => Find(catalog, SensorKind.Fan, IsBoard,
-        name => name.Contains("Pump", StringComparison.OrdinalIgnoreCase));
+        PumpNames.SaysPump); // also "System Fan #5 / Pump": the user is asked, and one that stands still keeps it from restarting
 
     /// <summary>All of the motherboard's fan and pump headers.</summary>
     public static int[] BoardFans(SensorCatalog catalog) => Find(catalog, SensorKind.Fan, IsBoard, _ => true);
@@ -182,6 +182,30 @@ public static class CoolerRestartSensors
         }
 
         return lowest;
+    }
+
+    /// <summary>
+    /// The CPU's temperatures that aren't how hot it is (<see cref="Model.CpuTemperatures"/>), each with the real one of the same processor.
+    /// </summary>
+    public static (int Misleading, int Real)[] MisleadingCpuTemperatures(SensorCatalog catalog)
+    {
+        var all = CpuTemperatures(catalog);
+        return [.. all.SelectMany(i => all.Where(r => catalog.Sensors[r].HardwareId == catalog.Sensors[i].HardwareId
+                && catalog.Sensors[r].Name.Equals(Model.CpuTemperatures.RealNameFor(catalog.Sensors[i].Name), StringComparison.OrdinalIgnoreCase))
+            .Select(r => (i, r)))];
+    }
+
+    /// <summary>
+    /// The hottest CPU reading for the restart rule. A misleading one is left out only while the real one has a reading at that very
+    /// moment: whenever that is missing, everything counts, so nothing gets through that didn't before.
+    /// </summary>
+    public static float? HottestCpu(IReadOnlyList<float?> values, int[] indexes, (int Misleading, int Real)[] misleading)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(indexes);
+        ArgumentNullException.ThrowIfNull(misleading);
+        return Highest(values, [.. indexes.Where(i => !misleading.Any(m => m.Misleading == i && m.Real < values.Count
+            && Status.RealReading.IsProcessorTemperature(values[m.Real])))]);
     }
 
     /// <summary>The highest of these readings that are there; null when none is.</summary>

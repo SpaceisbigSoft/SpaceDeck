@@ -39,7 +39,7 @@ public sealed class DialogTests : IDisposable
         using var model = new CalculatedSensorViewModel(Store(), null);
         Show(new CalculatedSensorWindow(model), window =>
         {
-            var name = Assert.Single(All<TextBlock>(window), t => t.Text == "CPU Package");
+            var name = Assert.Single(All<TextBlock>(window), t => t.Text.Equals("CPU Package", StringComparison.OrdinalIgnoreCase)); // "CPU package" in the new look
             Assert.Same(window.FindResource("Skin.Text"), name.Foreground);
         });
     });
@@ -78,6 +78,16 @@ public sealed class DialogTests : IDisposable
             errors.AssertNone();
         }
 
+        // Switched off: called that, and nothing to replace.
+        var off = new SpaceDeck.Core.Calculated.CalculatedSensor { Name = "Off", Inputs = ["lhm:/a", "lhm:/gpu-nvidia/0/power/0"], Kind = SensorKind.Power };
+        using (var switched = new CalculatedSensorViewModel(store, off, _ => null))
+        {
+            Assert.Equal(("missing", true), (switched.Missing[0].Note, switched.Missing[0].CanReplace));
+            store.CollectorStatus = new SpaceDeck.Core.Protocol.CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
+            Assert.Equal(("switched off", false), (switched.Missing[0].Note, switched.Missing[0].CanReplace));
+            store.CollectorStatus = null;
+        }
+
         // It comes back while the window is open: still an input when it is saved.
         Present(3, Info("lhm:/a", "A"), Info("lhm:/b", "B"), Info("lhm:/c", "C"));
         Assert.Empty(model.Missing);
@@ -106,6 +116,11 @@ public sealed class DialogTests : IDisposable
             new SpaceDeck.Core.Calculated.CalculatedSensor { Name = "Sum", Inputs = ["lhm:/a", "lhm:/b"], Kind = SensorKind.Power });
         Show(new CalculatedSensorWindow(model), window =>
         {
+            Assert.Equal(newLook ? [] : ["lhm:/a", "lhm:/b"], Offered()); // the order of a sum changes nothing
+            Assert.Equal(!newLook, model.InputsLabel.Contains("the first one is A", StringComparison.Ordinal));
+            model.SelectedOperation = model.Operations.First(o => o.Operation == SpaceDeck.Core.Calculated.CalcOperation.Difference);
+            window.UpdateLayout();
+            Assert.Contains("the first one is A", model.InputsLabel, StringComparison.Ordinal);
             string[] Offered() => [.. All<Button>(window).Where(b => b.Content is "Make A" && b.Visibility == Visibility.Visible)
                 .Select(b => ((SensorItem)b.DataContext).Id).Order(StringComparer.Ordinal)];
             Assert.Equal(newLook ? ["lhm:/b"] : ["lhm:/a", "lhm:/b"], Offered());

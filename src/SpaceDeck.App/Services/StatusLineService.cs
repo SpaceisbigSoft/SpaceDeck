@@ -3,6 +3,7 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
@@ -83,6 +84,8 @@ public sealed partial class StatusLineService : ObservableObject
 
         // With the readings, so the line and the tiles agree; the timer is for what changes without them.
         store.ValuesApplied += _ => Refresh();
+        store.CatalogApplied += NoteCards;
+        NoteCards();
         _timer.Tick += (_, _) =>
         {
             if (Environment.TickCount64 - _refreshedMs >= 900) // not a second time for the same second
@@ -289,13 +292,14 @@ public sealed partial class StatusLineService : ObservableObject
             HasUncountedMarks = _watch.HasUncounted,
             HasFreshMarks = _watch.HasUncountedNow,
             CoolerRestart = _store.CoolerRestart,
-            Missing = [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => t.MissingNames.Select(name => new StatusMissing(name, d.Id, t.ReplaceableDevice))))],
+            Missing = Missing(),
             Blocked = BlockedSensors.InUse(_store, automation, _dashboards.Dashboards.SelectMany(d => d.Document.Tiles)),
             NewLimits = _alerts.NewLimitsText,
             OpenDashboardId = OpenDashboardId,
             IsSettling = _store.IsSettling,
             Sources = AppNotices.SourceProblems(_store.SourceStatuses, _store.Hardware),
             Storage = StorageNotices.Shared.Current,
+            Swapped = _dashboards.SwapNotice,
             ServiceAge = _store.CollectorProtocolVersion is > 0 and var version ? version.CompareTo(ProtocolInfo.Version) : 0,
             RulesPaused = _automation.IsHolding && automation.Enabled && automation.Rules.Any(r => r.Enabled),
             PausedUntil = _automation.HoldUntil is { } hold && hold != DateTimeOffset.MaxValue ? hold.LocalDateTime : null,
@@ -323,16 +327,68 @@ public sealed partial class StatusLineService : ObservableObject
 
     /// <summary>
     /// The sensors that must deliver: those in the lists, and any on a dashboard. Hidden ones and engine counters
-    /// (<see cref="SensorItem.IsAdvanced"/>) come and go unseen; one that never delivered has nothing to lose.
+    /// (<see cref="SensorItem.IsAdvanced"/>) come and go unseen; one that never delivered has nothing to lose. One that is
+    /// switched off isn't lost.
     /// </summary>
     private List<StatusSensor> Sensors()
     {
         var onDashboards = _dashboards.Dashboards.SelectMany(d => d.Document.Tiles).SelectMany(t => t.Sensors).ToHashSet(StringComparer.Ordinal);
         return [.. _store.Sensors
-            .Where(s => s.HasDelivered && s.HardwareId != "calc" && ((!s.IsHidden && !s.IsAdvanced) || onDashboards.Contains(s.Id)))
+            .Where(s => s.HasDelivered && s.HardwareId != "calc" && !IsSwitchedOff(s) && ((!s.IsHidden && !s.IsAdvanced) || onDashboards.Contains(s.Id)))
             .Select(s => new StatusSensor(s.Id, s.HardwareId, s.GroupName, s.HardwareKind, s.Kind, s.OriginalName, NameOf(s), s.Value, s.IsLost,
                 s.IsLost ? s.LastReading : null, _watch.Limited.Contains(s.Id)))];
     }
+
+    /// <summary>The graphics cards in the sensor list, and when those that dropped out of it did.</summary>
+    private HashSet<(string Id, string Name)> _cards = [];
+    private readonly Dictionary<(string Id, string Name), long> _cardGoneMs = [];
+
+    /// <summary>The clock for <see cref="_cardGoneMs"/>; tests move it.</summary>
+    internal Func<long> ClockMs { get; set; } = () => Environment.TickCount64;
+
+    /// <summary>With every new sensor list: nothing else takes a card away.</summary>
+    private void NoteCards()
+    {
+        var now = ClockMs();
+        foreach (var old in _cardGoneMs.Where(c => now - c.Value >= DeviceWait.DurationMs).Select(c => c.Key).ToList())
+        {
+            _cardGoneMs.Remove(old);
+        }
+
+        var cards = _store.Sensors.Where(s => s.HardwareKind == HardwareKind.Gpu).Select(s => (s.HardwareId, s.GroupName)).ToHashSet();
+        foreach (var gone in _cards.Except(cards))
+        {
+            _cardGoneMs[gone] = now;
+        }
+
+        _cards = cards;
+    }
+
+    /// <summary>As long as after a start (<see cref="DeviceWait"/>), which the store itself waits out.</summary>
+    private bool IsJustGone(TileDevice card) =>
+        TiedHardware.Resolve(card.Id, card.Name, _cards.Concat(_cardGoneMs.Where(c => ClockMs() - c.Value < DeviceWait.DurationMs).Select(c => c.Key)), _store.Customizations.FirstHardware) is not null;
+
+    /// <summary>What tiles show without a reading: what isn't there, and what is there but switched off (a memory stick's temperature).</summary>
+    private List<StatusMissing> Missing() => [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => MissingIn(t, d.Id)
+        .Concat(t.ShownReadings().Select(r => r.Sensor).Where(IsSwitchedOff)
+            .Select(s => new StatusMissing(NameOf(s), d.Id) { SwitchedOff = _store.SwitchFor(s.HardwareKind, s.Kind)?.Name }))))];
+
+    private IEnumerable<StatusMissing> MissingIn(TileViewModel tile, string dashboardId)
+    {
+        var whole = tile.GoneCard;
+        foreach (var (name, hardware, card) in tile.MissingHardware)
+        {
+            var missing = new StatusMissing(name, dashboardId, tile.ReplaceableDevice) { SwitchedOff = _store.SwitchFor(hardware)?.Name, TileId = tile.Id };
+            yield return card is null || !Themes.SkinManager.NewLook ? missing // the classic look's Warnings tile says it as before
+                : missing with
+                {
+                    Device = card.HasOther ? HardwareKind.Gpu : null, CardId = card.Device.Key, IsWholeTile = whole?.Key == card.Device.Key, IsJustGone = IsJustGone(card.Device),
+                };
+        }
+    }
+
+    /// <summary>Not only one that is lost: after a restart of the service it hasn't delivered yet.</summary>
+    private bool IsSwitchedOff(SensorItem sensor) => !RealReading.Is(sensor.Value) && _store.IsSwitchedOff(sensor.HardwareKind, sensor.Kind);
 
     /// <summary>
     /// The alerts and every reading that has a mark: on a dashboard (also the sidebar's and a cooler screen's) by the tile's
@@ -346,7 +402,7 @@ public sealed partial class StatusLineService : ObservableObject
         var readings = new List<ShownReading>();
         foreach (var (sensor, tile, total) in _dashboards.Dashboards.SelectMany(d => d.Tiles).SelectMany(t => t.ShownReadings()))
         {
-            readings.Add(new(ReadingStates.FactsOf(sensor, tile, total), sensor.HardwareId, sensor.Value));
+            readings.Add(new(ReadingStates.FactsOf(sensor, tile, total), sensor.HardwareId, sensor.Value) { IsRepeated = sensor.IsRepeated });
         }
 
         // One reading must not count as lasting only because the next one takes long.
@@ -357,7 +413,7 @@ public sealed partial class StatusLineService : ObservableObject
         {
             if (sensor.HasDelivered && (!sensor.IsHidden || ofAlerts.ContainsKey(sensor.Id)))
             {
-                readings.Add(new(ReadingStates.FactsOf(sensor), sensor.HardwareId, sensor.Value));
+                readings.Add(new(ReadingStates.FactsOf(sensor), sensor.HardwareId, sensor.Value) { IsRepeated = sensor.IsRepeated });
             }
         }
 

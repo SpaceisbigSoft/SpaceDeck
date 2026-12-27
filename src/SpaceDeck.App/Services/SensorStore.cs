@@ -9,6 +9,7 @@ using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Readings;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.Services;
 
@@ -28,12 +29,13 @@ public sealed partial class SensorStore : ObservableObject
     private CalculatedSensor[] _calcDefs = [];
     private (float Min, float Max)[] _calcRange = [];
     private readonly List<double?> _calcInputs = [];
+    private readonly List<bool> _calcRepeated = [];
     private Dictionary<string, SensorItem> _byId = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SensorItem> _seen = new(StringComparer.Ordinal);
     private readonly ReadingFreshness _freshness = new();
     private readonly DispatcherTimer _freshnessTimer;
     private int _catalogVersion = -1;
-    private ValuesMessage? _pendingValues;
+    private readonly ValuesMailbox _pendingValues = new();
     private int _valuesScheduled;
 
     [ObservableProperty]
@@ -136,6 +138,7 @@ public sealed partial class SensorStore : ObservableObject
             // Raise even when equal to the last one, so the Settings switches resync after a rejected change.
             OnPropertyChanged(nameof(CollectorStatus));
             NotifyCollectorFeatures();
+            QueueCalculated();
         });
         client.HelloReceived += hello => Post(() =>
         {
@@ -161,6 +164,7 @@ public sealed partial class SensorStore : ObservableObject
         _freshnessTimer.Start();
         Appearance.Changed += RefreshStates; // 12- or 24-hour clock
         Themes.SkinManager.NewLookChanged += (_, _) => _ = NameSticksAsync();
+        Themes.SkinManager.NewLookChanged += (_, _) => NameForPickers();
         Appearance.Changed += () => OnPropertyChanged(nameof(MinMaxSinceText));
         Themes.SkinManager.NewLookChanged += (_, _) => OnPropertyChanged(nameof(MinMaxSinceText));
         Themes.SkinManager.SkinChanged += () =>
@@ -205,6 +209,11 @@ public sealed partial class SensorStore : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(sensor);
         var index = _settings.CalculatedSensors.FindIndex(c => c.Id == sensor.Id);
+        foreach (var id in SensorSettings.ChangedInputs(index >= 0 ? _settings.CalculatedSensors[index] : null, sensor))
+        {
+            _customizations.Claim(id, SensorSettings.KeyOf(sensor)); // chosen by what these are now, whatever had their numbers before
+        }
+
         if (index >= 0)
         {
             _settings.CalculatedSensors[index] = sensor;
@@ -218,10 +227,13 @@ public sealed partial class SensorStore : ObservableObject
         RebuildCalculated();
     }
 
+    /// <summary>With its limits: the id is never used again, so they could only say "Not found".</summary>
     public void DeleteCalculated(string id)
     {
-        if (_settings.CalculatedSensors.RemoveAll(c => c.Id == id) > 0)
+        if (_settings.CalculatedSensors.Find(c => c.Id == id) is { } sensor)
         {
+            _settings.CalculatedSensors.Remove(sensor);
+            _settings.AlertRules.RemoveAll(r => r.SensorId == sensor.SensorId);
             _settings.Save();
             RebuildCalculated();
         }
@@ -231,7 +243,57 @@ public sealed partial class SensorStore : ObservableObject
     private void RebuildCalculated()
     {
         BuildCalculated();
+        NameForPickers();
         CatalogApplied?.Invoke();
+        QueueCalculated();
+    }
+
+    /// <summary>What the collector records of a calculated sensor; null when it can't (an input that is itself calculated).</summary>
+    internal CalculatedColumn? ColumnOf(CalculatedSensor sensor)
+    {
+        ArgumentNullException.ThrowIfNull(sensor);
+        SensorOverride?[] corrections = [.. sensor.Inputs.Select(_customizations.Get)];
+        var column = new CalculatedColumn(sensor.Operation, [.. sensor.Inputs], [.. corrections.Select(c => c?.Scale ?? 1)], [.. corrections.Select(c => c?.Offset ?? 0)]);
+        return column.IsValid && !sensor.Inputs.Exists(CalculatedSensor.IsCalculated) ? column : null;
+    }
+
+    /// <summary>
+    /// Sends once what is going on now is done: replacing a sensor changes its correction first and the inputs after it, and what is
+    /// in between would only start history files nobody needs.
+    /// </summary>
+    private void QueueCalculated()
+    {
+        if (_isCalculatedQueued)
+        {
+            return;
+        }
+
+        _isCalculatedQueued = true;
+        Post(() =>
+        {
+            _isCalculatedQueued = false;
+            _ = SendCalculatedAsync();
+        });
+    }
+
+    private bool _isCalculatedQueued;
+
+    /// <summary>Has the collector record the calculated sensors as they are now. It ignores what it already knows.</summary>
+    private async Task SendCalculatedAsync()
+    {
+        if (CollectorStatus is not { CalculatedHistory: true, ChangesRefused: null })
+        {
+            return;
+        }
+
+        try
+        {
+            await _client.SetCalculatedAsync([.. _settings.CalculatedSensors.Select(ColumnOf).OfType<CalculatedColumn>()]);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            // Sent again after the next connection's status.
+        }
     }
 
     /// <summary>Adds a sensor item per calculated sensor (group "Calculated") after the collector's sensors.</summary>
@@ -320,21 +382,24 @@ public sealed partial class SensorStore : ObservableObject
 
             // One reused buffer: this runs for every calculated sensor on every frame.
             _calcInputs.Clear();
+            _calcRepeated.Clear();
             foreach (var id in def.Inputs)
             {
                 _calcInputs.Add(_byId.TryGetValue(id, out var s) ? s.Value : null);
+                _calcRepeated.Add(s?.IsRepeated == true);
             }
 
-            float? value = def.Evaluate(_calcInputs) is { } v && double.IsFinite(v) ? (float)v : null;
+            var result = def.Evaluate(_calcInputs, _calcRepeated);
+            float? value = result.Value is { } v && double.IsFinite(v) ? (float)v : null;
             var (min, max) = _calcRange[i];
-            if (value is { } f)
+            if (value is { } f && result.IsRead)
             {
                 min = float.IsNaN(min) ? f : Math.Min(min, f);
                 max = float.IsNaN(max) ? f : Math.Max(max, f);
                 _calcRange[i] = (min, max);
             }
 
-            _calcItems[i].Update(value, float.IsNaN(min) ? null : min, float.IsNaN(max) ? null : max, timestampUnixMs);
+            _calcItems[i].Update(value, float.IsNaN(min) ? null : min, float.IsNaN(max) ? null : max, timestampUnixMs, result.IsRepeated);
         }
     }
 
@@ -437,7 +502,53 @@ public sealed partial class SensorStore : ObservableObject
     /// </summary>
     public string? CollectorChangesRefused => CollectorStatus?.ChangesRefused;
 
-    partial void OnCollectorStatusChanged(CollectorStatusMessage? value) => NotifyCollectorFeatures();
+    /// <summary>The last word on the switches. Kept while the connection is down, or every tile would ask for another card then.</summary>
+    private CollectorStatusMessage? _switches;
+
+    /// <summary>What isn't read because its switch is off.</summary>
+    public IReadOnlyList<SwitchedOffGroup> SwitchedOff { get; private set; } = [];
+
+    /// <param name="kind">Null for a sensor or device that isn't in the list.</param>
+    public bool IsSwitchedOff(HardwareKind hardware, SensorKind? kind = null) => SwitchFor(hardware, kind) is not null;
+
+    /// <summary>The switch that keeps it from being read, or null.</summary>
+    /// <param name="kind">Null for a sensor or device that isn't in the list.</param>
+    public SwitchedOffGroup? SwitchFor(HardwareKind hardware, SensorKind? kind = null) => SwitchedOffGroups.For(_switches, hardware, kind);
+
+    /// <summary>What to say for a device or sensor that isn't in the list: switched off, still waited for, or not found.</summary>
+    /// <param name="device">The device's short name, or null.</param>
+    public ReadingState StateOfMissing(HardwareKind hardware, string? device) =>
+        IsSwitchedOff(hardware) ? ReadingState.SwitchedOff(device)
+        : IsSettling ? ReadingState.WaitingFor(hardware)
+        : ReadingState.NotFound(device);
+
+    partial void OnCollectorStatusChanged(CollectorStatusMessage? value)
+    {
+        NotifyCollectorFeatures();
+        if (value is null)
+        {
+            return;
+        }
+
+        _switches = value;
+        var off = SwitchedOffGroups.Of(value);
+        if (!off.SequenceEqual(SwitchedOff))
+        {
+            var isOneOn = SwitchedOff.Except(off).Any();
+            SwitchedOff = off;
+            if (isOneOn)
+            {
+                StartSettling(); // the collector says so before it opens the hardware again: waited for, not missing
+            }
+
+            foreach (var item in AllItems)
+            {
+                item.SetSwitchedOff(IsSwitchedOff(item.HardwareKind, item.Kind));
+            }
+
+            OnPropertyChanged(nameof(SwitchedOff));
+        }
+    }
 
     partial void OnCollectorProtocolVersionChanged(int value) => NotifyCollectorFeatures();
 
@@ -533,7 +644,12 @@ public sealed partial class SensorStore : ObservableObject
             item.ApplyOverride(_customizations.Get(sensorId));
         }
 
+        NameForPickers();
         CustomizationApplied?.Invoke(sensorId);
+        if (sensorId is null || _settings.CalculatedSensors.Exists(c => c.Inputs.Contains(sensorId)))
+        {
+            QueueCalculated(); // an input's correction may be another one now
+        }
     }
 
     /// <summary>Once a second: blanks every sensor when the readings stopped (the next frame brings them back).</summary>
@@ -604,7 +720,7 @@ public sealed partial class SensorStore : ObservableObject
 
     internal void OnValues(ValuesMessage values)
     {
-        Interlocked.Exchange(ref _pendingValues, values);
+        _pendingValues.Put(values);
         if (Interlocked.Exchange(ref _valuesScheduled, 1) == 0)
         {
             _dispatcher.InvokeAsync(ApplyPendingValues, DispatcherPriority.Background);
@@ -614,7 +730,7 @@ public sealed partial class SensorStore : ObservableObject
     private void ApplyPendingValues()
     {
         Interlocked.Exchange(ref _valuesScheduled, 0);
-        var values = Interlocked.Exchange(ref _pendingValues, null);
+        var values = _pendingValues.Take();
         if (values is null || values.CatalogVersion != _catalogVersion)
         {
             return;
@@ -628,7 +744,7 @@ public sealed partial class SensorStore : ObservableObject
         var count = Math.Min(_ordered.Length, values.Values.Length);
         for (var i = 0; i < count; i++)
         {
-            _ordered[i].Update(values.Values[i], At(values.Min, i), At(values.Max, i), values.TimestampUnixMs);
+            _ordered[i].Update(values.Shown(i), At(values.Min, i), At(values.Max, i), values.TimestampUnixMs, values.IsRepeated(i));
         }
 
         UpdateCoreLoads(values.TimestampUnixMs);
@@ -645,7 +761,7 @@ public sealed partial class SensorStore : ObservableObject
         foreach (var (core, threads) in _coreLoads)
         {
             var shown = threads.Where(t => !t.IsHidden);
-            core.Update(CoreLoads.Busiest(shown.Select(t => t.Value)), null, CoreLoads.Busiest(shown.Select(t => t.Max)), timestampUnixMs);
+            core.Update(CoreLoads.Busiest(shown.Select(t => t.Value)), null, CoreLoads.Busiest(shown.Select(t => t.Max)), timestampUnixMs, threads.Any(t => t.IsRepeated));
         }
     }
 
@@ -691,6 +807,7 @@ public sealed partial class SensorStore : ObservableObject
             }
 
             _seen[item.Id] = item;
+            item.SetSwitchedOff(IsSwitchedOff(item.HardwareKind, item.Kind));
             item.SetSettling(IsSettling);
         }
 
@@ -720,6 +837,11 @@ public sealed partial class SensorStore : ObservableObject
         }
 
         _customizations.RecordHardware(items); // first: it takes the names from before this list
+        if (!AppMode.IsReplay) // each replay is of another PC
+        {
+            _customizations.RecordSwapped(items, _settings);
+        }
+
         _customizations.RecordKnown(items);
         MotherboardName = catalog.Hardware.FirstOrDefault(h => h.Kind == HardwareKind.Motherboard)?.Name;
 
@@ -746,6 +868,7 @@ public sealed partial class SensorStore : ObservableObject
             .GroupBy(h => h.Id, StringComparer.Ordinal)
             .Select(g => g.First())
             .Select(h => new ScreenTarget(h.Id, h.Name, h.Screen!.Width, h.Screen.Height))];
+        NameForPickers();
         CatalogApplied?.Invoke();
         _ = BackfillHistoryAsync(catalog.Version, items);
     }
@@ -772,7 +895,29 @@ public sealed partial class SensorStore : ObservableObject
         var installed = await Task.Run(() => MemoryModules.All);
         if (Themes.SkinManager.NewLook && NameSticks(installed))
         {
+            NameForPickers();
             CustomizationApplied?.Invoke(null); // tiles and lists took the names over already
+        }
+    }
+
+    /// <summary>
+    /// The names in the lists to choose from (<see cref="SensorItem.PickerName"/>). Hidden sensors aren't in them, so none is told
+    /// apart from those. The classic look keeps the plain names.
+    /// </summary>
+    private void NameForPickers()
+    {
+        var shown = Sensors.Where(s => !s.IsHidden).ToList();
+        var names = Themes.SkinManager.NewLook
+            ? SensorNames.Distinct(shown.Select(s => (s.ListName, s.Kind, s.HardwareId)))
+            : [.. shown.Select(s => s.Name)];
+        foreach (var (sensor, name) in shown.Zip(names))
+        {
+            sensor.PickerName = name;
+        }
+
+        foreach (var sensor in Sensors.Where(s => s.IsHidden))
+        {
+            sensor.PickerName = sensor.ListName;
         }
     }
 
@@ -823,7 +968,8 @@ public sealed partial class SensorStore : ObservableObject
 
             for (var i = 0; i < batch.Length && i < response.Values.Length; i++)
             {
-                batch[i].History.Backfill(response.TimestampsUnixMs, batch[i].CorrectRaw(response.Values[i]));
+                var (times, raw) = Core.History.HistoryGaps.WithoutShortMisses(response.TimestampsUnixMs, response.Values[i]);
+                batch[i].History.Backfill(times, batch[i].CorrectRaw(raw));
                 batch[i].FindTimes();
             }
         }

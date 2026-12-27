@@ -27,6 +27,7 @@ public sealed class CoolerRestartViewModelTests : IDisposable
 
     public void Dispose()
     {
+        _model.Dispose();
         _client.Dispose();
         AppSettings.UseDirectory(_previous);
         if (Directory.Exists(_folder))

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
@@ -147,13 +148,103 @@ public class DisplayStatesTests
         Assert.True(along > 155, $"{along:0}: {wing}");
     }
 
-    /// <summary>Only the coolant's red is cut short: any other zone goes to its end.</summary>
-    [Fact]
-    public void TheRingsZones_LeaveNoGap()
+    /// <summary>
+    /// The coolant's bar ends at 60 °C, further up only for a limit close to that, and its last zone goes on to the end. The
+    /// bar is 448 wide from 16 to 464.
+    /// </summary>
+    [Theory]
+    [InlineData(45d, 50d, "60", 352d, 389.33)]
+    [InlineData(45d, 55d, "60", 352d, 426.67)]
+    [InlineData(50d, 60d, "70", 336d, 400d)]
+    [InlineData(50d, 80d, "90", 264.89, 414.22)]
+    [InlineData(90d, 97d, "100", 419.2, 450.56)]
+    [InlineData(45d, null, "60", 352d, null)]
+    [InlineData(null, 65d, "70", null, 432d)]
+    [InlineData(null, null, "60", null, null)]
+    [InlineData(45d, 105d, "110", 199.27, 443.64)] // the scale of every other place, which already ends above the limit
+    public void TheRingsCoolant_EndsSoonAfterItsLimits(double? warning, double? critical, string end, double? amber, double? red)
     {
-        // The bar is 448 wide from 16 on: the warning zone goes from 240 to 374.4.
-        var svg = SvgArtCanvas.Draw(ArtDesigns.All.First(d => d.Id == "colour-ring"), With(coolant: 30, warning: 50, critical: 80));
-        Assert.Contains(svg.Split('\n'), l => l.Contains("M240 ", StringComparison.Ordinal) && l.Contains("L374.4 ", StringComparison.Ordinal));
+        var (zones, _, unit) = CoolantBar(With(coolant: 30, warning: warning, critical: critical));
+        Assert.Equal($"/ {end} °C", unit);
+        var expected = new List<(double, double)>();
+        if (amber is { } a)
+        {
+            expected.Add((a, red ?? 464));
+        }
+
+        if (red is { } r)
+        {
+            expected.Add((r, 464));
+        }
+
+        Assert.Equal(expected.Count, zones.Count);
+        Assert.All(expected.Zip(zones), z => Assert.True(Math.Abs(z.First.Item1 - z.Second.From) < 0.1 && Math.Abs(z.First.Item2 - z.Second.To) < 0.1, $"{z}"));
+    }
+
+    [Theory]
+    [InlineData(30, TemperatureUnit.Celsius, 224, "30", "/ 60 °C")]
+    [InlineData(60, TemperatureUnit.Celsius, 448, "60", "/ 60 °C")]
+    [InlineData(72, TemperatureUnit.Celsius, 448, "72", "/ 60 °C")] // full, and the number goes on
+    [InlineData(30, TemperatureUnit.Fahrenheit, 224, "86", "/ 140 °F")]
+    [InlineData(72, TemperatureUnit.Fahrenheit, 448, "162", "/ 140 °F")]
+    public void TheRingsCoolant_FillsUpToSixty(double coolant, TemperatureUnit unit, double length, string number, string end)
+    {
+        var model = With(coolant: coolant, unit: unit);
+        var bar = CoolantBar(model);
+        Assert.Equal((length, end), (Math.Round(bar.Filled, 1), bar.End));
+        Assert.Contains(number, Ring(model).Texts.Select(t => t.Text));
+    }
+
+    /// <summary>The ring and the graphics card keep their 100, and so does the coolant on the other display of SpaceDeck's own.</summary>
+    [Fact]
+    public void OnlyTheRingsCoolant_HasAShorterScale()
+    {
+        var model = With(coolant: 30);
+        Assert.Equal(["100", "/ 100 °C", "/ 60 °C"], Ring(model).Texts.Select(t => t.Text).Where(t => t is "100" or "/ 100 °C" or "/ 60 °C"));
+        var grey = SvgArtCanvas.DrawOn(new SvgArtCanvas(), ArtDesigns.All.First(d => d.Id == "grey-ring"), model).Texts.Select(t => t.Text).ToList();
+        Assert.Equal(3, grey.Count(t => t == "100"));
+        Assert.DoesNotContain("60", grey);
+    }
+
+    /// <summary>Without a processor's or graphics card's sensor the coolant is the ring itself: red from 50 of 60, not from 50 of 100.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheCoolantAsTheRing_EndsAtSixtyToo(bool hasPump)
+    {
+        PumpDisplayReading Of(string name, SensorKind kind, double value, AlertRule? rule) => new(new ReadingFacts(name, kind, HardwareKind.Cooler, name) { Rule = rule, Maximum = kind == SensorKind.Fan ? 3620 : null }, value, value);
+        var ring = Ring(ArtModel.Example with
+        {
+            Readings = PumpDisplayModel.Of(null, null, Of("Coolant", SensorKind.Temperature, 30, new() { WarningAbove = 45, CriticalAbove = 50 }),
+                hasPump ? Of("Pump", SensorKind.Fan, 2910, null) : null, culture: CultureInfo.GetCultureInfo("en-US"))!,
+        });
+        var texts = ring.Texts.Select(t => t.Text).ToList();
+        Assert.Contains("30", texts);
+        Assert.Contains("60", texts);
+        Assert.DoesNotContain("100", texts);
+
+        // The thin line of a zone, 157 from the middle (240, 177); the ring goes from 165° over 210°.
+        var starts = Regex.Matches(ring.ToSvg(), @"d=""M([0-9.]+)[ ,]([0-9.]+)C").Select(m => (X: double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), Y: double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)))
+            .Where(p => Math.Abs(Math.Sqrt(((p.X - 240) * (p.X - 240)) + ((p.Y - 177) * (p.Y - 177))) - 157) < 0.1).ToList();
+        Assert.Equal(2, starts.Count);
+        foreach (var (share, start) in new[] { 45 / 60d, 50 / 60d }.Zip(starts))
+        {
+            var angle = (165 + (210 * share)) * Math.PI / 180;
+            Assert.Equal(240 + (157 * Math.Cos(angle)), start.X, 0.1);
+            Assert.Equal(177 + (157 * Math.Sin(angle)), start.Y, 0.1);
+        }
+    }
+
+    private static SvgArtCanvas Ring(ArtModel m) => SvgArtCanvas.DrawOn(new SvgArtCanvas(), ArtDesigns.All.First(d => d.Id == "colour-ring"), m);
+
+    /// <summary>What stands in the coolant's bar, the second of three: its top is at 385, a zone's edge is 5 high and the bar 14.</summary>
+    private static (List<(double From, double To)> Zones, double Filled, string End) CoolantBar(ArtModel m)
+    {
+        var canvas = Ring(m);
+        List<(double From, double To)> Pieces(int bottom) => [.. Regex.Matches(canvas.ToSvg(), $"d=\"M([0-9.]+) 385L([0-9.]+) 385L[0-9.]+ {bottom}L")
+            .Select(p => (double.Parse(p.Groups[1].Value, CultureInfo.InvariantCulture), double.Parse(p.Groups[2].Value, CultureInfo.InvariantCulture)))];
+        var filled = Pieces(399).Where(p => p.From == 16).ElementAt(1); // the first is the empty bar
+        return ([.. Pieces(390).Where(p => p.To - p.From > 3.01)], filled.To - filled.From, canvas.Texts.Where(t => t.Text.StartsWith("/ ", StringComparison.Ordinal)).ElementAt(1).Text);
     }
 
     [Fact]

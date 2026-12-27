@@ -227,7 +227,7 @@ public sealed class PipeAccessTests : IAsyncLifetime
         Assert.Equal(Refusal, first.ChangesRefused);
         Assert.Null(first.ConfigError);
 
-        await FrameCodec.WriteAsync(pipe, new SetConfigRequest(900, true, null, Persist: true), timeout.Token);
+        await FrameCodec.WriteAsync(pipe, new SetConfigRequest(900, true, null, Persist: true, MemoryTemperaturesEnabled: false, GpuEnabled: false), timeout.Token);
         var answer = await ReadStatusAsync(pipe, s => s.ConfigError is not null, timeout.Token);
         Assert.Equal(Refusal, answer.ConfigError);
         Assert.Equal(Refusal, answer.ChangesRefused);
@@ -237,6 +237,7 @@ public sealed class PipeAccessTests : IAsyncLifetime
         await PipeEndToEndTests.WaitForPollsAsync(_hub, 2, timeout.Token); // a queued change would have been applied
         Assert.Equal(250, _hub.PollIntervalMs);
         Assert.False(_hub.CollectorStatus?.StorageEnabled);
+        Assert.True(_hub.CollectorStatus is { MemoryTemperaturesEnabled: true, GpuEnabled: true });
     }
 
     [Fact]

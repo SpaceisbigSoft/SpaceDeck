@@ -243,7 +243,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         ? (_store.IsStale ? $"{NoReadingsText}. " : "") + "Something needs fixing before SpaceDeck can show everything."
         : _store.LastUpdate is null
         ? "Starting: waiting for the first readings."
-        : Readings()?.Summary(hasOtherWarnings: Checks.Any(c => c.State == DiagnosticState.Warning && c.Title != _readingTitles[0] && c.Title != _readingTitles[1])) is { } missing
+        : MissingSummary is { } missing
             ? Themes.LookWords.Of(missing)
         : Checks.Any(c => c.State == DiagnosticState.Warning)
             ? "SpaceDeck works; a few things could be better."
@@ -251,6 +251,17 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             ? "SpaceDeck works; the lines below say which readings are missing or need attention."
         : Readings() is null ? "SpaceDeck is connected; no sensors yet."
             : "Everything is set up.";
+
+    /// <summary>What isn't read, and what has failed; null when neither.</summary>
+    private string? MissingSummary
+    {
+        get
+        {
+            var hasFailed = SourceWords.Summary(null, _store.SourceStatuses) is not null; // named, so not "a few other things" as well
+            var hasOthers = !hasFailed && Checks.Any(c => c.State == DiagnosticState.Warning && c.Title != _readingTitles[0] && c.Title != _readingTitles[1]);
+            return SourceWords.Summary(Readings()?.Summary(hasOthers), _store.SourceStatuses);
+        }
+    }
 
     private static readonly string[] _readingTitles = [.. new SetupReadings(true, true, false, false).Lines(canRestart: false).Select(l => l.Title)];
 
@@ -260,10 +271,13 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     /// <summary>The checklist's button to the switch for USB fan and cooler controllers (new look).</summary>
     public event Action? ControllersSwitchWanted;
 
+    /// <summary>The checklist's button to what is switched off (new look), with the key of the first of these rows.</summary>
+    public event Action<string>? GroupSwitchWanted;
+
     [RelayCommand]
     public void Refresh()
     {
-        List<DiagnosticCheck> fresh = [CheckPawnIo(), CheckCollectorService(), CheckConnection(), .. CheckSources(), CheckSensors(), .. CheckReadings(), CheckFanControl(), .. CheckControllers(),
+        List<DiagnosticCheck> fresh = [CheckPawnIo(), CheckCollectorService(), CheckConnection(), .. CheckSources(), CheckSensors(), .. CheckReadings(), .. CheckSwitchedOff(), CheckFanControl(), .. CheckControllers(),
             .. CheckUpdates(), CheckVersions()];
 
         // Update rows in place and only when they changed, so a button isn't replaced under the mouse.
@@ -592,6 +606,13 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             : new DiagnosticCheck("Connection", DiagnosticState.Info, $"Connected to collector {version} (app {AppVersion}).");
     }
 
+    /// <summary>FanControl's Lian Li plugin, as the collector names it; also how its sensors' ids begin.</summary>
+    private const string CoolerSourceName = "lianli";
+
+    /// <summary>The plugin's cooler is in the sensor list, or was on this PC before: the service forgets it when it restarts.</summary>
+    private bool HasHadCooler => _store.Hardware.Any(h => h.Source == CoolerSourceName)
+        || _store.Customizations.KnownSensors.Keys.Any(id => id.StartsWith(CoolerSourceName + ":", StringComparison.Ordinal));
+
     private IEnumerable<DiagnosticCheck> CheckSources()
     {
         foreach (var source in _store.SourceStatuses)
@@ -619,6 +640,13 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
                 continue;
             }
 
+            if (source is { Source: CoolerSourceName, Status: SourceStatus.DeviceNotFound } && !HasHadCooler)
+            {
+                continue; // most PCs have no such cooler: a plugin they don't need is nothing to put right
+            }
+
+            var title = Themes.LookWords.Pick($"Sensor source: {source.Source}", SourceWords.Title(source.Source));
+
             // A GPU reader that is down, backing off, found no GPU or reads frozen values: reopening is the fix.
             var isGpu = source.Source == GpuSourceName;
             var restart = isGpu && CanRestartSensors ? RestartSensorsCommand : null;
@@ -626,26 +654,26 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             {
                 case SourceStatus.Ok when source.Message is { Length: > 0 } note && source.Source == MainSourceName:
                     // It reads, but not everything: the message says what is missing (0.3.0).
-                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Info, note);
+                    yield return new DiagnosticCheck(title, DiagnosticState.Info, note);
                     break;
                 case SourceStatus.Ok when isGpu && source.Message is { } note:
-                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Info, note,
+                    yield return new DiagnosticCheck(title, DiagnosticState.Info, note,
                         restart is null ? null : "Restart sensors", restart);
                     break;
                 case SourceStatus.Ok when HasNoReadings:
-                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Info, "Reports no problem, but no readings arrive.");
+                    yield return new DiagnosticCheck(title, DiagnosticState.Info, "Reports no problem, but no readings arrive.");
                     break;
                 case SourceStatus.Ok:
-                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Ok, "Reading hardware normally.");
+                    yield return new DiagnosticCheck(title, DiagnosticState.Ok, "Reading hardware normally.");
                     break;
                 case SourceStatus.NotElevated:
-                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Error,
+                    yield return new DiagnosticCheck(title, DiagnosticState.Error,
                         source.Message ?? "The collector isn't running as administrator, so many sensors are missing. Install it as a service, or start it from an elevated terminal.");
                     break;
                 case SourceStatus.DriverMissing:
                     break; // covered by the PawnIO check
                 default:
-                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Warning, source.Message ?? source.Status.ToString(),
+                    yield return new DiagnosticCheck(title, DiagnosticState.Warning, source.Message ?? source.Status.ToString(),
                         restart is null ? null : "Restart sensors", restart);
                     break;
             }
@@ -692,9 +720,12 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             return null;
         }
 
+        // Framework's PCs have their fans on the embedded controller and no other chip. On ASUS boards that one has only a few more.
+        var isFramework = _store.MotherboardName?.StartsWith("Framework", StringComparison.OrdinalIgnoreCase) == true;
         return new SetupReadings(
             CpuTemperature: _store.Sensors.Any(s => s is { HardwareKind: HardwareKind.Cpu, Kind: SensorKind.Temperature } && RealReading.IsProcessorTemperature(s.RawValue)),
-            BoardChip: _store.Sensors.Any(s => s is { HardwareKind: HardwareKind.SuperIo, Kind: SensorKind.Voltage or SensorKind.Fan } && RealReading.Is(s.RawValue)),
+            BoardChip: _store.Sensors.Any(s => (s.HardwareKind == HardwareKind.SuperIo || (s.HardwareKind == HardwareKind.EmbeddedController && isFramework))
+                && s.Kind is SensorKind.Voltage or SensorKind.Fan && RealReading.Is(s.RawValue)),
             HasBattery: _store.Sensors.Any(s => s.HardwareKind == HardwareKind.Battery),
             DriverMissing: _store.SourceStatuses.Any(s => s.Status == SourceStatus.DriverMissing));
     }
@@ -707,6 +738,18 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             yield return new DiagnosticCheck(line.Title,
                 line.Level switch { SetupLevel.Ok => DiagnosticState.Ok, SetupLevel.Note => DiagnosticState.Info, _ => DiagnosticState.Warning },
                 line.Detail, restarts ? "Restart sensors" : null, restarts ? RestartSensorsCommand : null);
+        }
+    }
+
+    /// <summary>What isn't read because its switch is off: drives are at first, which nobody would guess from a list without them.</summary>
+    private IEnumerable<DiagnosticCheck> CheckSwitchedOff()
+    {
+        if (!AppMode.IsReplay && SwitchedOffGroups.Of(_store.CollectorStatus) is { Count: > 0 } off)
+        {
+            var newLook = Themes.SkinManager.NewLook; // the classic Settings page can't be opened at one switch
+            yield return new DiagnosticCheck("Switched off", DiagnosticState.Info,
+                SwitchedOffGroups.Text(off) + (newLook ? "" : " The switches are in Settings."),
+                newLook ? "Show the switches" : null, newLook ? new RelayCommand(() => GroupSwitchWanted?.Invoke(off[0].Key)) : null);
         }
     }
 
@@ -841,9 +884,11 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         sb.AppendLine($"Collector {_store.ServerVersion ?? "not connected"} (protocol {_store.CollectorProtocolVersion}) · {_store.ConnectionState}");
         if (_store.CollectorStatus is { } s)
         {
-            sb.AppendLine($"Collector: {(s.IsService ? "service" : "terminal")}, {(s.IsElevated ? "admin" : "not admin")}, every {s.PollIntervalMs} ms, storage {s.StorageEnabled}, network {s.NetworkEnabled}, controllers {s.ControllersEnabled}");
+            sb.AppendLine($"Collector: {(s.IsService ? "service" : "terminal")}, {(s.IsElevated ? "admin" : "not admin")}, every {s.PollIntervalMs} ms, storage {s.StorageEnabled}, network {s.NetworkEnabled}, controllers {s.ControllersEnabled}, memory temperatures {s.MemoryTemperaturesEnabled?.ToString() ?? "unknown"}, graphics cards {s.GpuEnabled?.ToString() ?? "unknown"}");
         }
 
+        // The checks name the sources in plain words; who reads this report goes by their short names.
+        sb.AppendLine($"Sensor sources: {string.Join(", ", _store.SourceStatuses.Select(source => $"{source.Source} {source.Status}"))}");
         foreach (var check in Checks)
         {
             sb.AppendLine($"[{check.StateText}] {check.Title}: {check.Detail}");
@@ -862,6 +907,8 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             Windows = Environment.OSVersion.Version.ToString(),
             PawnIo = PawnIoVersion(),
             Board = _store.MotherboardName,
+            // Why a kind of sensor can be missing below; null when the collector hasn't said.
+            SwitchedOff = _store.CollectorStatus is { } status ? SwitchedOffGroups.Of(status).Select(g => g.Name) : null,
             // What Windows lists (PC and BIOS, CPU, graphics cards, drives, monitors, USB coolers and hubs), no serials.
             Detected = HardwareInventory.Collect(),
             // Calculated sensors are this app's own (recreated from settings), so they're left out.

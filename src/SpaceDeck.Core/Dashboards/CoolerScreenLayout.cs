@@ -5,7 +5,9 @@ namespace SpaceDeck.Core.Dashboards;
 
 /// <summary>What the cooler screen layout needs to know about a sensor (the app maps its live sensors to this).</summary>
 /// <param name="OriginalName">The name the hardware reports (never the user's rename), so the picks recognize it.</param>
-public sealed record ScreenSensor(string Id, string HardwareId, HardwareKind HardwareKind, SensorKind Kind, string OriginalName, bool IsAdvanced);
+/// <param name="HardwareName">Tells a graphics card from graphics in the processor.</param>
+/// <param name="ShownName">The user's own name, or the one shown (<see cref="PumpNames.IsPump"/>).</param>
+public sealed record ScreenSensor(string Id, string HardwareId, HardwareKind HardwareKind, SensorKind Kind, string OriginalName, bool IsAdvanced, string HardwareName = "", string? ShownName = null);
 
 /// <summary>The readings the built-in cooler screen layout shows, most important first; any may be missing.</summary>
 public sealed record CoolerScreenPicks(ScreenSensor? Cpu, ScreenSensor? Gpu, ScreenSensor? Coolant, ScreenSensor? Pump);
@@ -25,6 +27,9 @@ public static class CoolerScreenLayout
 
     public static IReadOnlyList<string> GpuTemperatureNames { get; } = ["GPU Core", "GPU Temperature", "GPU Edge"];
 
+    /// <summary>The graphics chip's own temperature, not that of its memory or its voltage converters.</summary>
+    public static bool IsGpuTemperature(string name) => GpuTemperatureNames.Contains(name, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Picks the readings by original name and kind: the CPU and (discrete first) GPU temperature as on the main
     /// dashboard; coolant and pump from the cooler with the screen when it has them, else from any hardware.
@@ -33,23 +38,18 @@ public static class CoolerScreenLayout
     {
         ArgumentNullException.ThrowIfNull(sensors);
         var cooler = sensors.Where(s => s.HardwareId == coolerHardwareId).ToList();
-        var gpu = sensors.Where(s => s.HardwareKind == HardwareKind.Gpu)
-            .GroupBy(s => s.HardwareId)
-            .OrderByDescending(g => g.Any(s => s.Kind == SensorKind.Temperature))
-            .ThenByDescending(g => g.Count())
-            .Select(g => g.ToList())
-            .FirstOrDefault() ?? [];
+        var gpu = GpuOrder.MainFirst(sensors.Where(s => s.HardwareKind == HardwareKind.Gpu), s => new GpuSensor(s.HardwareId, s.HardwareName, s.Kind, s.OriginalName)).FirstOrDefault() ?? [];
 
         var coolant = cooler.FirstOrDefault(s => s.Kind == SensorKind.Temperature && Has(s, "Coolant"))
             ?? cooler.FirstOrDefault(IsCoolant) // never just any temperature of the cooler: it may not be the liquid's
             ?? sensors.FirstOrDefault(s => s.Kind == SensorKind.Temperature && Has(s, "Coolant"))
             ?? sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Cooler && IsCoolant(s));
-        var pump = cooler.FirstOrDefault(s => s.Kind == SensorKind.Fan && Has(s, "Pump"))
-            ?? sensors.FirstOrDefault(s => s.Kind == SensorKind.Fan && Has(s, "Pump"));
+        var pump = cooler.FirstOrDefault(IsPump)
+            ?? sensors.FirstOrDefault(IsPump);
 
         return new CoolerScreenPicks(
             PickNamed(sensors, HardwareKind.Cpu, SensorKind.Temperature, CpuTemperatureNames),
-            PickNamed(gpu, HardwareKind.Gpu, SensorKind.Temperature, GpuTemperatureNames),
+            PickNamed([.. gpu.Where(s => IsGpuTemperature(s.OriginalName))], HardwareKind.Gpu, SensorKind.Temperature, GpuTemperatureNames),
             coolant,
             pump);
     }
@@ -142,9 +142,11 @@ public static class CoolerScreenLayout
 
     private static bool IsCoolant(ScreenSensor sensor) => StatusNames.IsCoolant(sensor.Kind, sensor.OriginalName);
 
+    private static bool IsPump(ScreenSensor sensor) => sensor.Kind == SensorKind.Fan && PumpNames.IsPump(sensor.OriginalName, sensor.ShownName);
+
     private static bool Has(ScreenSensor sensor, string text) => sensor.OriginalName.Contains(text, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The first sensor matching a name in order; otherwise any non-advanced one of that kind.</summary>
+    /// <summary>The first sensor matching a name in order; otherwise any non-advanced one of that kind that isn't another part's.</summary>
     private static ScreenSensor? PickNamed(IReadOnlyList<ScreenSensor> sensors, HardwareKind hardware, SensorKind kind, IReadOnlyList<string> names)
     {
         foreach (var name in names)
@@ -155,6 +157,7 @@ public static class CoolerScreenLayout
             }
         }
 
-        return sensors.FirstOrDefault(s => s.HardwareKind == hardware && s.Kind == kind && !s.IsAdvanced);
+        return sensors.FirstOrDefault(s => s.HardwareKind == hardware && s.Kind == kind && !s.IsAdvanced
+            && !(hardware == HardwareKind.Cpu && CpuTemperatures.IsOtherPart(s.OriginalName)));
     }
 }

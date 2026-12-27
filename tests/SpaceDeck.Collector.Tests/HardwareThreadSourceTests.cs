@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using SpaceDeck.Collector.Polling;
 using SpaceDeck.Core.Model;
@@ -75,9 +76,10 @@ public sealed class HardwareThreadSourceTests : IDisposable
     }
 
     [Fact]
-    public void OldValues_AreShownForTwoSecondsAtMost_AndMarkedAsRepeated()
+    public void OldValues_AreShownForEightSecondsAtMost_AndMarkedAsRepeated()
     {
-        Assert.Equal(TimeSpan.FromSeconds(2), HardwareThreadSource.DefaultHold);
+        Assert.Equal(TimeSpan.FromSeconds(8), HardwareThreadSource.DefaultHold);
+        Assert.True(HardwareThreadSource.DefaultHold < HardwareThreadSource.ToldAfter); // no numbers of a device said not to answer
         _source.Update();
         Values();
         Assert.False(_source.IsRepeating);
@@ -86,6 +88,12 @@ public sealed class HardwareThreadSourceTests : IDisposable
         _source.Update();
         Assert.Equal([1f], Values());
         Assert.True(_source.IsRepeating); // no proof that the pump turns now
+        Assert.False(_source.IsRepeatingLong);
+
+        _time.Advance(TimeSpan.FromSeconds(2));
+        Values();
+        Assert.True(_source.IsRepeating);
+        Assert.True(_source.IsRepeatingLong); // 0.3.0 blanked here
 
         _time.Advance(TimeSpan.FromSeconds(3));
         _source.Update();
@@ -382,9 +390,102 @@ public sealed class HardwareThreadSourceTests : IDisposable
         Assert.True(inner.Disposed);
     }
 
+    /// <summary>2026-12-26 00:00:18: the log couldn't tell a late read from a poll thread that stood still itself.</summary>
+    [Fact]
+    public void AWaitThatOverruns_IsLogged()
+    {
+        var log = new Lines();
+        var inner = new BlockingSource();
+        using var source = new HardwareThreadSource(inner, log, _time, wait: TimeSpan.FromMilliseconds(100));
+        source.Open();
+        inner.Gate.Reset();
+        source.Update();
+        Assert.Empty(log.Texts);
+
+        inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !source.IsBusy, TimeSpan.FromSeconds(5)));
+        inner.OnUpdate = () => _time.Advance(TimeSpan.FromSeconds(6.5));
+        source.Update();
+        Assert.StartsWith("The poll waited 6.5 s for the hardware read instead of 0.1 s", Assert.Single(log.Texts), StringComparison.Ordinal);
+
+        for (var i = 0; i < 2 * HardwareThreadSource.OverrunLinesPerHour; i++)
+        {
+            source.Update();
+        }
+
+        Assert.Equal(HardwareThreadSource.OverrunLinesPerHour, log.Texts.Count);
+        _time.Advance(TimeSpan.FromHours(1));
+        source.Update();
+        Assert.Equal("21 more polls that waited too long in the last hour weren't logged.", log.Texts[^2]);
+    }
+
+    [Fact]
+    public void AWaitThePcSleptThrough_IsNotLogged()
+    {
+        var log = new Lines();
+        var inner = new BlockingSource();
+        var asleep = TimeSpan.Zero;
+        using var source = new HardwareThreadSource(inner, log, _time, wait: TimeSpan.FromMilliseconds(100), sleepClock: () => asleep);
+        source.Open();
+        inner.OnUpdate = () =>
+        {
+            asleep += TimeSpan.FromSeconds(20);
+            _time.Advance(TimeSpan.FromSeconds(20));
+        };
+        source.Update();
+        inner.OnUpdate = () => _time.Advance(TimeSpan.FromHours(8)); // one Windows doesn't tell of
+        source.Update();
+        Assert.Empty(log.Texts);
+    }
+
+    private sealed class Lines : ILogger
+    {
+        public List<string> Texts { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Texts.Add(formatter(state, exception));
+    }
+
+    [Fact]
+    public void Clues_NameTheProcessorsAndTheBusiestProgram()
+    {
+        var trace = new PollTrace(_time);
+        var clues = new StuckReadClues(TimeProvider.System);
+        var lateClues = new StuckReadClues(_time);
+        trace.Begin("lhm.update");
+        lateClues.Look(trace.Current!, () => 3); // a read always is on some processor: not late yet
+        Assert.Equal("", lateClues.Take());
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        lateClues.Look(trace.Current!, () => 8);
+        lateClues.Look(trace.Current!, () => null);
+        lateClues.Look(trace.Current!, () => 10);
+        Assert.Equal(" Seen tied to processor 8, 10.", lateClues.Take());
+        Assert.Equal("", lateClues.Take());
+
+        clues.StartCounting();
+        using var me = System.Diagnostics.Process.GetCurrentProcess();
+        var before = me.TotalProcessorTime;
+        while (me.TotalProcessorTime - before < TimeSpan.FromSeconds(0.5))
+        {
+            me.Refresh();
+        }
+
+        var text = clues.Take();
+        Assert.Contains("Most processor time in the last", text, StringComparison.Ordinal);
+        Assert.Contains("(priority ", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ThreadProbe_NeverThrows()
     {
+        Assert.Null(ThreadProbe.OnlyProcessor(0));
+        Assert.Null(ThreadProbe.OnlyProcessor(int.MaxValue));
         Assert.Equal("thread state unknown", ThreadProbe.Describe(0));
         Assert.NotNull(ThreadProbe.Describe(int.MaxValue));
     }
@@ -418,6 +519,8 @@ public sealed class HardwareThreadSourceTests : IDisposable
 
         public volatile bool Reopen;
 
+        public Action? OnUpdate { get; set; }
+
         public bool WantsReopen => Reopen;
 
         public string Name => "fake";
@@ -447,6 +550,7 @@ public sealed class HardwareThreadSourceTests : IDisposable
             Record();
             Interlocked.Increment(ref Updates);
             Gate.Wait();
+            OnUpdate?.Invoke();
             if (Fail)
             {
                 throw new InvalidOperationException("device gone");

@@ -196,7 +196,9 @@ public sealed record PumpDisplayModel
 
         var isCritical = shown.State == PumpDisplayState.Critical;
         var (above, below) = isCritical ? (rule.CriticalAbove, rule.CriticalBelow) : (rule.WarningAbove, rule.WarningBelow);
-        var isAbove = reading.Value >= above;
+
+        // The nearer one: the reading may be just back inside it, while its mark still stands.
+        var isAbove = above is { } high && (below is not { } low || Math.Abs(reading.Value!.Value - high) <= Math.Abs(reading.Value.Value - low));
         if ((isAbove ? above : below) is not { } limit)
         {
             return null;

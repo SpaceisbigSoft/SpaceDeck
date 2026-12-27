@@ -233,7 +233,7 @@ function openStream() {
     values = frame.v; bars = frame.b || {}; latest = frame.t;
     for (const id in history) {
       const h = history[id], x = values[id];
-      if (!x) continue;
+      if (!x || x[5]) continue; // shown again because a read is late: no reading, so no point
       h.t.push(frame.t); h.v.push(x[0]);
       if (h.t.length > MAX_POINTS) { h.t.shift(); h.v.shift(); }
     }
@@ -310,8 +310,9 @@ function showNoData(since, status) {
   ended = true;
   for (const id in bars) for (const b of bars[id]) {
     b[0] = 0; b[1] = null; b[7] = ""; // state, position, words for the state
-    if (b[8] !== "Not found") b[8] = b[9] = null; // "0 RPM, stopped" is old too
+    if (b[8] !== "Not found" && b[8] !== "Switched off") b[8] = b[9] = null; // "0 RPM, stopped" is old too
   }
+  held = {};
   for (const id in values) values[id] = [null, "–", 0, values[id][3], values[id][4]];
   for (const id in history) { const h = history[id]; if (h.v.length && h.v.at(-1) != null) { h.t.push(h.t.at(-1) + 1); h.v.push(null); } }
   const at = new Date(since);
@@ -396,7 +397,7 @@ function renderTabs() {
   const tabs = $("#tabs"); tabs.replaceChildren();
   for (const d of state.dashboards) {
     const b = el("button", "tab" + (d.id === current ? " on" : ""), d.name);
-    b.onclick = () => { current = d.id; localStorage.setItem("sd.dashboard", d.id); renderTabs(); render(); };
+    b.onclick = () => { current = d.id; held = {}; localStorage.setItem("sd.dashboard", d.id); renderTabs(); render(); };
     tabs.append(b);
   }
 }
@@ -435,13 +436,16 @@ function columns() {
   return Math.max(2, Math.min(12, Math.floor((w + 12) / 86)));
 }
 
+// Only a line of text here, so no screenful of nothing around it.
+const rowsOf = t => t.type === "Devices" ? Math.min(t.rowSpan, 2) : t.rowSpan;
+
 function place(tiles, cols) {
   const sorted = [...tiles].sort((a, b) => a.row - b.row || a.col - b.col);
-  if (cols >= 12) return sorted.map(t => ({ t, c: t.col, r: t.row, w: t.colSpan, h: t.rowSpan }));
+  if (cols >= 12) return sorted.map(t => ({ t, c: t.col, r: t.row, w: t.colSpan, h: rowsOf(t) }));
   const used = []; const free = (r, c, w, h) => { for (let y = r; y < r + h; y++) for (let x = c; x < c + w; x++) if (used[y]?.[x]) return false; return true; };
   return sorted.map(t => {
     // Phones: one tile per row, full width; tablets: the tile's own width (clipped).
-    const w = cols <= 6 ? cols : Math.min(t.colSpan, cols), h = t.rowSpan;
+    const w = cols <= 6 ? cols : Math.min(t.colSpan, cols), h = rowsOf(t);
     for (let r = 0; ; r++) for (let c = 0; c + w <= cols; c++) if (free(r, c, w, h)) {
       for (let y = r; y < r + h; y++) { used[y] = used[y] || []; for (let x = c; x < c + w; x++) used[y][x] = true; }
       return { t, c, r, w, h };
@@ -479,11 +483,24 @@ const split = (t) => { const i = t.lastIndexOf(" "); return i < 0 ? [t, ""] : [t
 const fixed = (v, digits) => v.toFixed(digits).replace(".", state?.dec || ".");
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
+// A tile's own limits: past one at once, back when clearly back, or 10 s after
+// the last reading that was past it, as on the PC (HeldMark). A repeated value (x[5]) doesn't start those over.
+let held = {};
 function level(spec, id) {
   const x = V(id); if (!x) return 0;
   if (spec.warning == null && spec.critical == null) return x[2];
   if (x[0] == null) return 0;
-  return spec.critical != null && x[0] >= spec.critical ? 2 : spec.warning != null && x[0] >= spec.warning ? 1 : 0;
+  const from = (limit, share) => limit != null && x[0] >= limit - (share && Math.max(Math.abs(limit) * share, 0.01));
+  const at = (share) => from(spec.critical, share) ? 2 : from(spec.warning, share) ? 1 : 0;
+  const key = [spec.id, id, spec.warning, spec.critical].join("|"), now = at(0), t = latest;
+  const p = held[key] ??= { level: now, seen: t, warning: t, critical: t };
+  if (t < p.seen) p.seen = p.warning = p.critical = t; // the clock was set back
+  const isLongAgo = t - p.seen > 30000;
+  if (!x[5]) { p.seen = t; if (now >= 1) p.warning = t; if (now === 2) p.critical = t; }
+  let l = isLongAgo || now >= p.level ? now : Math.min(p.level, at(0.02));
+  if (l === 2 && t - p.critical >= 10000) l = 1;
+  if (l === 1 && t - p.warning >= 10000) l = 0;
+  return p.level = Math.max(l, now);
 }
 
 function color(spec, id) {
@@ -524,6 +541,7 @@ function defaultTitle(t) {
     case "Section": return { cpu: "CPU", gpu: "GPU", memory: "RAM", storage: "Drives", network: "Network", motherboard: "Motherboard", battery: "Battery", cooling: "Cooling", voltages: "Voltages" }[t.section] || "Section";
     case "ClosestToLimit": return "Closest to limit";
     case "ActiveWarnings": return "Warnings";
+    case "Devices": return "Devices";
     case "Label": case "Clock": case "Text": case "Image": return "";
     default: return first ? first.n : "Sensor";
   }
@@ -657,7 +675,7 @@ function drawSmall(s, id, windowSeconds, r) {
 // As on the PC: a line whose readings stopped is faint (new look). One missed reading is no stop, three are.
 const faint = (id) => { const v = history[id]?.v; return state.newLook && (ended || (v?.length >= 3 && v.slice(-3).every(x => x == null))) ? 0.35 : 1; };
 
-const NO_SENSOR = ["Label", "FanProfiles", "CoreMap", "Clock", "Uptime", "Throughput", "Section", "Image", "ClosestToLimit", "ActiveWarnings"];
+const NO_SENSOR = ["Label", "FanProfiles", "CoreMap", "Clock", "Uptime", "Throughput", "Section", "Image", "ClosestToLimit", "ActiveWarnings", "Devices"];
 
 function tile(t, extra) {
   const node = el("div", "tile");
@@ -827,7 +845,7 @@ function tile(t, extra) {
       node.append(grid);
       break;
     }
-    case "ClosestToLimit": case "ActiveWarnings": node.append(el("div", "missing", "Shown on the PC only.")); break;
+    case "ClosestToLimit": case "ActiveWarnings": case "Devices": node.append(el("div", "missing", "Shown on the PC only.")); break;
     case "Image": break; // pictures stay on the PC: an empty tile keeps the layout
     default: node.append(el("div", "missing", t.type));
   }

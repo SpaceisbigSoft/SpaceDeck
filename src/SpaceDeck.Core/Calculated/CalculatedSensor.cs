@@ -4,7 +4,7 @@ using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.Core.Calculated;
 
-/// <summary>How a calculated sensor combines its inputs.</summary>
+/// <summary>How a calculated sensor combines its inputs. Wire format (<see cref="CalculatedColumn"/>): append only.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<CalcOperation>))]
 public enum CalcOperation
 {
@@ -15,6 +15,15 @@ public enum CalcOperation
 
     /// <summary>First input minus all the others (e.g. GPU hot spot − GPU core).</summary>
     Difference,
+}
+
+/// <param name="Value">What to show.</param>
+/// <param name="ReadNow">With a repeated maximum or minimum: that of the inputs that were read now.</param>
+/// <param name="IsRepeated">An input is only shown again: the result can raise an alert, but not end one.</param>
+public readonly record struct MarkedResult(double? Value, double? ReadNow, bool IsRepeated)
+{
+    /// <summary>A number to keep: no input is held, or the highest (lowest) of those read now is the highest of all.</summary>
+    public bool IsRead => Value is not null && (!IsRepeated || ReadNow == Value);
 }
 
 /// <summary>
@@ -92,6 +101,27 @@ public sealed class CalculatedSensor
     public bool NeedsAll => Operation is CalcOperation.Sum or CalcOperation.Difference;
 
     public double? Evaluate(IReadOnlyList<double?> values) => Evaluate(Operation, values, Factor, Offset);
+
+    /// <summary>
+    /// The result while some inputs are only shown again because their hardware read is late: then it is repeated too. Even when
+    /// an input read now is the highest, a held one may have risen above it meanwhile.
+    /// </summary>
+    /// <param name="repeated">Which of <paramref name="values"/> aren't new.</param>
+    public MarkedResult Evaluate(IReadOnlyList<double?> values, IReadOnlyList<bool> repeated)
+    {
+        ArgumentNullException.ThrowIfNull(repeated);
+        var value = Evaluate(values);
+        if (!repeated.Contains(true) || value is null)
+        {
+            return new MarkedResult(value, null, false);
+        }
+
+        double? read = Operation is CalcOperation.Min or CalcOperation.Max ? Evaluate([.. values.Select((v, i) => repeated[i] ? null : v)]) : null;
+        return new MarkedResult(value, read, true);
+    }
+
+    /// <summary>There can be no result while these inputs have no reading.</summary>
+    public bool IsWithout(Func<string, bool> isMissing) => NeedsAll ? Inputs.Exists(i => isMissing(i)) : Inputs.Count > 0 && Inputs.TrueForAll(i => isMissing(i));
 
     /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
     [JsonExtensionData]

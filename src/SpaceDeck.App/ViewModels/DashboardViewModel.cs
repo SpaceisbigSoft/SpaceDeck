@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Status;
 using SpaceDeck.Core.Storage;
 
@@ -27,6 +28,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     private bool _isDiscarding;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(MoveLeftCommand), nameof(MoveRightCommand))]
     private DashboardDocumentViewModel? _selected;
 
     [ObservableProperty]
@@ -61,9 +63,15 @@ public sealed partial class DashboardViewModel : ObservableObject
         _history.Track(Capture());
         Selected = Dashboards.FirstOrDefault(d => d.Id == settings.LastDashboard) ?? Dashboards.FirstOrDefault();
         _services.Dialogs.AllDashboards = () => Dashboards;
-        Dashboards.CollectionChanged += (_, _) => _services.Dialogs.OnDashboardsChanged();
+        Dashboards.CollectionChanged += (_, _) =>
+        {
+            MoveLeftCommand.NotifyCanExecuteChanged();
+            MoveRightCommand.NotifyCanExecuteChanged();
+            _services.Dialogs.OnDashboardsChanged();
+        };
         _services.Dialogs.SelectedDashboard = () => Selected;
         store.CatalogApplied += OnCatalogApplied;
+        store.ValuesApplied += _ => OnValuesApplied();
 
         // Renamed/corrected sensors: rebuild tiles so titles and chart labels follow.
         store.CustomizationApplied += _ =>
@@ -74,19 +82,36 @@ public sealed partial class DashboardViewModel : ObservableObject
             }
         };
 
-        linker.Relinked += (oldId, newId) =>
+        linker.Relinked += moves =>
         {
+            if (moves.Count == 0)
+            {
+                return;
+            }
+
+            if (_busy)
+            {
+                Replace(); // part of a larger step
+                return;
+            }
+
             // One step for all dashboards. Undo brings back the tiles with the missing sensor, as they were; the alert limits,
             // the name and History stay with the new one, where nothing is lost.
-            var name = store.SensorsById.TryGetValue(newId, out var sensor) ? sensor.Name : "another";
-            AsStep(LayoutStepNames.ReplaceSensor(name), () =>
+            var name = store.SensorsById.TryGetValue(moves[0].NewId, out var sensor) ? sensor.Name : "another";
+            AsStep(LayoutStepNames.ReplaceSensor(name), Replace);
+
+            void Replace()
             {
                 foreach (var dashboard in Dashboards)
                 {
-                    dashboard.ReplaceSensor(oldId, newId);
+                    foreach (var (oldId, newId) in moves)
+                    {
+                        dashboard.ReplaceSensor(oldId, newId);
+                    }
                 }
-            });
+            }
         };
+        linker.OneReplaced += (from, sensor) => OfferRest(from, sensor.HardwareId);
 
         // Chart colors and number sizes are taken from the skin when tiles are built.
         Themes.SkinManager.SkinChanged += () =>
@@ -160,6 +185,8 @@ public sealed partial class DashboardViewModel : ObservableObject
                 {
                     Complete(dashboard); // sensors may have arrived meanwhile
                 }
+
+                _devicesLookedMs = null;
             }
         }
 
@@ -183,6 +210,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         SaveNudges();
         _history.Undo(changes => ApplyChanges(changes, reopenWindows: true));
+        TakeDevices(isUndo: true);
         ShowLayoutSaved = false; // offered once
         OnHistoryChanged();
     }
@@ -192,6 +220,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         SaveNudges();
         _history.Redo(changes => ApplyChanges(changes, reopenWindows: true));
+        TakeDevices(isUndo: true);
         ShowLayoutSaved = false;
         OnHistoryChanged();
     }
@@ -231,8 +260,83 @@ public sealed partial class DashboardViewModel : ObservableObject
         var vm = new DashboardDocumentViewModel(doc, _services);
         vm.Saved += OnSaved;
         vm.Saved += (_, _) => _services.Dialogs.OnDashboardsChanged();
+        vm.DeviceReplaced += OfferRest;
         vm.EditRequested += d => EditRequested?.Invoke(d);
         return vm;
+    }
+
+    /// <summary>What the user didn't want replaced: old device and new one. Asked once until SpaceDeck restarts.</summary>
+    private readonly HashSet<(string Id, string? Name, string NewId)> _restDeclined = [];
+
+    /// <summary>One sensor or tile of a device that is gone was set to another device: offers to do the same with all the others.</summary>
+    private void OfferRest(TileDevice from, string hardwareId)
+    {
+        SaveNudges(); // the list is made from the documents
+        var key = (from.Id, from.Name, hardwareId);
+        if (Find() is not { } rest || (rest.Swapped is null && _restDeclined.Contains(key)))
+        {
+            return; // settings that go by a wrong reading are never kept quiet about
+        }
+
+        Carry(rest, Find, () => _restDeclined.Add(key));
+
+        RestOfDevice? Find() => RestOfDevice.Find(from, hardwareId, _services.Store, _settings, Documents());
+    }
+
+    private List<DashboardDocument> Documents() => [.. Dashboards.Select(d => d.Document)];
+
+    /// <summary>Said until the user decides: since a card was swapped, limits or rules go by another reading. Null = nothing to say.</summary>
+    public string? SwapNotice => _services.Store.Customizations is { HasUndecided: true } or { Chosen.Count: > 0 } ? FindSwapped()?.Swapped?.Text : null;
+
+    /// <summary>"Check…" beside <see cref="SwapNotice"/>: the list, with everything else that still uses the old card.</summary>
+    public void CheckSwap()
+    {
+        SaveNudges();
+        if (FindSwapped() is { } rest)
+        {
+            Carry(rest, FindSwapped, () => { });
+        }
+    }
+
+    private RestOfDevice? FindSwapped() => RestOfDevice.FindSwapped(_services.Store, _settings, Documents());
+
+    /// <summary>Shows the list and does what the user says.</summary>
+    /// <param name="find">Makes the same list again, to see whether it still holds.</param>
+    private void Carry(RestOfDevice rest, Func<RestOfDevice?> find, Action declined)
+    {
+        var answer = _services.Dialogs.ReplaceRest(rest);
+        if (answer != RestAnswer.Replace)
+        {
+            declined();
+            if (answer == RestAnswer.Keep)
+            {
+                if (rest.Decides.Count == 0)
+                {
+                    _services.Store.Customizations.ForgetChosen(rest.Waiting);
+                }
+
+                _services.Store.Customizations.Settle(rest.Decides.Select(d => (d.Entry, (IReadOnlyList<string>)[])));
+            }
+
+            return;
+        }
+
+        if (!rest.IsSameAs(find()))
+        {
+            _services.Dialogs.ShowError("The sensors changed while the list was open. Nothing was replaced.");
+            return;
+        }
+
+        // Tiles first: they know which device each sensor was chosen from. All one step for undo.
+        AsStep(LayoutStepNames.ReplaceDevice(rest.OldDevice, rest.NewDevice), () =>
+        {
+            foreach (var dashboard in Dashboards)
+            {
+                dashboard.Replace(rest);
+            }
+
+            _services.Linker.Relink(rest);
+        });
     }
 
     /// <summary>A dashboard's own window asks for "Edit layout"; the main window goes there.</summary>
@@ -243,7 +347,38 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(action);
         return action.Kind == StatusActionKind.ShowDashboard && Selected is { } shown
-            && (shown.Id == action.DashboardId || shown.Tiles.Any(t => t.MissingNames.Any()));
+            && (shown.Id == action.DashboardId || (action.Device is null && shown.Tiles.Any(t => t.MissingNames.Any())));
+    }
+
+    /// <summary>"Remove its tiles…" in the status line: takes a missing graphics card's tiles off one dashboard, after asking.</summary>
+    /// <param name="card"><see cref="TileDevice.Key"/>.</param>
+    public void RemoveTilesOf(string card, string? dashboardId)
+    {
+        if (Dashboards.FirstOrDefault(d => d.Id == dashboardId) is not { } dashboard || dashboard.TilesOf(card) is not { Count: > 0 } before
+            || !_services.Dialogs.Confirm(RemoveQuestion(card, dashboard)))
+        {
+            return;
+        }
+
+        // The card may have come back while the question was open.
+        var asked = before.Select(t => t.Id).ToList();
+        if (dashboard.TilesOf(card).Where(t => asked.Contains(t.Id)).ToList() is { Count: > 0 } tiles)
+        {
+            dashboard.RemoveTiles(tiles, LayoutStepNames.RemoveDevice(tiles.Count, tiles[0].GoneCard!.ShortName));
+        }
+    }
+
+    internal string RemoveQuestion(string card, DashboardDocumentViewModel dashboard)
+    {
+        var tiles = dashboard.TilesOf(card);
+        var count = tiles.Count;
+        bool Uses(TileViewModel tile) => tile.MissingCards.Any(c => c.Device.Key == card);
+        var mixed = dashboard.Tiles.Any(t => !tiles.Contains(t) && Uses(t));
+        var elsewhere = Dashboards.Any(d => d != dashboard && d.Tiles.Any(Uses));
+        return $"Remove {(count == 1 ? "the tile" : $"the {count} tiles")} of {tiles[0].GoneCard!.ShortName} from the dashboard \"{dashboard.Name}\"?"
+            + (mixed ? " Tiles that also show other sensors stay." : "")
+            + (elsewhere ? " Tiles on other dashboards stay." : "")
+            + $" Undo can bring {(count == 1 ? "it" : "them")} back until you close SpaceDeck.";
     }
 
     private void OnSaved(string? step, string? repeatKey)
@@ -358,6 +493,7 @@ public sealed partial class DashboardViewModel : ObservableObject
                 _services.Dialogs.ReturnDashboardWindow(dashboard, reopenWindows);
             }
 
+            _devicesLookedMs = null; // it may be from before a device came
             OnPropertyChanged(nameof(IsWaiting));
             return true;
         }
@@ -462,11 +598,124 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
     }
 
+    /// <summary>The dashboard made in this run before the first readings, until its fans and pump are chosen or the start is over.</summary>
+    private DashboardDocumentViewModel? _madeNow;
+
+    /// <summary>With an embedded controller: how many of the motherboard's sensors had given a reading when its sections were made; null = not looked at any more.</summary>
+    private int? _boardReadings;
+
+    /// <summary>When the devices were last compared with the dashboards; null = look with the next readings.</summary>
+    private long? _devicesLookedMs;
+
+    /// <summary>For tests.</summary>
+    internal Func<long> ClockMs { get; set; } = () => Environment.TickCount64;
+
+    /// <summary>
+    /// A tile for each new device on a dashboard made as "All devices", and for each device in place of the first version's one tile
+    /// for all. Not in the first half minute, when some are still to come, nor while somebody is about to change something; else
+    /// once a minute, as a device counts only when it has given a reading.
+    /// </summary>
+    /// <param name="isUndo">At once, also while editing: the state from before a device came must not take its tile away.</param>
+    private void TakeDevices(bool isUndo = false)
+    {
+        if (_services.Store.IsSettling || (IsEditing && !isUndo) || _busy || ClockMs() - _devicesLookedMs < 60_000 || System.Windows.Interop.ComponentDispatcher.IsThreadModal
+            || !Dashboards.Any(d => d.AwaitsDevices) || Dashboards.Any(d => d.HasUnsavedNudges))
+        {
+            return;
+        }
+
+        _devicesLookedMs = ClockMs();
+        var sensors = DeviceReadings.Of(_services.Store);
+        var cards = DeviceCards.Build(sensors, new TileSpec { Type = WidgetType.Devices });
+        foreach (var dashboard in Dashboards.Where(d => d.AwaitsDevices))
+        {
+            dashboard.TakeDevices(sensors, cards);
+        }
+    }
+
+    private void OnValuesApplied()
+    {
+        TakeDevices();
+        if (_boardReadings is { } before && !IsEditing)
+        {
+            RefreshBoard(before);
+        }
+
+        if (_madeNow is { } made && (!_services.Store.IsSettling || CanChooseFans(made)))
+        {
+            _madeNow = null; // once, and never after the start, whatever is missing then
+            ChooseFans(made);
+        }
+    }
+
+    /// <summary>
+    /// A section of the motherboard has a row only for what the embedded controller has read. Made again with the first readings, and
+    /// once more when the start is over if some came later.
+    /// </summary>
+    private void RefreshBoard(int before)
+    {
+        var now = BoardReadings();
+        var isOver = !_services.Store.IsSettling;
+        _boardReadings = isOver ? null : before == 0 ? now : before;
+        if (now > before && (before == 0 || isOver))
+        {
+            foreach (var dashboard in Dashboards.Where(d => d.Document.Tiles.Exists(t => t.Type == WidgetType.Section && t.Section == Sections.Motherboard.Key)))
+            {
+                dashboard.Rebuild();
+            }
+        }
+    }
+
+    private int BoardReadings() =>
+        _services.Store.Sensors.Count(s => s.HardwareKind is HardwareKind.EmbeddedController or HardwareKind.SuperIo && s.HasDelivered);
+
+    /// <summary>Everything it shows is there, every fan has been read, and a pump turns if there is one.</summary>
+    private bool CanChooseFans(DashboardDocumentViewModel dashboard)
+    {
+        var store = _services.Store;
+        var pumps = DefaultDashboard.Pumps(store.Sensors);
+        return store.Sensors.All(s => s.Kind != SensorKind.Fan || s.HardwareKind == HardwareKind.Gpu || s.HasDelivered)
+            && (pumps.Count == 0 || DefaultDashboard.PumpToShow(pumps) is { Value: > 0 })
+            && IsAllThere(dashboard);
+    }
+
+    private bool IsAllThere(DashboardDocumentViewModel dashboard) =>
+        dashboard.Document.Tiles.SelectMany(t => t.Sensors).All(_services.Store.SensorsById.ContainsKey);
+
+    /// <summary>
+    /// The pump that turns in place of an empty header, no pump where none has ever turned, and with more headers than most boards have,
+    /// those that turn first. Not when somebody has changed the dashboard, or a card is gone just now: it would lose its tiles.
+    /// </summary>
+    private void ChooseFans(DashboardDocumentViewModel dashboard)
+    {
+        if (!Dashboards.Contains(dashboard) || IsEditing || dashboard.HasUnsavedNudges || !AutomaticLayout.IsUntouched(dashboard.Document) || !IsAllThere(dashboard))
+        {
+            return;
+        }
+
+        var made = DefaultDashboard.Create(_services.Store.Sensors, topRows: DefaultDashboard.TopRowsOf(dashboard.Document));
+        if (!made.Tiles.Select(t => string.Join(' ', t.Sensors)).SequenceEqual(dashboard.Document.Tiles.Select(t => string.Join(' ', t.Sensors))))
+        {
+            SetAutomatic(dashboard, made);
+        }
+    }
+
+    private static void SetAutomatic(DashboardDocumentViewModel dashboard, DashboardDocument made)
+    {
+        dashboard.Document.Tiles = made.Tiles;
+        AutomaticLayout.Mark(dashboard.Document);
+        dashboard.Rebuild();
+        dashboard.Save();
+    }
+
     private void OnCatalogApplied()
     {
+        _devicesLookedMs = null;
+        _boardReadings = _services.Store.Sensors.Any(s => s.HardwareKind == HardwareKind.EmbeddedController) ? BoardReadings() : null;
         if (Dashboards.Count == 0 && _services.Store.Sensors.Count > 0)
         {
             Selected = Add(MakeAutomatically());
+            _madeNow = Selected;
             _history.Track(Capture()); // not a step: there was nothing before it
             return;
         }
@@ -501,16 +750,21 @@ public sealed partial class DashboardViewModel : ObservableObject
             return false;
         }
 
-        var made = DefaultDashboard.Create(_services.Store.Sensors);
+        // An older version's first row is higher; what is already on screen keeps its size.
+        var made = DefaultDashboard.Create(_services.Store.Sensors, topRows: DefaultDashboard.TopRowsOf(dashboard.Document), keepsPump: true);
         if (!AutomaticLayout.ShouldComplete(dashboard.Document, made))
         {
             return false;
         }
 
-        dashboard.Document.Tiles = made.Tiles;
-        AutomaticLayout.Mark(dashboard.Document);
-        dashboard.Rebuild();
-        dashboard.Save();
+        // Only for something new on the PC: what an update chooses differently must not change a dashboard there already is.
+        var shown = dashboard.Document.Tiles.SelectMany(t => t.Sensors).ToHashSet(StringComparer.Ordinal);
+        if (!DefaultDashboard.Create(_services.Store.Sensors, as030: true).Tiles.SelectMany(t => t.Sensors).Any(id => !shown.Contains(id)))
+        {
+            return false;
+        }
+
+        SetAutomatic(dashboard, made);
         return true;
     }
 
@@ -587,6 +841,11 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         doc.Name = UniqueName(doc.Name);
         doc.MoveGroups = doc.Screen is null ? MovesNewDashboards : null;
+        if (doc.Tiles.Find(DeviceTiles.IsForAll) is { } all && DeviceCards.Split(DeviceReadings.Of(_services.Store), all) is { Shown.Count: > 0 } devices)
+        {
+            DeviceTiles.Replace(doc, all, devices.Shown, devices.Hidden); // at once: a device that comes later gets its tile then
+        }
+
         AsStep($"add dashboard {doc.Name}", () => Selected = Add(doc));
         if (doc.Tiles.Count == 0)
         {
@@ -707,6 +966,7 @@ public sealed partial class DashboardViewModel : ObservableObject
 
         SaveNudges();
         Selected.Document.Tiles = tiles;
+        Selected.ForgetDevices();
         if (screen is null)
         {
             AutomaticLayout.Mark(Selected.Document);
@@ -755,6 +1015,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             var doc = DashboardRepository.Import(path);
             doc.Name = UniqueName(doc.Name);
             AsStep($"import dashboard {doc.Name}", () => Selected = Add(doc));
+            _devicesLookedMs = null; // it can be one that still needs its tiles
             if (doc.UnreadTiles is { Count: var missing })
             {
                 _services.Dialogs.ShowError($"This version of SpaceDeck can't show {(missing == 1 ? "1 tile" : $"{missing} tiles")} of \"{doc.Name}\". The rest was imported.");
@@ -787,11 +1048,15 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanMoveLeft))]
     private void MoveLeft() => Move(-1);
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanMoveRight))]
     private void MoveRight() => Move(1);
+
+    private bool CanMoveLeft => Selected is not null && Dashboards.IndexOf(Selected) > 0;
+
+    private bool CanMoveRight => Selected is not null && Dashboards.IndexOf(Selected) < Dashboards.Count - 1;
 
     private void Move(int delta)
     {

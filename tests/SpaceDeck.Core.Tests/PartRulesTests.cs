@@ -107,7 +107,9 @@ public class PartRulesTests
     [Fact]
     public void TheClock_IsOneNumber_WhenAllRunAlike()
     {
-        Assert.Equal("5,677 MHz", PartRules.ClockText([5677, 5676.6f, null], Us));
+        Assert.Equal("up to 5,677 MHz", PartRules.ClockText([5677, 5676.6f, null], Us));
+        Assert.Equal(PartRules.ClockText([5700, 5642], Us), PartRules.ClockText([5700, 5643], Us)); // "up to" came and went at 1 %
+        Assert.Equal("5,677 MHz", PartRules.ClockText([5677], Us));
         Assert.Equal("up to 4,382 MHz", PartRules.ClockText([4382, 996], Us));
         Assert.Equal("—", PartRules.ClockText([null, float.NaN], Us));
         Assert.Equal("", PartRules.ClockText([], Us));

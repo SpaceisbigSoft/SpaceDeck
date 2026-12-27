@@ -43,7 +43,7 @@ public sealed partial class DefaultSensorSourceFactory(PluginBridgeSource? plugi
             return [new ReplaySource(options.ReplayFile!)];
         }
 
-        var gpuReader = options.GpuReader;
+        var gpuReader = options.ReadsGpus ? options.GpuReader : GpuReaderMode.Off;
         string? note = null;
         if (gpuReader == GpuReaderMode.SeparateProcess && !File.Exists(_gpuHostPath))
         {

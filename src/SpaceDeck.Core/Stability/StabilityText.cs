@@ -3,7 +3,7 @@ using SpaceDeck.Core.Protocol;
 
 namespace SpaceDeck.Core.Stability;
 
-/// <summary>The "N hours clean" figure of the stability logbook.</summary>
+/// <summary>The hours without a hardware error or crash, for the stability logbook.</summary>
 public static class StabilityText
 {
     /// <summary>
@@ -28,7 +28,7 @@ public static class StabilityText
     }
 
     /// <summary>
-    /// Until when the "clean" figure may count: now while the log is being read, else the last time it was, and null when
+    /// Until when the hours may count: now while the log is being read, else the last time it was, and null when
     /// that isn't known, or an incident came after it. Errors since then would be missing, so the hours must not go on.
     /// </summary>
     /// <param name="lastReadUnixMs">When the log was last known to be read; null when it never was.</param>
@@ -41,6 +41,19 @@ public static class StabilityText
         }
 
         return lastReadUnixMs >= CleanSinceUnixMs(stability) ? lastReadUnixMs : null;
+    }
+
+    /// <summary>
+    /// "74 hours (3 days) since the last hardware error". It names what was counted: "clean" beside a red alert read as if the whole
+    /// PC was fine.
+    /// </summary>
+    public static string Headline(StabilityMessage stability, long untilUnixMs, IFormatProvider? culture = null)
+    {
+        var since = CleanSinceUnixMs(stability);
+        var what = since == stability.LastWheaUnixMs ? "since the last hardware error"
+            : since == stability.LastUnexpectedShutdownUnixMs ? "since the last crash"
+            : "without a hardware error or crash";
+        return $"{Duration(TimeSpan.FromMilliseconds(untilUnixMs - since), culture)} {what}";
     }
 
     /// <summary>True when the logbook has a WHEA error or an unexpected shutdown at all.</summary>

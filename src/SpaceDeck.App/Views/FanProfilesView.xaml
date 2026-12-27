@@ -11,8 +11,9 @@
   </UserControl.Resources>
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
     <StackPanel MaxWidth="720" HorizontalAlignment="Left">
-      <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,8,0,16"
-                 Text="These are the configurations saved in FanControl. Switching loads one there; FanControl stays in control of the fans." />
+      <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,8,0,16"><Run
+                 Text="These are the configurations saved in FanControl. Switching loads one there; FanControl stays in control of the fans." /> <Run
+                 Text="{Binding PauseNote, Mode=OneWay}" /></TextBlock>
       <!-- No FanControl, nothing saved in it, or why a switch didn't work. -->
       <TextBlock Text="{Binding Profiles.Status}" Style="{DynamicResource Ui.Label}" Margin="0,0,0,16"
                  Visibility="{Binding Profiles.Status, Converter={StaticResource VisibleWhen}}" />

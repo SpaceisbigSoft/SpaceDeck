@@ -77,6 +77,10 @@ public class MainShellTests
 
         public StatusAction? StatusLineAction => Status.Line.Action;
 
+        public StatusAction? StatusLineSecondAction => Status.Line.Second;
+
+        public string StatusLineShortText => Status.Line.ShortText ?? "";
+
         /// <summary>Its bindings are only checked in the running app: the real one needs every service.</summary>
         public DashboardViewModel? Dashboards => null;
 
@@ -128,6 +132,91 @@ public class MainShellTests
         double Top(FrameworkElement row) => row.TranslatePoint(new Point(0, 0), shell).Y;
     });
 
+    /// <summary>
+    /// The card's name and the count of tiles are never cut off (what is "also" there may be), down to the room there is beside the lows and peaks at 1,080 px, also with
+    /// High contrast's large text: the buttons and the words give way, never the height.
+    /// </summary>
+    [Theory]
+    [InlineData("MonochromeDark", 1320)]
+    [InlineData("MonochromeDark", 768)]
+    [InlineData("MonochromeDark", 560)]
+    [InlineData("HighContrast", 768)]
+    [InlineData("HighContrast", 560)]
+    public void TheLongestStatusLine_IsWholeBesideItsTwoButtons(string skin, double width) => WpfApp.Run(() =>
+    {
+        using var errors = new BindingErrors();
+        var model = new Model();
+        const string card = "Radeon RX 7900 GRE";
+        model.Status.Line = new(StatusSeverity.Warning, $"Graphics card not found: {card}. 12 tiles have no readings. Also 2 alerts.",
+            new(StatusActionKind.ChooseDevice, "Choose card…"), new(StatusActionKind.RemoveTiles, "Remove its tiles…")) { ShortText = $"{card} not found. 12 tiles empty. Also 2 alerts." };
+        var shell = new MainShell { DataContext = model };
+        AddNewLook(shell, skin);
+        Show(shell, width);
+
+        var row = Assert.Single(All<StatusLineRow>(shell));
+        var words = Assert.Single(All<TextBlock>(row), t => t is { IsVisible: true, Opacity: > 0 } && t.Text.Contains(card, StringComparison.Ordinal));
+        var room = row.ActualWidth - All<Button>(row).Where(b => b.IsVisible).Sum(b => b.ActualWidth + b.Margin.Left);
+        var copy = new TextBlock { Text = words.Text[..words.Text.IndexOf(" Also", StringComparison.Ordinal)], FontSize = words.FontSize, FontFamily = words.FontFamily, TextWrapping = TextWrapping.Wrap };
+        copy.Measure(new Size(room, double.PositiveInfinity));
+        var line = new TextBlock { Text = "X", FontSize = words.FontSize, FontFamily = words.FontFamily };
+        line.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var twoLines = Math.Max(row.ActualHeight, 2 * line.DesiredSize.Height); // a font without Windows' measures may be higher
+        Assert.True(copy.DesiredSize.Height <= twoLines, $"{copy.DesiredSize.Height} > {twoLines} for “{words.Text}” in {room}");
+        Assert.Equal(44, row.ActualHeight);
+        Assert.Equal(2, All<Button>(row).Count(b => b.IsVisible && b.ActualWidth > 0));
+        Assert.True(width == 768 || width > 1000 == (row.Fit == 0));
+        errors.AssertNone();
+        Window.GetWindow(shell)!.Close();
+    });
+
+    /// <summary>Whichever words are shown, a screen reader is told the whole sentence, once, and not again when the window gets another width.</summary>
+    [Fact]
+    public void AScreenReader_HearsTheStatusLineOnce() => WpfApp.Run(() =>
+    {
+        const string text = "Graphics card not found: RTX 3060 Ti. 12 tiles have no readings. Also 2 alerts.";
+        var said = new List<string>();
+        void Hear(TextBlock block) => said.Add(block.Text);
+        var shell = new MainShell { DataContext = new Model() };
+        AddNewLook(shell);
+        Show(shell, 560);
+        LiveRegion.Said += Hear;
+        try
+        {
+            var model = new Model();
+            model.Status.Line = new(StatusSeverity.Warning, text, new(StatusActionKind.ChooseDevice, "Choose card…"), new(StatusActionKind.RemoveTiles, "Remove its tiles…"))
+            {
+                ShortText = "RTX 3060 Ti not found. 12 tiles empty. Also 2 alerts.",
+            };
+            shell.DataContext = model;
+            WaitForWords(); // the first line may have been told a moment ago
+            var row = Assert.Single(All<StatusLineRow>(shell));
+            Assert.NotEqual(0, row.Fit);
+            Assert.Equal([text], said.Where(s => s.Contains("3060", StringComparison.Ordinal)));
+            Assert.Equal([text], All<TextBlock>(row).Where(t => t.Text.Contains("3060", StringComparison.Ordinal))
+                .Select(t => System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(t)?.GetName()).OfType<string>());
+
+            shell.Width = 1320;
+            WaitForWords();
+            Assert.Equal(0, row.Fit);
+            Assert.Single(said, s => s.Contains("3060", StringComparison.Ordinal));
+        }
+        finally
+        {
+            LiveRegion.Said -= Hear;
+            Window.GetWindow(shell)!.Close();
+        }
+
+        static void WaitForWords()
+        {
+            var until = DateTime.UtcNow + SpaceDeck.Core.Accessibility.SpokenChanges.Gap + TimeSpan.FromSeconds(1);
+            while (DateTime.UtcNow < until)
+            {
+                WpfApp.Settle();
+                Thread.Sleep(20);
+            }
+        }
+    });
+
     [Fact]
     public void TheHeader_StacksOnlyWhenItMust_AndKeepsRoomForHiddenParts() => WpfApp.Run(() =>
     {
@@ -158,9 +247,9 @@ public class MainShellTests
         }
     });
 
-    private static void AddNewLook(FrameworkElement element)
+    private static void AddNewLook(FrameworkElement element, string skin = "MonochromeDark")
     {
-        foreach (var file in new[] { "Skins/MonochromeDark", "NewLook/MonochromeDark", "NewLookControls" })
+        foreach (var file in new[] { $"Skins/{skin}", $"NewLook/{skin}", "NewLookControls" })
         {
             element.Resources.MergedDictionaries.Add(
                 (ResourceDictionary)Application.LoadComponent(new Uri($"/SpaceDeck;component/Themes/{file}.xaml", UriKind.Relative)));

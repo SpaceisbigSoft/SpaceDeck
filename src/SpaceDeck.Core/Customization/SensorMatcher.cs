@@ -34,8 +34,11 @@ public static class SensorMatcher
         return (known?.Kind ?? KindFromId(missingId)) == candidate.Kind && IsSameHardware(missingId, candidate);
     }
 
-    private static bool IsSameHardware(string missingId, SensorCandidate candidate)
+    /// <summary>The same kind of hardware: a graphics card for a graphics card, whoever made it.</summary>
+    /// <param name="missingId">The id of a sensor, or of the hardware itself.</param>
+    public static bool IsSameHardware(string missingId, SensorCandidate candidate)
     {
+        ArgumentNullException.ThrowIfNull(candidate);
         var family = Family(missingId);
         return family == Family(candidate.Id) || family == FamilyOf(candidate.HardwareKind);
     }

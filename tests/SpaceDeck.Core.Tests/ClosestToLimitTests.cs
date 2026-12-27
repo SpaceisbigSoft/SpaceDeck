@@ -22,12 +22,16 @@ public sealed class ClosestToLimitTests
     private static LimitReading Rail(string id, double nominal, double value, AlertRule? rule = null, double? low = null, double? high = null) =>
         new(new ReadingFacts(id, SensorKind.Voltage, HardwareKind.SuperIo, id) { Nominal = nominal, Rule = rule }, "board", value, low, high);
 
-    private List<string> Ids(params LimitReading[] readings) => [.. _list.Update(readings).Select(e => e.Facts.Id)];
+    private long _nowMs;
+
+    private IReadOnlyList<ClosestEntry> Update(params LimitReading[] readings) => _list.Update(readings, _nowMs += 1000);
+
+    private List<string> Ids(params LimitReading[] readings) => [.. Update(readings).Select(e => e.Facts.Id)];
 
     [Fact]
     public void EachReading_IsMeasuredAgainstItsOwnWarning_NearestFirst()
     {
-        var entries = _list.Update([Temperature("GPU Core", 45, 85), Ram(70), Temperature("GPU Hot Spot", 66, 95)]);
+        var entries = Update([Temperature("GPU Core", 45, 85), Ram(70), Temperature("GPU Hot Spot", 66, 95)]);
         Assert.Equal(["ram", "GPU Hot Spot", "GPU Core"], entries.Select(e => e.Facts.Id));
         Assert.Equal([0.875, 66 / 95d, 45 / 85d], entries.Select(e => e.Share)); // not 70, 66 and 45 % of 100
         Assert.Equal(["88 %", "69 %", "53 %"], entries.Select(e => e.ShareText(En)));
@@ -36,12 +40,12 @@ public sealed class ClosestToLimitTests
     [Fact]
     public void PastTheLimit_IsSaidInWords()
     {
-        var past = Assert.Single(_list.Update([Ram(87)]));
+        var past = Assert.Single(Update([Ram(87)]));
         Assert.Equal(("past it", true, BarState.Warning), (past.ShareText(En), past.IsPast, past.State));
-        Assert.Equal(BarState.Critical, Assert.Single(_list.Update([Ram(95)])).State);
-        Assert.True(Assert.Single(_list.Update([Ram(80)])).IsPast); // at the limit counts, as everywhere
+        Assert.Equal(BarState.Critical, Assert.Single(Update([Ram(95)])).State);
+        Assert.True(Assert.Single(Update([Ram(80)])).IsPast); // at the limit counts, as everywhere
 
-        var almost = Assert.Single(_list.Update([Ram(79.9)]));
+        var almost = Assert.Single(Update([Ram(79.9)]));
         Assert.Equal(("99 %", false), (almost.ShareText(En), almost.IsPast));
     }
 
@@ -49,7 +53,7 @@ public sealed class ClosestToLimitTests
     public void WhatHasNoLimit_OrAnIgnoredOne_IsLeftOut()
     {
         var facts = new ReadingFacts("t", SensorKind.Temperature, HardwareKind.Gpu, "GPU Core");
-        Assert.Empty(_list.Update(
+        Assert.Empty(Update(
         [
             new(facts, "gpu", 90),
             new(facts with { Rule = new AlertRule { WarningAbove = 80, Enabled = false } }, "gpu", 90),
@@ -73,7 +77,7 @@ public sealed class ClosestToLimitTests
         var battery = Rail("battery", 3, 0).Facts;
         Assert.Equal(0.5, ClosestToLimit.ShareOf(battery, 2.9)!.Value, 6);
         Assert.Equal(0, ClosestToLimit.ShareOf(battery, 3.15)); // more than new: nowhere near
-        Assert.Empty(_list.Update([Rail("battery", 3, 3.15)]));
+        Assert.Empty(Update([Rail("battery", 3, 3.15)]));
 
         var twelve = Rail("+12V", 12, 0).Facts; // 11.4 to 12.6 V
         Assert.Equal(0.5, ClosestToLimit.ShareOf(twelve, 12.3)!.Value, 6);
@@ -93,7 +97,7 @@ public sealed class ClosestToLimitTests
     public void PastALowerLimitWithoutAShare_IsStillPast()
     {
         var facts = new ReadingFacts("t", SensorKind.Temperature, HardwareKind.Gpu, "Room") { Rule = new AlertRule { WarningAbove = 40, WarningBelow = 5 } };
-        var entry = Assert.Single(_list.Update([new(facts, "x", 4)]));
+        var entry = Assert.Single(Update([new(facts, "x", 4)]));
         Assert.Equal((true, 1d), (entry.IsPast, entry.Share));
     }
 
@@ -120,8 +124,8 @@ public sealed class ClosestToLimitTests
     {
         var gb = new LimitReading(new ReadingFacts("gb", SensorKind.SmallData, HardwareKind.Gpu, "GPU Memory Used") { Maximum = 8192, MaximumIsReal = true }, "gpu", 6000);
         var percent = new LimitReading(new ReadingFacts("lhm:/gpu-nvidia/0/load", SensorKind.Load, HardwareKind.Gpu, "GPU Memory"), "gpu", 73);
-        Assert.Equal("lhm:/gpu-nvidia/0/load", Assert.Single(_list.Update([gb, percent])).Facts.Id);
-        Assert.Equal(6000 / (8192 * 0.8), Assert.Single(_list.Update([gb])).Share, 6);
+        Assert.Equal("lhm:/gpu-nvidia/0/load", Assert.Single(Update([gb, percent])).Facts.Id);
+        Assert.Equal(6000 / (8192 * 0.8), Assert.Single(Update([gb])).Share, 6);
     }
 
     [Fact]
@@ -131,11 +135,61 @@ public sealed class ClosestToLimitTests
         LimitReading B(double v) => Temperature("GPU Hot Spot", v, 100);
         Assert.Equal(["GPU Core", "GPU Hot Spot"], Ids(A(60), B(59)));
         Assert.Equal(["GPU Core", "GPU Hot Spot"], Ids(A(60), B(61.5)));
-        Assert.Equal(["GPU Hot Spot", "GPU Core"], Ids(A(60), B(63)));
-        Assert.Equal(["GPU Hot Spot", "GPU Core"], Ids(A(60), B(59)));
-        Assert.Equal(["GPU Core", "GPU Hot Spot"], Ids(A(60), B(57)));
+        Assert.Equal(["GPU Hot Spot", "GPU Core"], Lasting(A(60), B(63)));
+        Assert.Equal(["GPU Hot Spot", "GPU Core"], Lasting(A(60), B(59)));
+        Assert.Equal(["GPU Core", "GPU Hot Spot"], Lasting(A(60), B(57)));
         Assert.Equal(["GPU Hot Spot"], Ids(B(57)));
         Assert.Equal(["GPU Core", "GPU Hot Spot"], Ids(B(57), A(58))); // one that comes back takes its own place
+    }
+
+    /// <summary>A processor between 64 and 72 °C beside memory at 72 % of its way changed places with it every second.</summary>
+    [Fact]
+    public void TheOrder_DoesNotJump_UntilTheDifferenceLasts()
+    {
+        LimitReading[] Pair(double cpu) => [Temperature("cpu", cpu, 95), Temperature("other", 72, 100)];
+        Assert.Equal(["other", "cpu"], Ids(Pair(64)));
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.Equal(["other", "cpu"], Ids(Pair(i % 2 == 0 ? 72 : 64)));
+        }
+
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.Equal(["other", "cpu"], Ids(Pair(72)));
+        }
+
+        Assert.Equal(["cpu", "other"], Ids(Pair(72))); // ten seconds
+        Assert.Equal(["cpu", "other"], Ids(Pair(64))); // and the same the other way round
+        Assert.Equal(["other", "cpu"], Lasting(Pair(64)));
+    }
+
+    [Fact]
+    public void OnePastItsLimit_GoesAheadAtOnce()
+    {
+        LimitReading[] Pair(double one, double two) => [Temperature("one", one, 100), Temperature("two", two, 100)];
+        Assert.Equal(["one", "two"], Ids(Pair(99.5, 60)));
+        Assert.Equal(["two", "one"], Ids(Pair(99.5, 100))); // however near the other is
+        Assert.Equal(["one", "two"], Ids(Pair(101, 90)));
+        Assert.Equal(["one", "two"], Ids(Pair(99, 98)));
+    }
+
+    /// <summary>"past it" stood beside 84 °C with a limit of 85.</summary>
+    [Fact]
+    public void WhileOnlyTheMarkStands_TheWordsGoByTheReading()
+    {
+        var held = Temperature("cpu", 84, 85, peak: 84);
+        held = held with { Facts = held.Facts with { Held = AlertLevel.Warning } };
+        var entries = Update(Temperature("near", 99.5, 100), held);
+        Assert.Equal(["cpu", "near"], entries.Select(e => e.Facts.Id)); // the marked one is first
+        Assert.Equal((BarState.Warning, false, "99 %", "99 %"), (entries[0].State, entries[0].IsPast, entries[0].ShareText(En), entries[0].PeakText(En)));
+    }
+
+    /// <summary>The same readings for as long as an entry must be nearer.</summary>
+    private List<string> Lasting(params LimitReading[] readings)
+    {
+        Ids(readings);
+        _nowMs += (long)ClosestToLimit.Hold.TotalMilliseconds;
+        return Ids(readings);
     }
 
     [Fact]
@@ -147,20 +201,26 @@ public sealed class ClosestToLimitTests
             Temperature("core2", two, 100, HardwareKind.Cpu, "P-Core #2", two + 5, "cpu"),
         ];
         Assert.Equal(["core1"], Ids(Cores(70, 69)));
-        var same = Assert.Single(_list.Update(Cores(70, 71)));
+        var same = Assert.Single(Update(Cores(70, 71)));
         Assert.Equal(("core1", 0.76), (same.Facts.Id, same.PeakShare)); // the peak of all of them
-        Assert.Equal(["core2"], Ids(Cores(70, 73)));
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.Equal(["core1"], Ids(Cores(70, i % 2 == 0 ? 75 : 68))); // the hottest changed with every reading
+        }
+
+        Assert.Equal(["core1"], Ids(Cores(70, 73)));
+        Assert.Equal(["core2"], Lasting(Cores(70, 73)));
     }
 
     [Fact]
     public void ThePeak_IsAShareToo()
     {
-        var entry = Assert.Single(_list.Update([Temperature("GPU Core", 45, 80, peak: 60)]));
+        var entry = Assert.Single(Update([Temperature("GPU Core", 45, 80, peak: 60)]));
         Assert.Equal((0.75, "75 %"), (entry.PeakShare, entry.PeakText(En)));
-        Assert.Equal("past it", Assert.Single(_list.Update([Temperature("GPU Core", 45, 80, peak: 81)])).PeakText(En));
-        Assert.Equal("", Assert.Single(_list.Update([Temperature("GPU Core", 45, 80)])).PeakText(En));
+        Assert.Equal("past it", Assert.Single(Update([Temperature("GPU Core", 45, 80, peak: 81)])).PeakText(En));
+        Assert.Equal("", Assert.Single(Update([Temperature("GPU Core", 45, 80)])).PeakText(En));
 
-        var rail = Assert.Single(_list.Update([Rail("+12V", 12, 12.06, low: 11.7, high: 12.12)]));
+        var rail = Assert.Single(Update([Rail("+12V", 12, 12.06, low: 11.7, high: 12.12)]));
         Assert.Equal(0.5, rail.PeakShare!.Value, 6);
     }
 
@@ -184,6 +244,7 @@ public sealed class ClosestToLimitTests
         Assert.Equal("Samsung SSD 990 PRO temperature", ClosestToLimit.NameOf(Drive(SensorKind.Temperature, "Temperature")));
         Assert.Equal("RAM", ClosestToLimit.ShortNameOf(Ram(1).Facts));
         Assert.Equal("CPU", ClosestToLimit.ShortNameOf(Temperature("x", 1, 2, HardwareKind.Cpu, "CPU Package").Facts));
+        Assert.All(new[] { "Core (Tctl/Tdie)", "Core (Tdie)", "CCDs Max (Tdie)" }, n => Assert.Equal("CPU", ClosestToLimit.ShortNameOf(Temperature("x", 1, 2, HardwareKind.Cpu, n).Facts)));
         Assert.Equal("P-Core 5", ClosestToLimit.ShortNameOf(Temperature("x", 1, 2, HardwareKind.Cpu, "P-Core #5").Facts));
     }
 
@@ -207,6 +268,10 @@ public sealed class ClosestToLimitTests
     public void TheRest_IsCounted_AndCalmIsOneSentence()
     {
         Assert.Equal("and 4 more", WarningTexts.More(5, 1));
+        Assert.Null(WarningTexts.LimitsWithoutSensor([]));
+        Assert.Equal("Not found: GPU Core. Its limits don’t work.", WarningTexts.LimitsWithoutSensor([("GPU Core", false)]));
+        Assert.Equal("Not found: 2 sensors with limits. Those limits don’t work. Switched off: SSD. Its limits don’t work.",
+            WarningTexts.LimitsWithoutSensor([("A", false), ("SSD", true), ("B", false)]));
         Assert.Equal("", WarningTexts.More(3, 3));
         Assert.Equal(WarningTexts.Nothing, WarningTexts.Calm(new(StatusSeverity.Info, "Recording since 9:14 PM.")).Text);
         Assert.Equal(StatusSeverity.Waiting, WarningTexts.Calm(new(StatusSeverity.Waiting, "Waiting for sensors.")).Severity);
@@ -222,8 +287,19 @@ public sealed class ClosestToLimitTests
             Temperature("two", two, 85, HardwareKind.Storage, "Temperature", part: "two"),
         ];
         Assert.Equal(["one"], Ids(Drives(84, 83)));
-        var entry = Assert.Single(_list.Update(Drives(84, 85.5)));
+        var entry = Assert.Single(Update(Drives(84, 85.5)));
         Assert.Equal(("two", BarState.Warning), (entry.Facts.Id, entry.State));
         Assert.Equal(["two"], Ids(Drives(84, 84.5))); // back, and about as near: it stays
+    }
+
+    /// <summary>Both are called "CPU" in the narrow list: never two rows of one processor, also with both past their limit.</summary>
+    [Theory]
+    [InlineData(96, 95)]
+    [InlineData(103, 101)]
+    public void ARyzensTwoTemperatures_AreOneEntry(double tctl, double ccds)
+    {
+        var entry = Assert.Single(new ClosestToLimit().Update(
+            [Temperature("a", tctl, 100, HardwareKind.Cpu, "Core (Tctl/Tdie)", part: "cpu"), Temperature("b", ccds, 100, HardwareKind.Cpu, "CCDs Max (Tdie)", part: "cpu")], 0));
+        Assert.Equal("CPU", ClosestToLimit.ShortNameOf(entry.Facts));
     }
 }

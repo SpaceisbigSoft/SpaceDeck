@@ -228,6 +228,11 @@ public class CrashReportTests
         Assert.Equal("CPU Package max 83.0 °C · GPU Power max 412.0 W",
             CrashReports.Highlights(report, TemperatureUnit.Celsius, System.Globalization.CultureInfo.InvariantCulture));
         Assert.Null(CrashReports.Highlights(report with { Sensors = [] }, TemperatureUnit.Celsius));
+
+        // The hardware calls the processor's heat and its watts the same.
+        var both = CrashReports.Summarize([new CrashRingData([CpuTemp, CpuTemp with { Id = "cpu/power", Kind = SensorKind.Power }], [(T0, [83f, 253f])])], CrashReports.SensorWindow);
+        Assert.Equal("CPU Package temperature max 83.0 °C · CPU Package power max 253.0 W",
+            CrashReports.Highlights(report with { Sensors = both.Sensors }, TemperatureUnit.Celsius, System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [Fact]
@@ -297,5 +302,17 @@ public class CrashReportTests
     public void Json_DamagedFile_IsNoReport(string json)
     {
         Assert.Null(CrashReportJson.Deserialize(json));
+    }
+
+    [Theory]
+    [InlineData("Package", 111f, "Core (Tctl/Tdie)", 96f, "Core (Tctl/Tdie) max 96.0 °C")] // tester's 7950X
+    [InlineData("Core (Tctl)", 95f, "Core (Tdie)", 68f, "Core (Tdie) max 68.0 °C")] // Threadripper 1950X
+    [InlineData("Package", 111f, "Core Max", 96f, "Package max 111.0 °C")] // nothing better there: it stays
+    public void Highlights_NameHowHotTheProcessorWas(string wrong, float wrongMax, string real, float realMax, string expected)
+    {
+        var summary = CrashReports.Summarize([new CrashRingData([CpuTemp with { Id = "a", Name = wrong }, CpuTemp with { Id = "b", Name = real }], [(T0, [wrongMax, realMax])])], CrashReports.SensorWindow);
+        var report = CrashReports.Build(Kp(T0 + 60_000), null, null, summary, new DumpInfo(false, null), 0, T0);
+        Assert.Equal(expected, CrashReports.Highlights(report, TemperatureUnit.Celsius, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(2, CrashReports.MeasuredSensors(report).Count()); // the table still has both
     }
 }

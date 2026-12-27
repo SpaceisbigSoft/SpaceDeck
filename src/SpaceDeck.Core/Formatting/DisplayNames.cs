@@ -31,7 +31,7 @@ public static partial class DisplayNames
     [GeneratedRegex(@"^(\d+th Gen )?((Intel|AMD|NVIDIA|ATI) )+(?=(Core|Xeon|Pentium|Celeron|Arc|UHD|HD|Iris|Ryzen|Threadripper|EPYC|Athlon|Radeon|GeForce|Quadro|RTX|GTX|TITAN|Tesla)\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Maker();
 
-    [GeneratedRegex(@"( CPU)?( @ [\d.]+ ?GHz)$|( w/| with) Radeon.*$|( \d+-Core)? Processor$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"( CPU)?( @ [\d.]+ ?GHz)$|( w/| with) Radeon.*$|( \d+-Core)? Processor$| \d+-Cores$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Tail();
 
     /// <summary>"GeForce" and "Radeon" say nothing before RTX, GTX, GT and RX.</summary>

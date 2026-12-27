@@ -33,6 +33,9 @@ public sealed class SensorCustomizationService
 
     public KnownSensor? Known(string sensorId) => _data.Known.TryGetValue(sensorId, out var k) ? k : null;
 
+    /// <summary>Every sensor ever seen, by id.</summary>
+    public IReadOnlyDictionary<string, KnownSensor> KnownSensors => _data.Known;
+
     /// <summary>The name a processor or graphics card with this hardware id was first seen with; null when it never was.</summary>
     public string? FirstHardware(string hardwareId) =>
         _data.FirstHardware.TryGetValue(hardwareId, out var name) ? name : TiedHardware.NameFromSensors(_data.Known, hardwareId);
@@ -56,6 +59,19 @@ public sealed class SensorCustomizationService
     /// <summary>Saves (or clears, when empty) a sensor's customization.</summary>
     public void Set(string sensorId, SensorOverride? value)
     {
+        // What the user changed is this sensor's, not that of the one that had the number before. Hiding says nothing about the name.
+        var before = Get(sensorId) ?? new SensorOverride();
+        var after = value ?? new SensorOverride();
+        if ((before.Name, before.Scale, before.Offset) != (after.Name, after.Scale, after.Offset))
+        {
+            SwappedSensors.Claim(_data, sensorId, [SensorSettings.OwnKey]);
+        }
+
+        if (before.Hidden != after.Hidden)
+        {
+            SwappedSensors.Claim(_data, sensorId, [SensorSettings.HiddenKey]);
+        }
+
         if (value is null || value.IsEmpty)
         {
             _data.Overrides.Remove(sensorId);
@@ -72,27 +88,101 @@ public sealed class SensorCustomizationService
     public void ResetAll()
     {
         _data.Overrides.Clear();
+        foreach (var id in _data.Swapped.Keys)
+        {
+            SwappedSensors.Claim(_data, id, [SensorSettings.OwnKey, SensorSettings.HiddenKey]);
+        }
+
         Save();
         Changed?.Invoke(null);
     }
 
-    /// <summary>Moves a customization (and last-known info) to a new id when a sensor is re-linked.</summary>
-    public void Move(string fromId, string toId)
+    /// <summary>
+    /// The user put one sensor in the place of a missing one. What the missing one was stays known: it still has a claim to its
+    /// own counterpart, and a tile that undo brings back can name it.
+    /// </summary>
+    /// <param name="arrived">What went along (<see cref="SensorSettings.Replace"/>).</param>
+    public void Replaced(string oldId, string newId, bool isAlike, IReadOnlyCollection<string> arrived)
     {
-        var changed = false;
-        if (_data.Overrides.Remove(fromId, out var o))
+        SwappedSensors.Claim(_data, newId, arrived);
+        if (isAlike)
         {
-            // Keep the new sensor's own customization if it already has one.
-            _data.Overrides.TryAdd(toId, o);
-            changed = true;
+            _data.Chosen[oldId] = newId;
         }
 
-        changed |= _data.Known.Remove(fromId);
-        if (changed)
+        Save();
+        Changed?.Invoke(null);
+    }
+
+    /// <summary>Everything that goes by a sensor's id, the overrides here included.</summary>
+    public SensorSettings SettingsOf(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return new SensorSettings(settings.AlertRules, settings.Automation.Rules, settings.CalculatedSensors, settings.HistorySensors, _data.Overrides);
+    }
+
+    /// <summary>Sensor ids another device has now, with what they were before; see <see cref="SwappedAt"/> for all of it.</summary>
+    public IReadOnlyDictionary<string, SwappedSensor> Swapped => _data.Swapped;
+
+    /// <summary>What a sensor id was before, oldest first.</summary>
+    public IEnumerable<SwappedSensor> SwappedAt(string sensorId) => SwappedSensors.Of(_data, sensorId);
+
+    public bool HasUndecided => _data.Swapped.Keys.Any(IsMeantForAnother);
+
+    /// <summary>Something was set for this id when it was a sensor that is gone, and the user hasn't decided about it yet.</summary>
+    public bool IsMeantForAnother(string sensorId) => SwappedAt(sensorId).Any(e => !e.Settled);
+
+    /// <summary>See <see cref="SwappedSensors.MeantForAnother"/>.</summary>
+    public IReadOnlyList<string> MeantForAnother(string sensorId) => SwappedSensors.MeantForAnother(_data, sensorId);
+
+    /// <summary>See <see cref="SensorCustomizations.Chosen"/>.</summary>
+    public IReadOnlyDictionary<string, string> Chosen => _data.Chosen;
+
+    /// <summary>What is left on these missing sensors can stay there: nothing more is said about it.</summary>
+    public void ForgetChosen(IEnumerable<string> oldIds)
+    {
+        ArgumentNullException.ThrowIfNull(oldIds);
+        foreach (var id in oldIds)
+        {
+            _data.Chosen.Remove(id);
+        }
+
+        Save();
+        Changed?.Invoke(null);
+    }
+
+    /// <summary>See <see cref="SwappedSensors.NameOn"/>.</summary>
+    public string? NameOn(string sensorId, string? hardware) => SwappedSensors.NameOn(_data, sensorId, hardware);
+
+    /// <summary>The user changed one of this sensor's settings: from now on it is the sensor's own (<see cref="SwappedSensors.Claim"/>).</summary>
+    public void Claim(string sensorId, string key)
+    {
+        if (SwappedSensors.Claim(_data, sensorId, [key]))
         {
             Save();
-            Changed?.Invoke(null);
         }
+    }
+
+    /// <summary>Notices ids that another device has now. Before <see cref="RecordKnown"/>, which saves it.</summary>
+    public void RecordSwapped(IEnumerable<SensorItem> sensors, AppSettings settings) =>
+        _hardwareAdded |= SwappedSensors.Track(_data, sensors.Select(Now), SettingsOf(settings).KeysOf);
+
+    /// <summary>The user decided about these, and it is done. Saves, also what <see cref="SettingsOf"/> moved.</summary>
+    /// <param name="decided">
+    /// With what still goes by the wrong reading afterwards: about that nothing is decided, and it is said until it is. Not by
+    /// id: the entry is the one the user saw, whatever sensors came meanwhile.
+    /// </param>
+    public void Settle(IEnumerable<(SwappedSensor Entry, IReadOnlyList<string> Left)> decided)
+    {
+        ArgumentNullException.ThrowIfNull(decided);
+        foreach (var (entry, left) in decided)
+        {
+            entry.Settings = [.. left];
+            entry.Settled = left.Count == 0;
+        }
+
+        Save();
+        Changed?.Invoke(null);
     }
 
     /// <summary>Remembers names/kinds of the sensors in the current catalog (saved only when something new appears).</summary>
@@ -102,15 +192,7 @@ public sealed class SensorCustomizationService
         _hardwareAdded = false;
         foreach (var s in sensors)
         {
-            if (!_data.Known.TryGetValue(s.Id, out var k) || k.Name != s.OriginalName || k.Kind != s.Kind || k.Hardware != s.GroupName)
-            {
-                _data.Known[s.Id] = new KnownSensor
-                {
-                    Name = s.OriginalName, Kind = s.Kind, Hardware = s.GroupName,
-                    FirstName = k?.FirstName ?? (k is not null && k.Name != s.OriginalName ? k.Name : null),
-                };
-                changed = true;
-            }
+            changed |= SwappedSensors.Remember(_data, Now(s));
         }
 
         if (changed)
@@ -118,6 +200,8 @@ public sealed class SensorCustomizationService
             Save();
         }
     }
+
+    private static SensorNow Now(SensorItem s) => new(s.Id, s.OriginalName, s.Kind, s.GroupName);
 
     public BoardProfile ExportProfile(string board) => new()
     {
@@ -132,6 +216,7 @@ public sealed class SensorCustomizationService
         foreach (var (id, o) in profile.Overrides)
         {
             _data.Overrides[id] = o.Clone();
+            SwappedSensors.Claim(_data, id, [SensorSettings.OwnKey, SensorSettings.HiddenKey]);
         }
 
         Save();

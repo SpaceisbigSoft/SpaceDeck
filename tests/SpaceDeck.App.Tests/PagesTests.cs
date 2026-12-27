@@ -19,6 +19,7 @@ using SpaceDeck.Core.History;
 using SpaceDeck.Core.Layout;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Navigation;
+using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.Tests;
@@ -101,11 +102,53 @@ public class PagesTests
 
         SkinManager.Apply("MonochromeDark", newLook: false);
         SkinManager.Apply("MonochromeDark", newLook: true); // asks again
-        Assert.Equal(["P-Core 5 is 97 °C, critical from 95.", "VRAM used is 6.8 of 8 GB, warns at 80 %."], app.Status.Alerts.Select(a => a.Row.Text));
+        Assert.Equal(["P-Core 5 is 97 °C, critical from 95 °C.", "VRAM used is 85 % (6.8 of 8 GB), warns at 80 %."], app.Status.Alerts.Select(a => a.Row.Text));
         Assert.All(app.Status.Alerts, a => Assert.EndsWith("Sends no notifications.", a.Row.Detail, StringComparison.Ordinal));
         Assert.Equal(["t5", "used"], app.Store.Sensors.Where(s => SensorCell.Describe(s, SensorPart.Name, MissingColumns.None).Level != AlertLevel.Normal).Select(s => s.Id));
         Assert.Empty(app.Alerts.Alerts.Active);
         Assert.Empty(app.Alerts.Alerts.Log);
+    });
+
+    /// <summary>A driver that starts again takes the card out of the list for seconds: the warning waits as long as after a start.</summary>
+    [Fact]
+    public void AGoneGraphicsCard_BecomesAWarningOnlyAfterTheWait_AndRaisesNoAlert() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Store.ConnectionState = ConnectionState.Connected;
+        var now = 1_000_000L;
+        app.Status.ClockMs = () => now;
+        GoneCardTests.ForgetNotices();
+        const string card = "lhm:/gpu-nvidia/0", board = "lhm:/lpc";
+        HardwareInfo[] hardware = [new(board, "Board", HardwareKind.SuperIo, null, "lhm"), new(card, "NVIDIA GeForce RTX 3060 Ti", HardwareKind.Gpu, null, "lhm")];
+        SensorInfo[] sensors = [new("fan", board, "Fan #1", SensorKind.Fan, "RPM", "lhm", null), new(card + "/temperature/0", card, "GPU Core", SensorKind.Temperature, "°C", "lhm", null)];
+        void Catalog(int version, int devices) => app.Store.ApplyCatalog(new SensorCatalog(version, hardware[..devices], sensors[..devices]));
+        StatusLine Look()
+        {
+            app.Status.OpenDashboardId = Guid.NewGuid().ToString(); // looks again
+            WpfApp.Settle();
+            return app.Status.Line;
+        }
+
+        Catalog(1, 2);
+        app.Dashboards.AddDashboard(new DashboardDocument { Name = "Cards", Tiles = [new TileSpec { Type = WidgetType.BigNumber, Sensors = [card + "/temperature/0"] }] });
+        app.Store.ShowSettling(false);
+        app.Store.LastUpdate = DateTime.Now;
+        Look();
+        Catalog(2, 1);
+        Assert.NotEqual(StatusSeverity.Warning, Look().Severity);
+        now += DeviceWait.DurationMs - 1;
+        Assert.NotEqual(StatusSeverity.Warning, Look().Severity);
+        now += 1;
+        Assert.Equal(StatusSeverity.Warning, Look().Severity);
+        Assert.StartsWith("Graphics card not found: RTX 3060 Ti. ", app.Status.Line.Text, StringComparison.Ordinal);
+        Assert.Empty(app.Alerts.Alerts.Active);
+        Assert.Null(app.Status.Badge);
+
+        app.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, GpuEnabled: false);
+        Assert.NotEqual(StatusSeverity.Warning, Look().Severity);
+        app.Store.CollectorStatus = null;
+        Catalog(3, 2);
+        Assert.NotEqual(StatusSeverity.Warning, Look().Severity);
     });
 
     [Fact]
@@ -117,6 +160,57 @@ public class PagesTests
         Assert.All(views, v => v.SortDescriptions.Add(new System.ComponentModel.SortDescription("Name", System.ComponentModel.ListSortDirection.Descending)));
         SkinManager.Apply("MonochromeDark", newLook: false);
         Assert.All(views, v => Assert.Empty(v.SortDescriptions));
+    });
+
+    /// <summary>"Sensor / Type" over the one column that holds both; only "Sensor" where every row has the same type.</summary>
+    [Fact]
+    public void TheHeadingOfTheNames_SortsByEitherWord_AndHasNoTypeWhereAllAreAlike() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        app.Show("sensors", 1040, content =>
+        {
+            Assert.Equal(["Sensor", "/", "Type"], NameHeading(content));
+            var type = Head(content, "Kind");
+            var stroke = Descendants(content).OfType<TextBlock>().Single(t => t.IsVisible && t.Text == "/");
+            Assert.False(System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(stroke).IsControlElement()); // not read out
+            Assert.Equal("Sort by type", AutomationProperties.GetName(type));
+            Assert.True(type.Focusable && type.IsTabStop);
+
+            Click(type);
+            Assert.Equal(["Sensor", "/", "Type ↑"], NameHeading(content));
+            Assert.Equal("Type, sorted upwards", AutomationProperties.GetName(type));
+            Assert.Equal("Kind", Assert.Single(app.Sensors.View.SortDescriptions).PropertyName);
+
+            Click(Head(content, "Name"));
+            Assert.Equal(["Sensor ↑", "/", "Type"], NameHeading(content));
+            Assert.Equal("Sort by type", AutomationProperties.GetName(type));
+            Assert.Equal("Name", Assert.Single(app.Sensors.View.SortDescriptions).PropertyName);
+            Click(type);
+        });
+        foreach (var page in new[] { "fans", "voltages" })
+        {
+            app.Show(page, 1040, content =>
+            {
+                Assert.Equal(["Sensor"], NameHeading(content)); // and no sort by type comes along from All sensors
+                Click(Head(content, "Name"));
+                Assert.Equal(["Sensor ↑"], NameHeading(content));
+            });
+        }
+
+        app.Show("sensors", 1040, content => Assert.Equal(["Sensor", "/", "Type ↑"], NameHeading(content))); // kept
+
+        static Button Head(FrameworkElement content, string sortsBy) =>
+            Descendants(content).OfType<Button>().Single(b => b.IsVisible && b.Tag is string tag && tag == sortsBy);
+
+        static void Click(Button button)
+        {
+            button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, button));
+            WpfApp.Settle();
+        }
+
+        static List<string> NameHeading(FrameworkElement content) =>
+            [.. Descendants((Panel)VisualTreeHelper.GetParent(Head(content, "Name"))).OfType<TextBlock>().Where(t => t.IsVisible).Select(t => t.Text)];
     });
 
     [Fact]
@@ -263,6 +357,27 @@ public class PagesTests
         }
     });
 
+    /// <summary>The Limit column and the line that stands in for it say both limits, whatever the state.</summary>
+    [Fact]
+    public void TheLimitsWords_DontChangeWithTheState() => WpfApp.Run(() =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        var sensor = app.Store.SensorsById["lhm:/cpu/0"];
+        sensor.Rule = new AlertRule { SensorId = sensor.Id, WarningAbove = 85, CriticalAbove = 95 };
+        foreach (var value in new[] { 69f, 90f, 97f })
+        {
+            sensor.Update(value, 40, 97, 9000);
+            Assert.Equal("warns at 85, critical from 95 °C", SensorCell.Describe(sensor, SensorPart.Limit, MissingColumns.None).Text);
+            Assert.StartsWith("Temperature · warns 85, critical 95", SensorCell.Describe(sensor, SensorPart.Detail, MissingColumns.Limit).Text, StringComparison.Ordinal);
+        }
+
+        // Four numbers have no room there: the tooltip has the critical ones.
+        sensor.Rule = new AlertRule { SensorId = sensor.Id, WarningAbove = 85, CriticalAbove = 95, WarningBelow = 10, CriticalBelow = 5 };
+        Assert.Equal("warns below 10 or above 85 °C", SensorCell.Describe(sensor, SensorPart.Limit, MissingColumns.None).Text);
+        Assert.Equal("warns below 10 or above 85, critical below 5 or above 95 °C", SensorCell.FullLimit(sensor));
+    });
+
     [Fact]
     public void ACell_SaysWhatThereIsInsteadOfAReading() => WpfApp.Run(() =>
     {
@@ -283,7 +398,8 @@ public class PagesTests
         Assert.Equal(AlertLevel.Warning, SensorCell.Describe(sensor, SensorPart.Name, MissingColumns.None).Level); // a processor is always there
         Assert.StartsWith("Temperature · since ", Say(SensorPart.Detail), StringComparison.Ordinal);
         Assert.StartsWith("No reading since ", SensorCell.FullDetail(sensor, MissingColumns.None), StringComparison.Ordinal); // the tooltip
-        Assert.Equal("90.0", Say(SensorPart.Highest));
+        Assert.Equal("90.0 °C", Say(SensorPart.Highest));
+        Assert.EndsWith(" °C", Say(SensorPart.Limit), StringComparison.Ordinal);
 
         // The duty beside a fan stays empty: "Now" says it.
         var fan = app.Store.SensorsById["lhm:/lpc/fan/0"];
@@ -294,6 +410,7 @@ public class PagesTests
         }
 
         Assert.Equal("", SensorCell.Describe(fan, SensorPart.Duty, MissingColumns.None).Text);
+        Assert.Equal("warns if it stops", SensorCell.Describe(fan, SensorPart.Limit, MissingColumns.None).Text);
         Assert.Equal("Fan · warns if it stops", SensorCell.Describe(fan, SensorPart.Detail, MissingColumns.Limit | MissingColumns.Duty).Text);
 
         sensor.Update(97, 40, 97, 9000);
@@ -396,10 +513,32 @@ public class PagesTests
         Assert.Equal("Waiting for the graphics card", app.Alerts.MissingRules.Single().Detail);
         app.Store.ShowSettling(false);
         Assert.Equal("Not found", app.Alerts.MissingRules.Single().Detail);
+        app.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
+        Assert.Equal("Switched off. These limits work again when graphics cards are switched on.", app.Alerts.MissingRules.Single().Detail);
 
         app.Alerts.RemoveMissingCommand.Execute(app.Alerts.MissingRules.Single());
         Assert.Empty(app.Alerts.MissingRules);
         Assert.Empty(app.Settings.AlertRules);
+    });
+
+    /// <summary>What is only switched off needs no other sensor, and its limits are wanted when it is on again.</summary>
+    [Fact]
+    public void LimitsOfACardThatIsSwitchedOff_HaveNoButtons() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Settings.AlertRules.Add(new AlertRule { SensorId = "lhm:/gpu-nvidia/0/temperature/0", WarningAbove = 80 });
+        app.Fill();
+        app.Store.ShowSettling(false);
+        Look("Not found", hasButtons: true);
+        app.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
+        Look("Switched off. These limits work again when graphics cards are switched on.", hasButtons: false);
+
+        void Look(string detail, bool hasButtons) => BindingErrors.AssertNone(app.Show("alerts", 1040, content =>
+        {
+            Assert.Contains(Descendants(content).OfType<TextBlock>(), t => t.IsVisible && t.Text == detail);
+            string[] buttons = ["Remove", "Replace sensor…"];
+            Assert.Equal(hasButtons ? buttons : [], Descendants(content).OfType<Button>().Where(b => b.IsVisible && b.Content is string text && buttons.Contains(text)).Select(b => (string)b.Content));
+        }));
     });
 
     [Fact]
@@ -432,6 +571,15 @@ public class PagesTests
         Assert.Null(app.Alerts.NoMatches);
         Assert.Single(app.Alerts.MissingRules);
         Assert.Equal(app.Alerts.Rows.Count, Shown().Length);
+    });
+
+    [Theory]
+    [InlineData(true, "Limits are in the sensor’s unit. Blank = no limit.")]
+    [InlineData(false, "Limits are in the sensor's unit. Blank = no limit.")]
+    public void TheLimitsHint_HasTheApostropheOfItsLook(bool newLook, string hint) => WpfApp.Run(newLook, () =>
+    {
+        using var app = new TestApp();
+        Assert.Equal(hint, app.Alerts.LimitsHint);
     });
 
     [Fact]
@@ -479,7 +627,7 @@ public class PagesTests
         app.Fill();
         Assert.Equal($"Sensors shown: {app.Sensors.VisibleCount}", app.Sensors.CountText);
         app.Store.SaveCalculated(new CalculatedSensor { Id = "sum", Name = "Both", Inputs = ["lhm:/cpu/0", "lhm:/cpu/1"] });
-        Assert.Equal($"Sensors shown: {app.Sensors.VisibleCount}, 1 calculated", app.Sensors.CountText);
+        Assert.Equal($"Sensors shown: {app.Sensors.VisibleCount - 1}, and 1 calculated", app.Sensors.CountText);
     });
 
     [Theory]
@@ -515,8 +663,18 @@ public class PagesTests
             charts[0].HoverUnixMs = from + 5000;
             Assert.All(charts, c => Assert.Equal(from + 5000, c.HoverUnixMs));
 
+            // Two that move in time and, apart, the one that leaves the zoom: gray, there is nothing to leave.
+            var (earlier, later, zoomOut) = (TimeButton("Earlier"), TimeButton("Later"), TimeButton("Zoom out"));
+            Assert.Equal((true, false), (zoomOut.IsVisible, zoomOut.IsEnabled));
+            Assert.Equal(earlier.ActualHeight, zoomOut.ActualHeight);
+            Assert.True(Left(zoomOut) - Right(later) > Left(later) - Right(earlier) + 8);
+
             var texts = Descendants(content).OfType<TextBlock>().Where(t => t.IsVisible).Select(t => t.Text).ToList();
             Assert.Contains("Benchmark", texts);
+
+            Button TimeButton(string text) => Assert.Single(Descendants(content).OfType<Button>(), b => Equals(b.Content, text));
+            double Left(Button button) => button.TranslatePoint(default, content).X;
+            double Right(Button button) => Left(button) + button.ActualWidth;
             Assert.DoesNotContain("Short one", texts); // no room for words: the dot of a record button, and the name in its tooltip
             Assert.Contains("Windows crashed", texts);
             Assert.Equal(
@@ -585,6 +743,10 @@ public class PagesTests
         Assert.Null(app.History.NotFoundText);
         app.Store.ShowSettling(false);
         Assert.Equal("Not found: My card, a sensor", app.History.NotFoundText);
+        Assert.True(app.History.CanReplaceMissing);
+        app.Settings.HistorySensors = ["lhm:/gpu-nvidia/0/temperature/0", "lhm:/cpu/0", "lhm:/gpu/1"];
+        app.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
+        Assert.Equal(("Not found: a sensor · Switched off: a sensor", true), (app.History.NotFoundText, app.History.CanReplaceMissing));
         Assert.Equal(["lhm:/cpu/0"], app.History.Legend.Select(e => e.Sensor.Id));
         app.History.ToggleCommand.Execute(app.Store.SensorsById["lhm:/lpc/fan/0"]);
         Assert.Contains("lhm:/gpu/1", app.Settings.HistorySensors);
@@ -668,6 +830,36 @@ public class PagesTests
         Assert.Equal(app.History.Legend.Select(e => e.Sensor.Id), app.Settings.HistorySensors);
     });
 
+    /// <summary>In the middle of the plot, not of the page, and the chart under it still gets the mouse.</summary>
+    [Fact]
+    public void History_SaysNothingWasStored_InTheMiddleOfThePlot() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        app.Store.SensorsById["lhm:/cpu/0"].Rule = new AlertRule { SensorId = "lhm:/cpu/0", WarningAbove = 85, CriticalAbove = 95 };
+        var range = app.History.Range;
+        app.Show("history", 1040, content =>
+        {
+            range.IsShown = false;
+            range.Take(new HistoryLoad(new HistoryRangeData(0, 1000, 10, [new HistoryLine("lhm:/cpu/0", [])]), null, null));
+            WpfApp.Settle();
+            var chart = Descendants(content).OfType<RangeChart>().First();
+            var words = Descendants(content).OfType<TextBlock>().Single(t => t.IsVisible && t.Text == range.EmptyText);
+            var plot = chart.PlotBox!.Value;
+            Assert.True(plot.Right < chart.ActualWidth - 40); // room for the limits
+            Assert.Equal((plot.Left + plot.Right) / 2, words.TranslatePoint(new Point(words.ActualWidth / 2, 0), chart).X, 1.0);
+            for (DependencyObject? at = words; at is not null; at = VisualTreeHelper.GetParent(at))
+            {
+                if (at is UIElement { IsHitTestVisible: false })
+                {
+                    return;
+                }
+            }
+
+            Assert.Fail("It catches the mouse.");
+        });
+    });
+
     [Fact]
     public void History_SaysWhoseLimitItIs_UnlessEveryLineHasIt() => WpfApp.Run(true, () =>
     {
@@ -680,8 +872,16 @@ public class PagesTests
         var limits = range.Charts[0].Limits;
         Assert.Equal(2, range.Charts[0].Lines.Count);
         Assert.All(limits.Where(l => l.Value == 85), l => Assert.Null(l.Names));
-        Assert.Equal("CPU Package", Assert.Single(limits, l => l.Value == 95).Names);
+        Assert.Equal("CPU package", Assert.Single(limits, l => l.Value == 95).Names);
         Assert.Equal(app.Store.SensorsById["lhm:/cpu/2"].Name, Assert.Single(limits, l => l.Value == 100).Names);
+
+        // The room beside the charts: for each of them, whichever line is active, and the same while readings come in.
+        var page = range.PageLimits;
+        limits = range.Charts[0].Limits;
+        Assert.Equal(3, page.Count);
+        range.Take(new HistoryLoad(new HistoryRangeData(0, 1000, 10, [new HistoryLine("lhm:/cpu/0", [new HistoryPoint(5, 90, 90, 90)])]), null, null));
+        Assert.Same(page, range.PageLimits);
+        Assert.Same(limits, range.Charts[0].Limits);
     });
 
     [Fact]
@@ -789,6 +989,69 @@ public class PagesTests
     });
 
     [Fact]
+    public void TheClassicAlertsPage_NamesLimitsWithoutTheirSensor() => WpfApp.Run(false, () =>
+    {
+        using var app = new TestApp();
+        const string card = "lhm:/gpu-nvidia/0/temperature/0";
+        app.Settings.AlertRules.Add(new AlertRule { SensorId = card, WarningAbove = 80 });
+        app.Store.Customizations.Set(card, new SensorOverride { Name = "My card" });
+        app.Fill();
+        app.Store.LastUpdate = DateTime.Now;
+        Assert.Equal("Waiting for readings.", app.Alerts.NothingRightNowText);
+        app.Store.ShowSettling(false);
+        app.Alerts.SearchText = "cpu"; // the search doesn't hide it here
+        Assert.Equal("Not found: My card. Its limits don’t work.", app.Alerts.NothingRightNowText);
+        app.Status.Line = new StatusLine(StatusSeverity.Calm, ""); // rests in this look, so it still waits
+        Assert.Equal(app.Alerts.NothingRightNowText, app.Alerts.NothingActiveText); // the new look says the same
+
+        app.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
+        Assert.Equal("Switched off: My card. Its limits don’t work.", app.Alerts.NothingRightNowText);
+
+        app.Alerts.Alerts.SetCustomRule(new AlertRule { SensorId = card, WarningAbove = 80, Enabled = false });
+        Assert.Equal("Nothing needs attention.", app.Alerts.NothingRightNowText);
+
+        app.Settings.AlertRules.Add(new AlertRule { SensorId = "calc:gone", WarningAbove = 80 }); // left by an older version
+        Assert.Equal("Nothing needs attention.", app.Alerts.NothingRightNowText);
+
+        StatusAction? asked = null;
+        app.Alerts.ActionRequested += a => asked = a;
+        app.Alerts.SwapNotice = "RTX 4070 numbers its sensors differently.";
+        Assert.Equal("No alerts right now.", app.Alerts.NothingRightNowText);
+        app.Alerts.RunActionCommand.Execute(AlertsViewModel.CheckSwapAction);
+        Assert.Equal(StatusActionKind.CheckSwap, asked?.Kind);
+    });
+
+    [Fact]
+    public void TheClassicAlertsPage_NamesAMemoryLimit_WhoseSensorIsListedButSwitchedOff() => WpfApp.Run(false, () =>
+    {
+        using var app = new TestApp();
+        const string stick = "lhm:/memory/dimm/1";
+        app.Settings.AlertRules.Add(new AlertRule { SensorId = stick + "/temperature/0", WarningAbove = 50 });
+        app.Store.ApplyCatalog(new SensorCatalog(1, [new HardwareInfo(stick, "Stick", HardwareKind.Memory, null, "lhm")],
+            [new SensorInfo(stick + "/temperature/0", stick, "DIMM #1", SensorKind.Temperature, "°C", "lhm", null)]));
+        app.Store.ShowSettling(false);
+        app.Store.LastUpdate = DateTime.Now;
+        Assert.Equal("Nothing needs attention.", app.Alerts.NothingRightNowText);
+
+        app.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: false, GpuEnabled: true);
+        Assert.StartsWith("Switched off: ", app.Alerts.NothingRightNowText, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void DeletingACalculatedSensor_DeletesItsLimits() => WpfApp.Run(false, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        var total = new Core.Calculated.CalculatedSensor { Id = "x", Name = "Total", Inputs = ["lhm:/cpu/0"], Kind = SensorKind.Temperature };
+        app.Store.SaveCalculated(total);
+        app.Settings.AlertRules.Add(new AlertRule { SensorId = total.SensorId, WarningAbove = 80 });
+        app.Settings.AlertRules.Add(new AlertRule { SensorId = "lhm:/cpu/0", WarningAbove = 80 });
+        app.Store.DeleteCalculated("x");
+        Assert.Equal("lhm:/cpu/0", Assert.Single(app.Settings.AlertRules).SensorId);
+        Assert.Empty(app.Alerts.MissingRules);
+    });
+
+    [Fact]
     public void TheSensorsCheck_PointsToACountOnlyWhereThereIsOne() => WpfApp.Run(true, () =>
     {
         using var app = new TestApp();
@@ -806,6 +1069,82 @@ public class PagesTests
             Assert.Contains(" 5 of them are in the lists or on dashboards", detail, StringComparison.Ordinal);
             Assert.Equal(severity == StatusSeverity.Calm, detail.Contains("counted at the top", StringComparison.Ordinal));
         }
+    });
+
+    /// <summary>Two alerts come and go above: the page is scrolled along, and nothing moves under the eye or the mouse.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhatStandsBelowTheAlerts_StaysWhereItIs(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        app.Show("alerts", 1040, content =>
+        {
+            // From here on only layout runs, no timer: the status line would put its own rows back.
+            app.Status.Alerts.Clear();
+            app.Alerts.Alerts.Active.Clear();
+            content.UpdateLayout();
+            var area = Descendants(content).OfType<SteadyArea>().Single();
+            DependencyObject above = area;
+            while (above is not ScrollViewer)
+            {
+                above = VisualTreeHelper.GetParent(above);
+            }
+
+            var page = (ScrollViewer)above;
+            page.ScrollToVerticalOffset(area.TransformToAncestor(page).Transform(new Point(0, area.ActualHeight)).Y + 100);
+            content.UpdateLayout();
+            var box = Descendants(content).OfType<TextBox>().First(t => t.IsVisible && AutomationProperties.GetName(t).StartsWith("CPU ", StringComparison.OrdinalIgnoreCase));
+            var (place, offset) = (Place(), page.VerticalOffset);
+
+            for (var i = 0; i < 2; i++)
+            {
+                app.Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow($"x{i}", AlertLevel.Warning, "GPU hot spot is 96 °C, warns at 95 °C.", "Since 9:12 PM.", null, null)));
+                app.Alerts.Alerts.Active.Add(new ActiveAlert(app.Store.SensorsById[$"lhm:/cpu/{i}"], AlertLevel.Warning, DateTime.Now));
+            }
+
+            content.UpdateLayout();
+            Assert.True(page.VerticalOffset > offset + 20, $"{offset} to {page.VerticalOffset}");
+            Assert.Equal(place, Place(), 0.6);
+
+            app.Status.Alerts.Clear();
+            app.Alerts.Alerts.Active.Clear();
+            content.UpdateLayout();
+            Assert.Equal(place, Place(), 0.6);
+            Assert.Equal(offset, page.VerticalOffset, 0.6);
+
+            double Place() => box.TransformToAncestor(content).Transform(default).Y;
+        });
+    });
+
+    [Fact]
+    public void ACriticalAlert_HasTheGraphInTheSamePlaceAsAWarning() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        app.Show("alerts", 1040, content =>
+        {
+            app.ShowEveryAlert(); // after the status line's own first look
+            content.UpdateLayout();
+            var buttons = Descendants(content).OfType<Button>().Where(b => b.IsVisible && b.DataContext is StatusAlertItem).ToList();
+            var graphs = buttons.Where(b => b.Content is "Show graph").Select(b => b.TransformToAncestor(content).Transform(new Point(b.ActualWidth, 0)).X).ToList();
+            Assert.Equal(2, graphs.Count);
+            Assert.Equal(graphs[0], graphs[1], 0.6);
+            Assert.Single(buttons, b => b.Content is "Silence until it clears");
+        });
+    });
+
+    [Fact]
+    public void ARuleAtTheEnd_CannotMoveOn() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Settings.Automation.Rules = [new() { Name = "A", Profile = "Quiet" }, new() { Name = "B", Profile = "Quiet" }, new() { Name = "C", Profile = "Quiet" }];
+        var automation = app.NewAutomation();
+        Assert.Equal([(false, true), (true, true), (true, false)], automation.Rules.Select(r => (r.CanMoveUp, r.CanMoveDown)));
+        automation.MoveDownCommand.Execute(automation.Rules[0]);
+        automation.MoveDownCommand.Execute(automation.Rules[1]);
+        Assert.Equal([("B", false, true), ("C", true, true), ("A", true, false)], automation.Rules.Select(r => (r.Title, r.CanMoveUp, r.CanMoveDown)));
     });
 
     [Fact]
@@ -842,6 +1181,41 @@ public class PagesTests
         Assert.False(MainViewModel.LeadsHere(checks, new("settings", "backup"), _ => false));
         Assert.False(MainViewModel.LeadsHere(checks, new("alerts"), _ => false));
     }
+
+    /// <summary>In the narrowest window, with the largest letters: the time shown keeps its room while it loads, and wraps before it is cut off.</summary>
+    [Theory]
+    [InlineData("AmberCrt")]
+    [InlineData("HighContrast")]
+    public void History_TheTimeShown_IsNeverCutOff(string skin) => WpfApp.Run(true, () =>
+    {
+        SkinManager.Apply(skin, newLook: true);
+        using var app = new TestApp();
+        app.Fill();
+        app.Show("history", 632, content =>
+        {
+            var range = app.History.Range;
+            range.IsShown = false;
+            var shown = Descendants(content).OfType<TextBlock>().Single(t => t.Name == "ShownTime");
+            var loading = Descendants(content).OfType<TextBlock>().First(t => t.Text == "Loading…");
+            range.RangeText = "Yesterday, 6:14 to 6:17 PM";
+            range.IsLoading = false;
+            WpfApp.Settle();
+            var (room, oneLine) = (shown.ActualWidth, shown.ActualHeight);
+            var hint = Descendants(content).OfType<TextBlock>().Single(t => t.Text == "Drag across a chart to zoom");
+            var hintRoom = hint.ActualWidth;
+            Assert.False(loading.IsVisible);
+
+            range.IsLoading = true;
+            WpfApp.Settle();
+            Assert.True(loading.IsVisible);
+            Assert.Equal((room, oneLine), (shown.ActualWidth, shown.ActualHeight));
+            Assert.Equal(hintRoom, hint.ActualWidth); // else it wraps, and the charts move
+
+            range.RangeText = "Dec 22, 2025, 11:55:10 PM to Dec 23, 2025, 12:04:20 AM, and longer than any";
+            WpfApp.Settle();
+            Assert.True(shown.ActualHeight > oneLine * 1.5);
+        });
+    });
 
     private static HistoryLine Line(string id, long from, float low, float average, float high) =>
         new(id, [new HistoryPoint(from + 1000, average, low, high), new HistoryPoint(from + 3000, average, low, high)])
@@ -901,7 +1275,7 @@ public class PagesTests
                 ["history"] = History = new HistoryViewModel(Store, Settings, linker, dialogs, Recordings, marks: new HistoryMarks(_alertService, Store, Recordings)),
                 ["recordings"] = Recordings,
                 ["alerts"] = Alerts,
-                ["automation"] = new AutomationViewModel(automation, fans, Store, dialogs, linker),
+                ["automation"] = (NewAutomation = () => new AutomationViewModel(automation, fans, Store, dialogs, linker))(),
                 ["stability"] = Stability,
             };
         }
@@ -923,6 +1297,9 @@ public class PagesTests
         public DashboardViewModel Dashboards { get; }
 
         public DashboardRepository Repository { get; }
+
+        /// <summary>The Automation page's model as it is after a start: with the rules that are saved then.</summary>
+        public Func<AutomationViewModel> NewAutomation { get; }
 
         public RecordingsViewModel Recordings { get; }
 
@@ -977,8 +1354,8 @@ public class PagesTests
             WpfApp.Settle();
             Status.Alerts.Clear();
             var graph = new StatusAction(StatusActionKind.ShowGraph, "Show graph", "lhm:/cpu/0");
-            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("a", AlertLevel.Critical, "CPU package is 97 °C, critical from 95.", "Since 9:12 PM.", graph with { Kind = StatusActionKind.Silence }, null)) { Hardware = "CPU" });
-            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("b", AlertLevel.Critical, "P-Core 5 is 97 °C, critical from 95.", "Since 9:12 PM.", null, "Silenced until it clears")));
+            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("a", AlertLevel.Critical, "CPU package is 97 °C, critical from 95 °C.", "Since 9:12 PM.", new StatusAction(StatusActionKind.Silence, "Silence until it clears", "lhm:/cpu/0"), null) { Graph = graph }) { Hardware = "CPU" });
+            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("b", AlertLevel.Critical, "P-Core 5 is 97 °C, critical from 95 °C.", "Since 9:12 PM.", null, "Silenced until it clears")));
             Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("c", AlertLevel.Warning, "GPU hot spot is 96 °C, warns at 95.", "Warnings send no reminders.", graph, null)));
         }
 

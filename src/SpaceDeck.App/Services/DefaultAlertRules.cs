@@ -28,7 +28,8 @@ public static class DefaultAlertRules
         {
             SensorKind.Temperature => Temperature(sensor),
             SensorKind.Voltage when sensor.Nominal is { } nominal => Voltage(sensor.Id, nominal),
-            SensorKind.Fan when IsCritical(sensor.OriginalName) => new AlertRule { SensorId = sensor.Id, CriticalBelow = 200 },
+            // The pump and CPU fan stopping is an emergency; case fans at 0 RPM are often intentional.
+            SensorKind.Fan when sensor.IsPump || Is(sensor.OriginalName, "CPU Fan") => new AlertRule { SensorId = sensor.Id, CriticalBelow = 200 },
             _ => null,
         };
     }
@@ -60,10 +61,6 @@ public static class DefaultAlertRules
             CriticalAbove = Math.Round(nominal * (1 + VoltageRails.CriticalTolerance), 3),
         };
     }
-
-    /// <summary>The pump and CPU fan stopping is an emergency; case fans at 0 RPM are often intentional.</summary>
-    private static bool IsCritical(string name) =>
-        name.Contains("Pump", StringComparison.OrdinalIgnoreCase) || Is(name, "CPU Fan");
 
     private static bool Is(string name, string expected) => name.Equals(expected, StringComparison.OrdinalIgnoreCase);
 }

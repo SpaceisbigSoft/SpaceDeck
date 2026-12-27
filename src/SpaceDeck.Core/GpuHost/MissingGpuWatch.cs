@@ -59,14 +59,13 @@ public sealed class MissingGpuWatch
     }
 
     /// <summary>
-    /// Whether a GPU is part of a processor, by LibreHardwareMonitor's id (Intel) or name (AMD: "AMD Radeon(TM) Graphics",
-    /// "AMD Radeon 780M Graphics"; cards are "AMD Radeon RX 7900 XT").
+    /// Whether a GPU is part of a processor, by LibreHardwareMonitor's id (Intel) or name (AMD: <see cref="GpuNames.IsIntegrated"/>).
     /// </summary>
     public static bool IsBuiltIn(HardwareInfo hardware)
     {
         ArgumentNullException.ThrowIfNull(hardware);
         return hardware.Id.Contains("/gpu-intel-integrated/", StringComparison.OrdinalIgnoreCase)
             || (hardware.Id.Contains("/gpu-amd/", StringComparison.OrdinalIgnoreCase)
-                && hardware.Name.TrimEnd().EndsWith("Graphics", StringComparison.OrdinalIgnoreCase));
+                && GpuNames.IsIntegrated(hardware.Name));
     }
 }

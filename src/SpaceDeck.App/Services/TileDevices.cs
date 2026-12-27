@@ -7,7 +7,13 @@ namespace SpaceDeck.App.Services;
 
 /// <summary>The processor or graphics card a tile was set to.</summary>
 /// <param name="Name">Its name when it was chosen or first seen; null when unknown.</param>
-public sealed record TileDevice(string Id, string? Name, HardwareKind Kind);
+public sealed record TileDevice(string Id, string? Name, HardwareKind Kind)
+{
+    public string ShortName => Core.Formatting.DisplayNames.Short(Name ?? "");
+
+    /// <summary>Tells two cards of the same model apart, and two that had the same id one after the other.</summary>
+    public string Key => $"{Id} {ShortName}";
+}
 
 /// <summary>
 /// Which processor or graphics card a tile's sensors belong to, and whether that one is still there
@@ -15,8 +21,12 @@ public sealed record TileDevice(string Id, string? Name, HardwareKind Kind);
 /// </summary>
 public static class TileDevices
 {
-    /// <summary>Behind a missing device's name in a list: "RTX 3060 Ti (not found)". The classic look keeps its words from 0.2.3.</summary>
-    public static string NotFoundNote => Themes.SkinManager.NewLook ? "not found" : "not found right now";
+    /// <summary>Behind a missing device's name in a list: "RTX 3060 Ti (not found)", or "(switched off)". The classic look keeps its words from 0.2.3.</summary>
+    public static string MissingNote(SensorStore store, HardwareKind? kind)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        return kind is { } hardware && store.IsSwitchedOff(hardware) ? "switched off" : Themes.SkinManager.NewLook ? "not found" : "not found right now";
+    }
 
     public static bool IsSingleSensor(WidgetType type) => !TileSpec.NeedsNoSensor(type) && !TileSpec.IsMultiSensor(type);
 
@@ -88,13 +98,14 @@ public static class TileDevices
         ArgumentNullException.ThrowIfNull(sensorId);
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(store);
-        if (store.Customizations.Known(sensorId) is not { } known)
+        if (store.Customizations.Known(sensorId) is not { } known || store.Customizations.NameOn(sensorId, from.Name) is not { } name)
         {
             return null;
         }
 
-        var name = known.FirstName ?? known.Name;
-        var matches = store.Sensors.Where(s => s.HardwareId == hardwareId && s.Kind == known.Kind && s.OriginalName.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+        name = GpuNames.ReadingName(sensorId, known.Kind, name);
+        var matches = store.Sensors.Where(s => s.HardwareId == hardwareId && s.Kind == known.Kind
+            && GpuNames.ReadingName(s.Id, s.Kind, s.OriginalName).Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
         var sameId = sensorId.StartsWith(from.Id, StringComparison.Ordinal) ? hardwareId + sensorId[from.Id.Length..] : null;
         return matches.FirstOrDefault(s => s.Id == sameId) ?? matches.FirstOrDefault();
     }
@@ -120,12 +131,16 @@ public static class TileDevices
     }
 
     /// <summary>Puts one sensor in another's place, once, and writes down its device.</summary>
-    public static void Replace(TileSpec spec, string sensorId, SensorItem sensor)
+    public static void Replace(TileSpec spec, string sensorId, SensorItem sensor) =>
+        Replace(spec, new Dictionary<string, SensorItem>(StringComparer.Ordinal) { [sensorId] = sensor });
+
+    /// <summary>The same for several at once: the new card may use the old one's ids for other sensors, so not one after another.</summary>
+    public static void Replace(TileSpec spec, IReadOnlyDictionary<string, SensorItem> sensors)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        ArgumentNullException.ThrowIfNull(sensor);
-        spec.Sensors = [.. spec.Sensors.Select(id => id == sensorId ? sensor.Id : id).Distinct(StringComparer.Ordinal)];
-        Remember(spec, [sensor]);
+        ArgumentNullException.ThrowIfNull(sensors);
+        spec.Sensors = [.. spec.Sensors.Select(id => sensors.TryGetValue(id, out var sensor) ? sensor.Id : id).Distinct(StringComparer.Ordinal)];
+        Remember(spec, sensors.Values);
     }
 
     /// <summary>Both were set to the same device.</summary>

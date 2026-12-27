@@ -126,7 +126,8 @@ unknown `state` or an id already listed is skipped. At most 32 devices are kept.
   problem stays until a newer line says otherwise; the restart button counts no line older than 75 s. Of two connections the one accepted last feeds; an older one that sends a catalog then is closed. The
   collector does nothing by itself about it; a cooler that has been `notAnswering` for 2 minutes is one of the conditions
   for the user's "Restart cooler USB" (`docs/PROTOCOL.md`, Restarting the cooler's USB connection).
-- Values go blank 3 s after the last `values` line, and on disconnect. The catalog is kept for the collector's
+- When no `values` line came for 3 s, or one has only `null`, the last good values are sent on in `ValuesMessage.Held`
+  until they are 8 s old; then they go blank. At once on disconnect, and while a device is `notAnswering` or `missing`. The catalog is kept for the collector's
   lifetime (sensors that are gone read blank), so dashboards stay laid out across plugin restarts; a new catalog
   adds sensors. An id keeps its first name, kind and hardware until the collector restarts. Over the collector's
   lifetime at most 128 hardware entries and 2048 sensors are kept; sensors past that aren't shown.

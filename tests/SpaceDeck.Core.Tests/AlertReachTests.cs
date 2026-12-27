@@ -315,7 +315,7 @@ public class AlertReachTests
             Assert.True(seconds < 90);
         }
 
-        Assert.InRange(seconds, 60, 65);
+        Assert.InRange(seconds, 55, 60); // and 8 s before the readings count as stopped
         Assert.True(watch.IsStopped);
         Assert.False(watch.Update(true, now += StoppedReadings.CheckEvery)); // said once
         Assert.True(watch.Update(false, now + StoppedReadings.CheckEvery));

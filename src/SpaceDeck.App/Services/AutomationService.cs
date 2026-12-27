@@ -196,7 +196,8 @@ public sealed partial class AutomationService : ObservableObject
             _alerts.HighestLevel,
             sensorData,
             Uptime,
-            _store.KindOf);
+            _store.KindOf,
+            id => _store.SensorsById.TryGetValue(id, out var sensor) && sensor.IsRepeated);
 
         var status = _engine.Evaluate(Settings, input);
         _wanted = status.Target;
@@ -215,7 +216,8 @@ public sealed partial class AutomationService : ObservableObject
         UpdateRecording();
         IsHolding = status.IsHolding;
         var profile = _engine.Applied is { } p ? $"Using {p}" : "No profile chosen yet";
-        StatusText = _lastFailure ?? $"{profile} · {status.Reason}";
+        var reason = Themes.LookWords.Pick(status.Reason, status.Reason.Replace("click Resume rules", "press Resume", StringComparison.Ordinal)); // the button's name there
+        StatusText = _lastFailure ?? $"{profile} · {reason}";
         Evaluated?.Invoke();
     }
 

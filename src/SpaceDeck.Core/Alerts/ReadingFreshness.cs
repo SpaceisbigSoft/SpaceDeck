@@ -1,15 +1,21 @@
 namespace SpaceDeck.Core.Alerts;
 
 /// <summary>
-/// The one rule for "the readings stopped": none for max(5 s, 3 polls), or disconnected for 5 s. So a quick reconnect or
+/// The one rule for "the readings stopped": none for max(8 s, 3 polls), or disconnected for 5 s. So a quick reconnect or
 /// a late frame changes nothing. Time the app itself wasn't running (a stall, the PC asleep) doesn't count: after a gap
 /// between checks the readings get the full time again to come back.
 /// </summary>
 /// <remarks>Not thread-safe. Times are monotonic milliseconds; the wall clock is only kept to show "since".</remarks>
 public sealed class ReadingFreshness
 {
-    /// <summary>The shortest silence that counts, and how long a lost connection may take to come back.</summary>
-    public const long MinimumMs = 5_000;
+    /// <summary>How long a lost connection may take to come back.</summary>
+    public const long ReconnectMs = 5_000;
+
+    /// <summary>
+    /// The shortest silence that counts while connected. A busy PC can hold the whole collector up for 7 s (2026-12-26): with
+    /// 5 s here every number on screen went away for a moment.
+    /// </summary>
+    public const long MinimumMs = 8_000;
 
     /// <summary>Checks run once a second: a longer gap than this means the app was stalled or the PC slept.</summary>
     public const long MaxCheckGapMs = 3_000;
@@ -73,7 +79,7 @@ public sealed class ReadingFreshness
 
         IsStale = IsStale
             || nowMs - _quietSince >= LimitMs(pollIntervalMs)
-            || (_disconnectedSince is { } lost && nowMs - lost >= MinimumMs);
+            || (_disconnectedSince is { } lost && nowMs - lost >= ReconnectMs);
         return IsStale;
     }
 }

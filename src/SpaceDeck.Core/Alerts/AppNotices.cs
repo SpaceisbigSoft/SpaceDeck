@@ -27,6 +27,9 @@ public enum NoticeKind
 
     /// <summary>Once after an update: default limits that are new on this PC (<see cref="Alerts.NewLimits"/>).</summary>
     NewLimits,
+
+    /// <summary>Limits or rules go by another reading since a card was swapped.</summary>
+    Swapped,
 }
 
 /// <summary>How much a collector or sensor-source problem matters next to the other notices.</summary>
@@ -76,15 +79,20 @@ public static class AppNotices
     }
 
     /// <summary>
-    /// A sensor-source problem with the active alerts added: such a problem (a cooler that stopped answering, history
+    /// A sensor-source problem or a swapped card with the active alerts added: such a problem (a cooler that stopped answering, history
     /// not saved) can last for hours, and the alerts must stay in view meanwhile. The problem keeps its button.
     /// </summary>
-    public static AppNotice WithAlerts(AppNotice problem, AppNotice? alerts)
+    /// <param name="swapped">An undecided card swap (<see cref="ForSwapped"/>) beside a problem: its button is there when the problem has none.</param>
+    public static AppNotice WithAlerts(AppNotice problem, AppNotice? alerts, AppNotice? swapped = null)
     {
         ArgumentNullException.ThrowIfNull(problem);
-        return alerts is null
+        var others = new[] { alerts, swapped }.OfType<AppNotice>().ToList();
+        return others.Count == 0
             ? problem
-            : problem with { Severity = (NoticeSeverity)Math.Max((int)problem.Severity, (int)alerts.Severity), Text = $"{problem.Text} Also: {alerts.Text}" };
+            : new(
+                (NoticeSeverity)Math.Max((int)problem.Severity, others.Max(o => (int)o.Severity)),
+                $"{problem.Text} Also: {string.Join(' ', others.Select(o => o.Text))}",
+                problem.ActionText ?? swapped?.ActionText);
     }
 
     /// <summary>
@@ -101,6 +109,9 @@ public static class AppNotices
 
     /// <summary>A problem with the user's own files (settings not read or not saved), until the user closes it; null when none.</summary>
     public static AppNotice? ForStorage(string? problem) => problem is null ? null : new(NoticeSeverity.Warning, problem, "OK");
+
+    /// <summary>Settings that go by another reading since a card was swapped (<see cref="Customization.SwapNotice"/>), until the user decided; null when none.</summary>
+    public static AppNotice? ForSwapped(string? text) => text is null ? null : new(NoticeSeverity.Warning, text, "Check…");
 
     /// <summary>The status entry (and catalog source) of FanControl's Lian Li plugin.</summary>
     private const string PluginSource = "lianli";
@@ -133,17 +144,22 @@ public static class AppNotices
 
     /// <summary>
     /// What the notice bar shows, most important first: no readings at all (anything else on screen is old then),
-    /// critical alerts, the user's files, sensor-source errors, warnings, information, paused rules, new limits. An alert's level has
+    /// critical alerts, the user's files, sensor-source errors, a swapped card, warnings, information, paused rules, new limits. An alert's level has
     /// its own debounce and hysteresis (<see cref="AlertTracker"/>), so the bar doesn't flip with a reading at its limit.
     /// </summary>
     /// <param name="system">The collector or sensor-source problem there is, or null.</param>
     /// <param name="alerts">The highest active alert level.</param>
     /// <param name="newLimits">An update brought limits the user hasn't looked at.</param>
-    public static NoticeKind Pick(SystemNoticeRank? system, bool storage, AlertLevel alerts, bool paused, bool newLimits = false) =>
+    /// <param name="swapped">
+    /// There is a <see cref="ForSwapped"/>: alerts may be about the wrong reading. It can stay undecided for days, so it comes after an
+    /// error (a cooler that stopped answering) and is shown <see cref="WithAlerts"/>.
+    /// </param>
+    public static NoticeKind Pick(SystemNoticeRank? system, bool storage, AlertLevel alerts, bool paused, bool newLimits = false, bool swapped = false) =>
         system == SystemNoticeRank.NoReadings ? NoticeKind.System
         : alerts == AlertLevel.Critical && system != SystemNoticeRank.Replay ? NoticeKind.Alerts
         : storage ? NoticeKind.Storage
         : system is SystemNoticeRank.Replay or SystemNoticeRank.Error ? NoticeKind.System
+        : swapped ? NoticeKind.Swapped
         : alerts != AlertLevel.Normal ? NoticeKind.Alerts
         : system is not null ? NoticeKind.System
         : paused ? NoticeKind.PausedAutomation

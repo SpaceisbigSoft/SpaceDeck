@@ -9,7 +9,7 @@ namespace SpaceDeck.App.Controls;
 /// <summary>
 /// A small trend line of a sensor's recent history. Redraws when the series changes, only while on screen.
 /// For display only, the line is lightly smoothed (median of three) and its range spans at least <see cref="Span"/>,
-/// so jitter doesn't look like an event; the newest point is drawn as read.
+/// so jitter doesn't look like an event; the newest point is drawn as read, at the edge when it is outside the range.
 /// </summary>
 public sealed class Sparkline : FrameworkElement
 {
@@ -122,10 +122,17 @@ public sealed class Sparkline : FrameworkElement
         var values = ArrayPool<float>.Shared.Rent(capacity);
         try
         {
+            // The reading before the window comes first: without it a smoothed spike would show again just before it leaves.
             var count = 0;
+            var first = 0;
             series.ForEach((t, v) =>
             {
-                if (t >= since && count < capacity)
+                if (t < since)
+                {
+                    (times[0], raw[0]) = (t, v);
+                    count = first = 1;
+                }
+                else if (count < capacity)
                 {
                     times[count] = t;
                     raw[count] = v;
@@ -134,7 +141,7 @@ public sealed class Sparkline : FrameworkElement
             });
 
             SparklineScale.Smooth(raw.AsSpan(0, count), values.AsSpan(0, count));
-            Draw(dc, times, values, count, since, now, width, height);
+            Draw(dc, times, values, first, count, since, now, width, height);
         }
         finally
         {
@@ -144,19 +151,9 @@ public sealed class Sparkline : FrameworkElement
         }
     }
 
-    private void Draw(DrawingContext dc, long[] times, float[] values, int count, long since, long now, double width, double height)
+    private void Draw(DrawingContext dc, long[] times, float[] values, int first, int count, long since, long now, double width, double height)
     {
-        var min = float.NaN;
-        var max = float.NaN;
-        for (var i = 0; i < count; i++)
-        {
-            if (!float.IsNaN(values[i]))
-            {
-                min = float.IsNaN(min) ? values[i] : Math.Min(min, values[i]);
-                max = float.IsNaN(max) ? values[i] : Math.Max(max, values[i]);
-            }
-        }
-
+        var (min, max) = SparklineScale.RangeOf(values.AsSpan(first, count - first));
         if (float.IsNaN(min))
         {
             return;
@@ -179,14 +176,14 @@ public sealed class Sparkline : FrameworkElement
         var inset = StrokeThickness;
 
         double X(long t) => (t - since) / (double)(now - since) * (width - inset) + (inset / 2);
-        double Y(float v) => height - inset - ((v - lo) / (hi - lo) * (height - (2 * inset)));
+        double Y(float v) => height - inset - (Math.Clamp((v - lo) / (hi - lo), 0, 1) * (height - (2 * inset)));
 
         var geometry = new StreamGeometry();
         Point last = default;
         using (var ctx = geometry.Open())
         {
             var inFigure = false;
-            for (var i = 0; i < count; i++)
+            for (var i = first; i < count; i++)
             {
                 var v = values[i];
                 if (float.IsNaN(v))
@@ -218,7 +215,7 @@ public sealed class Sparkline : FrameworkElement
         dc.Pop();
 
         // Only at a current reading: after a sensor stopped, a dot on its last one would look live.
-        if (!float.IsNaN(values[count - 1]) && EndDot is { } dot)
+        if (Series is { IsStopped: false, HasEnded: false } && !float.IsNaN(values[count - 1]) && EndDot is { } dot)
         {
             dc.DrawEllipse(dot, null, last, StrokeThickness + 1.5, StrokeThickness + 1.5);
         }

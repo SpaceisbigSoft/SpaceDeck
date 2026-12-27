@@ -66,6 +66,16 @@ public sealed class PartialMissingConverter : System.Windows.Data.IMultiValueCon
         throw new NotSupportedException();
 }
 
+/// <summary>A width made for a tile's usual width, for the one it is drawn with (<see cref="DashboardGridPanel.StretchProperty"/>).</summary>
+public sealed class StretchedConverter : System.Windows.Data.IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object? parameter, System.Globalization.CultureInfo culture) =>
+        values is [double width, double stretch] && double.IsFinite(width) && double.IsFinite(stretch) ? Math.Round(width * stretch) : double.PositiveInfinity;
+
+    public object[] ConvertBack(object? value, Type[] targetTypes, object? parameter, System.Globalization.CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
 /// <summary>
 /// Shows one dashboard (DataContext: <see cref="DashboardDocumentViewModel"/>) and handles dragging and resizing
 /// tiles in edit mode. Positions snap to grid cells; the drop is committed (with collision push-down) on mouse-up.
@@ -82,6 +92,11 @@ public partial class DashboardCanvas : UserControl
         nameof(EditMode), typeof(bool), typeof(DashboardCanvas), new PropertyMetadata(false));
 
     public static readonly DependencyProperty EditModeProperty = EditModeKey.DependencyProperty;
+
+    private static readonly DependencyPropertyKey SharesColumnsKey = DependencyProperty.RegisterReadOnly(
+        nameof(SharesColumns), typeof(bool), typeof(DashboardCanvas), new PropertyMetadata(false));
+
+    public static readonly DependencyProperty SharesColumnsProperty = SharesColumnsKey.DependencyProperty;
 
     /// <summary>Right-clicking a section row offers "Hide …" (off where the host window builds its own menu, like the sidebar).</summary>
     public static readonly DependencyProperty RowMenusProperty = DependencyProperty.Register(
@@ -172,10 +187,12 @@ public partial class DashboardCanvas : UserControl
         // A different dashboard starts at the top.
         DataContextChanged += (_, _) =>
         {
+            CancelReading();
             Scroller.ScrollToTop();
             Watch(DataContext as DashboardDocumentViewModel);
         };
         ContextMenuOpening += OnContextMenuOpening;
+        PreviewKeyDown += (_, e) => e.Handled |= KeyWhileDragging(e.Key);
 
         // Fit to height: re-fit when the room changes (window resize, monitor/DPI/taskbar, global UI size) or the
         // content's height does (rows hidden/shown, sections edited, tiles or catalog changed, skin fonts). Value updates
@@ -191,6 +208,13 @@ public partial class DashboardCanvas : UserControl
         {
             FillMonitor();
             ScheduleFit();
+        };
+        Legend.SizeChanged += (_, e) =>
+        {
+            if (e.HeightChanged)
+            {
+                ScheduleFit();
+            }
         };
         Surface.SizeChanged += (_, e) =>
         {
@@ -209,6 +233,8 @@ public partial class DashboardCanvas : UserControl
         Unloaded += (_, _) =>
         {
             _fitTimer.Stop();
+            CancelReading();
+            HideNote();
             Watch(null);
         };
     }
@@ -257,8 +283,14 @@ public partial class DashboardCanvas : UserControl
         set => SetValue(ShowsBackgroundProperty, value);
     }
 
+    /// <summary>In the new look the dashboard takes the window's whole width and shows all fans (<see cref="DashboardGridPanel.FitsWindow"/>). Off for the cooler's picture.</summary>
+    public bool FitsWindow { get; init; } = true;
+
     /// <summary>True when tiles show their edit chrome and can be dragged.</summary>
     public bool EditMode => (bool)GetValue(EditModeProperty);
+
+    /// <summary>It is the sidebar: the bars of all its sections stand in one column (<see cref="SectionView.SharesColumns"/>).</summary>
+    public bool SharesColumns => (bool)GetValue(SharesColumnsProperty);
 
     /// <summary>The content size in use now (the fitted one while fitting); 1 = 100 %.</summary>
     public double EffectiveScale => _scale;
@@ -382,7 +414,8 @@ public partial class DashboardCanvas : UserControl
         }
 
         Surface.Measure(new Size(width, double.PositiveInfinity));
-        var content = Surface.DesiredSize.Height + (_panel?.RoomTaken ?? 0); // as if none were taken: the answer stays the same
+        Legend.Measure(new Size(width, double.PositiveInfinity)); // drawn at the same scale
+        var content = Legend.DesiredSize.Height + Surface.DesiredSize.Height + (_panel?.RoomTaken ?? 0); // as if none were taken: the answer stays the same
 
         // That probe left Surface measured for the probe size; re-measure it for real in the next layout pass.
         ScaleHost.InvalidateMeasure();
@@ -449,6 +482,12 @@ public partial class DashboardCanvas : UserControl
             return;
         }
 
+        if (OpenCardMenu(e, dashboard))
+        {
+            e.Handled = true;
+            return;
+        }
+
         var (tile, row) = SectionRowMenu.Find(e.OriginalSource);
         if (tile is null || tile.Type != WidgetType.Section)
         {
@@ -475,15 +514,15 @@ public partial class DashboardCanvas : UserControl
     internal void ChooseDevice(FrameworkElement? button) => ChooseDevice(button, button?.DataContext as TileViewModel);
 
     /// <summary>From the status line, on the page only: the choices open at the button that asked for them.</summary>
-    private void OnChooseDeviceRequested(TileViewModel tile)
+    private void OnChooseDeviceRequested(TileViewModel tile, TileDevice? missing)
     {
         if (IsEditable && IsVisible && !Stacked && ShowsRepairs)
         {
-            ChooseDevice(Keyboard.FocusedElement as System.Windows.Controls.Primitives.ButtonBase ?? (FrameworkElement)this, tile);
+            ChooseDevice(Keyboard.FocusedElement as System.Windows.Controls.Primitives.ButtonBase ?? (FrameworkElement)this, tile, missing);
         }
     }
 
-    private void ChooseDevice(FrameworkElement? button, TileViewModel? tile)
+    private void ChooseDevice(FrameworkElement? button, TileViewModel? tile, TileDevice? missing = null)
     {
         if (button is null || tile is null || DataContext is not DashboardDocumentViewModel dashboard)
         {
@@ -502,12 +541,12 @@ public partial class DashboardCanvas : UserControl
             menu.Items.Add(item);
         }
 
-        var devices = dashboard.DevicesFor(tile);
+        var devices = dashboard.DevicesFor(tile, missing);
         foreach (var device in devices)
         {
-            if (device.Value is { } id && dashboard.CountFor(tile, id) is > 1 and var count)
+            if (device.Value is { } id && dashboard.CountFor(tile, id, missing) is > 1 and var count)
             {
-                Add($"{device.Label}, for all {count} tiles set to {tile.State.Device ?? "the missing one"}", () => dashboard.SetDevice(tile, id, all: true));
+                Add($"{device.Label}, for all {count} tiles set to {missing?.ShortName ?? tile.State.Device ?? "the missing one"}", () => dashboard.SetDevice(tile, id, all: true, missing));
             }
         }
 
@@ -519,12 +558,12 @@ public partial class DashboardCanvas : UserControl
 
         foreach (var device in devices)
         {
-            Add(device.Label, () => dashboard.SetDevice(tile, device.Value));
+            Add(device.Label, () => dashboard.SetDevice(tile, device.Value, missing: missing));
         }
 
         if (tile.Section is null)
         {
-            Add("Another sensor…", () => dashboard.ChooseSensor(tile));
+            Add("Another sensor…", () => dashboard.ChooseSensor(tile, missing));
         }
 
         menu.IsOpen = true;
@@ -563,8 +602,13 @@ public partial class DashboardCanvas : UserControl
         UpdateScreenLayer();
     }
 
-    /// <summary>The sidebar keeps the deep blue, also while it is edited on the Dashboard page.</summary>
-    private void ApplyFullLoadTone() => FullLoadTone.SetIsStrong(this, Stacked || Document?.IsSidebar == true);
+    /// <summary>The sidebar keeps the deep blue, and its sections their common columns, also while it is edited on the Dashboard page.</summary>
+    private void ApplyFullLoadTone()
+    {
+        var isSidebar = Stacked || Document?.IsSidebar == true;
+        FullLoadTone.SetIsStrong(this, isSidebar);
+        SetValue(SharesColumnsKey, isSidebar);
+    }
 
     private void OnDashboardPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -584,7 +628,14 @@ public partial class DashboardCanvas : UserControl
         FillMonitor();
         var dashboard = DataContext as DashboardDocumentViewModel;
         var grid = dashboard?.ScreenGrid;
+        if (_panel is not null && _panel.FitsWindow != (FitsWindow && grid is null))
+        {
+            _panel.FitsWindow = !_panel.FitsWindow;
+            Dispatcher.InvokeAsync(UpdateScreenLayer, DispatcherPriority.Loaded); // the frame again, once the columns have their new width
+        }
+
         var background = ShowsBackground && dashboard?.HasBackground == true;
+        PageBackground.Margin = new Thickness(0, 0, FillsMonitor && SkinManager.NewLook ? ScaleHost.Margin.Right : 0, 0); // in line with the tiles: DashboardWindow's right margin is smaller by this
         PageBackground.Visibility = background && grid is null ? Visibility.Visible : Visibility.Collapsed;
 
         if (grid is not { } area || _panel is null || (Stacked && !EditMode))
@@ -661,6 +712,8 @@ public partial class DashboardCanvas : UserControl
         if (!EditMode)
         {
             EndDrag(commit: false);
+            CancelReading();
+            HideNote();
         }
 
         if (_panel is not null)
@@ -691,7 +744,7 @@ public partial class DashboardCanvas : UserControl
 
     private void BeginDrag(DragKind kind, object sender, MouseButtonEventArgs e)
     {
-        if (!EditMode || _panel is null || _drag != DragKind.None
+        if (!EditMode || _panel is null || _drag != DragKind.None || _reading is not null
             || sender is not FrameworkElement element || element.DataContext is not TileViewModel tile)
         {
             return;
@@ -719,9 +772,10 @@ public partial class DashboardCanvas : UserControl
         if (_container is not null)
         {
             Panel.SetZIndex(_container, 10);
+            SetBacking(_container, isOn: true);
         }
 
-        ShowGhost(_target);
+        ShowTarget();
         element.CaptureMouse();
         e.Handled = true;
     }
@@ -758,7 +812,7 @@ public partial class DashboardCanvas : UserControl
             _tile.RowSpan = _target.RowSpan;
         }
 
-        ShowGhost(_target);
+        ShowTarget();
     }
 
     private void Drag_MouseUp(object sender, MouseButtonEventArgs e)
@@ -795,6 +849,7 @@ public partial class DashboardCanvas : UserControl
         if (_container is not null)
         {
             _container.ClearValue(RenderTransformProperty);
+            SetBacking(_container, isOn: false);
             Panel.SetZIndex(_container, SkinManager.NewLook && _container.IsKeyboardFocusWithin ? ChosenZIndex : 0);
             _container = null;
         }
@@ -820,6 +875,37 @@ public partial class DashboardCanvas : UserControl
         }
     }
 
+    /// <summary>New look: its tiles are transparent, so without a background the readings below ran through those of the dragged tile.</summary>
+    private static void SetBacking(FrameworkElement container, bool isOn)
+    {
+        if (VisualTreeHelper.GetChildrenCount(container) == 0 || VisualTreeHelper.GetChild(container, 0) is not Panel tile)
+        {
+            return;
+        }
+
+        if (tile.Children.OfType<Border>().FirstOrDefault(b => b.Name == BackingName) is { } old)
+        {
+            tile.Children.Remove(old);
+        }
+
+        if (isOn && SkinManager.NewLook)
+        {
+            var backing = new Border { Name = BackingName, Margin = new Thickness(-OutlineMargin), IsHitTestVisible = false }; // as far as the outline
+            backing.SetResourceReference(Border.BackgroundProperty, "Skin.Background");
+            tile.Children.Insert(0, backing);
+        }
+    }
+
+    /// <summary>The place where the dragged tile ends up.</summary>
+    private void ShowTarget() => ShowGhost(_tile is { } tile && Document is { } dashboard ? InSight(dashboard.LandingOf(tile, _target), _target) : _target);
+
+    /// <summary>Where it ends up, or while that is scrolled out of sight the place at the pointer: a drag always shows one.</summary>
+    private CellRect InSight(CellRect landing, CellRect target)
+    {
+        var bounds = _panel!.TransformToVisual(Scroller).TransformBounds(_panel.CellBounds(landing));
+        return bounds.Bottom > 0 && bounds.Top < Scroller.ActualHeight ? landing : target;
+    }
+
     private void ShowGhost(CellRect cells)
     {
         if (_panel is null)
@@ -843,6 +929,8 @@ public partial class DashboardCanvas : UserControl
         Ghost.Height = bounds.Height;
         Ghost.Visibility = Visibility.Visible;
     }
+
+    private const string BackingName = "Backing";
 
     /// <summary>How far the new look's outline lies outside a tile (the margin of "NewEditChrome").</summary>
     private const double OutlineMargin = 5;
@@ -899,9 +987,31 @@ public partial class DashboardCanvas : UserControl
             Panel.SetZIndex(container, isChosen ? ChosenZIndex : 0);
         }
 
+        if (isChosen)
+        {
+            NumberTiles();
+        }
+
         if (isChosen && InputManager.Current.MostRecentInputDevice is KeyboardDevice)
         {
             ScrollTo(container);
+        }
+    }
+
+    /// <summary>
+    /// Tab goes by what lies on top, and the chosen tile lies over all others: Tab would never get past it. With numbers it goes on
+    /// to the next one.
+    /// </summary>
+    private void NumberTiles()
+    {
+        KeyboardNavigation.SetTabNavigation(TilesHost, KeyboardNavigationMode.Local);
+        for (var i = 0; i < TilesHost.Items.Count; i++)
+        {
+            if (TilesHost.ItemContainerGenerator.ContainerFromIndex(i) is { } container)
+            {
+                KeyboardNavigation.SetTabNavigation(container, KeyboardNavigationMode.Local);
+                KeyboardNavigation.SetTabIndex(container, i);
+            }
         }
     }
 

@@ -3,6 +3,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
 
 namespace SpaceDeck.App.Tests;
 
@@ -55,6 +56,20 @@ public sealed class MissingDeviceTests : IDisposable
         Assert.Equal("Not found: RTX 3060 Ti", section.EmptyText);
         Assert.True(section.State.CanChooseAnother);
     }
+
+    /// <summary>At a start the tiles are there before the sensor list, and are asked once more when it comes, before they are made again.</summary>
+    [Fact]
+    public void ATileMadeBeforeTheSensorList_CanSayItsState_WhenItComes() => WpfApp.Run(true, () =>
+    {
+        using var tile = new TileViewModel(new TileSpec { Type = WidgetType.BigNumber, Sensors = [Id(1) + "/temperature/0"] }, _store, null!, fillNumbers: true);
+        var screen = tile.Screen; // the cooler's picture looks at the state with every change of the store
+        Assert.Equal(ReadingStateKind.Waiting, tile.State.Kind);
+        Cards(1, Other);
+        _store.IsStale = !_store.IsStale;
+        Assert.Equal("Waiting for the graphics card", screen.Message);
+        _store.ShowSettling(false);
+        Assert.Equal(ReadingStateKind.NotFound, tile.State.Kind);
+    });
 
     [Fact]
     public void AnotherCardWithTheSameId_IsNotShown()
@@ -145,7 +160,7 @@ public sealed class MissingDeviceTests : IDisposable
         foreach (var type in new[] { WidgetType.List, WidgetType.Chart, WidgetType.Rails, WidgetType.Fans, WidgetType.Text })
         {
             using var tile = new TileViewModel(List(type), _store, null!);
-            Assert.Equal("CPU Package", Assert.Single(tile.Readings).Name);
+            Assert.Equal("CPU Package", Assert.Single(tile.Readings).Name, ignoreCase: true); // "CPU package" in the new look
             Assert.Equal(1, tile.MissingCount);
             var row = Assert.Single(tile.MissingRows);
             Assert.Equal(("GPU Core", "Not found: RTX 3060 Ti"), (row.Name, row.State.TextWithDevice));
@@ -164,6 +179,61 @@ public sealed class MissingDeviceTests : IDisposable
         using var again = new TileViewModel(chosen, _store, null!);
         Assert.Equal(2, again.Readings.Count);
         Assert.Empty(again.MissingRows);
+    }
+
+    private void Switch(bool graphics = true, bool drives = true) => _store.CollectorStatus =
+        new CollectorStatusMessage(1000, drives, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: graphics);
+
+    private void OnlyABoard(int version) => _store.ApplyCatalog(new SensorCatalog(version, [new HardwareInfo("x", "Board", HardwareKind.SuperIo, null, "lhm")],
+        [new SensorInfo("x/fan/1", "x", "Fan #1", SensorKind.Fan, "RPM", "lhm", null)]));
+
+    /// <summary>The user did it: nothing is missing, and there is no other card to choose.</summary>
+    [Fact]
+    public void ACardThatIsSwitchedOff_IsCalledThat_WithoutAButton()
+    {
+        Cards(1, Card);
+        OnlyABoard(2);
+        using var tile = new TileViewModel(Number(), _store, null!);
+        using var list = new TileViewModel(new TileSpec { Type = WidgetType.List, Sensors = [Id(0) + "/temperature/0", "x/fan/1"] }, _store, null!);
+        using var section = new SectionTile(Section(Id(0)), _store);
+        using var automatic = new SectionTile(Section(null), _store);
+        var told = new List<string?>();
+        tile.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+
+        Switch(graphics: false); // still in the first half minute: not waited for either
+        Assert.Contains(nameof(TileViewModel.CanReplace), told);
+        AssertOff();
+
+        _store.ShowSettling(false);
+        AssertOff();
+        _store.CollectorStatus = null; // the connection is down: no other word yet
+        AssertOff();
+
+        Switch(); // the collector opens it only now
+        Assert.Equal(ReadingStateKind.Waiting, tile.State.Kind);
+        Assert.Equal("Waiting for the graphics card", section.EmptyText);
+        _store.ShowSettling(false);
+        Assert.Equal(("Sensor not found", true, 1), (tile.MissingText, tile.CanReplace, list.GoneCount));
+        Assert.Equal("Not found: RTX 3060 Ti", section.EmptyText);
+
+        void AssertOff()
+        {
+            Assert.Equal(("Switched off: RTX 3060 Ti", false, false, false), (tile.MissingText, tile.CanReplace, tile.CanChooseDevice, tile.AsksForSensor));
+            Assert.Equal((0, false, "Switched off"), (list.GoneCount, list.NeedsRepair, Assert.Single(list.MissingRows).State.ShortText));
+            Assert.Equal(("Switched off: RTX 3060 Ti", false), (section.EmptyText, section.State.CanChooseAnother));
+            Assert.Equal("Switched off", automatic.EmptyText);
+        }
+    }
+
+    [Fact]
+    public void ADrivesSection_SaysThatDrivesAreSwitchedOff()
+    {
+        OnlyABoard(1);
+        _store.ShowSettling(false);
+        using var drives = new SectionTile(new TileSpec { Type = WidgetType.Section, Section = "storage" }, _store);
+        Assert.StartsWith("Nothing to show", drives.EmptyText, StringComparison.Ordinal);
+        Switch(drives: false);
+        Assert.Equal("Switched off", drives.EmptyText);
     }
 
     [Fact]
@@ -195,6 +265,38 @@ public sealed class MissingDeviceTests : IDisposable
         Assert.False(tile.CanChooseDevice);
         Assert.Equal(["RTX 3060 Ti"], tile.MissingNames);
     }
+
+    /// <summary>Without the new look's status line the tile itself has the button, also for a card that is gone. As in 0.3.0.</summary>
+    [Fact]
+    public void TheClassicLook_KeepsItsRepairButtons_ForACardThatIsGone() => WpfApp.Run(false, () =>
+    {
+        void Catalog(int version, params (string Id, string Name)[] cards) => _store.ApplyCatalog(new SensorCatalog(version,
+            [new HardwareInfo("x", "Board", HardwareKind.SuperIo, null, "lhm"), .. cards.Select(c => new HardwareInfo(c.Id, c.Name, HardwareKind.Gpu, null, "lhm"))],
+            [
+                new SensorInfo("x/fan/1", "x", "Fan #1", SensorKind.Fan, "RPM", "lhm", null),
+                .. cards.Select(c => new SensorInfo(c.Id + "/temperature/0", c.Id, "GPU Core", SensorKind.Temperature, "°C", "lhm", null)),
+            ]));
+        TileSpec List(params string[] sensors) => new() { Type = WidgetType.List, Sensors = [.. sensors] };
+        var core = Id(0) + "/temperature/0";
+
+        Catalog(1, (Id(0), Card));
+        Catalog(2, (Id(1), Other)); // the card is gone, another one is there
+        _store.ShowSettling(false);
+        using (var number = new TileViewModel(Number(), _store, null!))
+        using (var all = new TileViewModel(List(core), _store, null!))
+        using (var some = new TileViewModel(List(core, "x/fan/1"), _store, null!))
+        using (var mixed = new TileViewModel(List(core, "x/fan/9"), _store, null!))
+        {
+            Assert.All([number, all, mixed], t => Assert.Equal(("Sensor not found", true, false, true), (t.MissingText, t.CanReplace, t.CanChooseDevice, t.AsksForSensor)));
+            Assert.Equal((true, true, "Choose card…"), (some.NeedsRepair, some.RepairsDevice, some.ChooseText));
+            Assert.Equal((1, 2), (some.GoneCount, mixed.GoneCount));
+        }
+
+        Catalog(3, (Id(0), Card));
+        Catalog(4, (Id(0), Other)); // the other card has its number
+        using var taken = new TileViewModel(Number(), _store, null!);
+        Assert.Equal(("Not found: RTX 3060 Ti", false, true), (taken.MissingText, taken.CanReplace, taken.CanChooseDevice));
+    });
 
     [Fact]
     public void ForAll_TakesOnlyWhatWasSetToTheSameDevice()

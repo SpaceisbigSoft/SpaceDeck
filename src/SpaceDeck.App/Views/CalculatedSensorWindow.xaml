@@ -40,13 +40,13 @@
       <StackPanel>
         <TextBlock Text="{Binding Title}" Style="{StaticResource SectionTitle}" FontSize="15" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None"
-                   Text="Combines other sensors into a new one that works in tiles, alerts, recordings and the History chart (from when the app started)." />
+                   Text="Combines other sensors into a new one that works in tiles, alerts, recordings and History." />
 
         <TextBlock Text="Operation" Style="{StaticResource Label}" />
         <ComboBox Style="{DynamicResource Ui.ComboBox}" ItemsSource="{Binding Operations}" SelectedItem="{Binding SelectedOperation}" DisplayMemberPath="Label"
                   AutomationProperties.Name="Operation" />
 
-        <TextBlock Text="Inputs (click sensors on the right; the first one is A)" Style="{StaticResource Label}" />
+        <TextBlock Text="{Binding InputsLabel}" Style="{StaticResource Label}" />
         <ItemsControl ItemsSource="{Binding Chosen}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
@@ -60,11 +60,12 @@
                       <Binding />
                       <Binding Path="DataContext.First" ElementName="Root" />
                       <Binding Path="(t:SkinManager.NewLook)" />
+                      <Binding Path="DataContext.OrderMatters" ElementName="Root" />
                     </MultiBinding>
                   </Button.Visibility>
                 </Button>
                 <TextBlock Style="{StaticResource BoxName}" TextTrimming="CharacterEllipsis">
-                  <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding DisplayValue, Mode=OneWay}" Foreground="{DynamicResource Skin.TextMuted}" />
+                  <Run Text="{Binding PickerName, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding DisplayValue, Mode=OneWay}" Foreground="{DynamicResource Skin.TextMuted}" />
                 </TextBlock>
               </DockPanel>
             </DataTemplate>
@@ -79,9 +80,10 @@
                         AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}" />
                 <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Replace…" Padding="8,2"
                         Command="{Binding DataContext.ReplaceMissingCommand, ElementName=Root}" CommandParameter="{Binding}"
-                        AutomationProperties.Name="{Binding Name, StringFormat='Replace {0}'}" />
+                        AutomationProperties.Name="{Binding Name, StringFormat='Replace {0}'}"
+                        Visibility="{Binding CanReplace, Mode=OneTime, Converter={StaticResource VisibleWhen}}" />
                 <TextBlock Style="{StaticResource BoxName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}">
-                  <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  missing" Foreground="{DynamicResource Skin.TextMuted}" />
+                  <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Note, Mode=OneTime}" Foreground="{DynamicResource Skin.TextMuted}" />
                 </TextBlock>
               </DockPanel>
             </DataTemplate>
@@ -161,7 +163,7 @@
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <!-- Without a style of its own a button's text is black, also on a dark skin. -->
-                <TextBlock Text="{Binding Name}" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding PickerName}" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 <TextBlock Grid.Column="1" Text="{Binding DisplayValue}" Style="{StaticResource Numeric}" Margin="10,0,0,0"
                            FontSize="{DynamicResource Skin.Size.Small}" Foreground="{DynamicResource Skin.TextMuted}" VerticalAlignment="Center" />
               </Grid>

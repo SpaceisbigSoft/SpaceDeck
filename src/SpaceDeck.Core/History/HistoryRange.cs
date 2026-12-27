@@ -23,8 +23,8 @@ public sealed record HistoryLine(string SensorId, IReadOnlyList<HistoryPoint> Po
     public float Average { get; init; } = float.NaN;
 
     /// <summary>
-    /// <see cref="HistoryPoint.Low"/> and <see cref="HistoryPoint.High"/> are the lowest and highest average, not reading: a
-    /// calculated sensor whose inputs are only stored combined (their peaks needn't have come at the same moment).
+    /// At least at some points, <see cref="HistoryPoint.Low"/> and <see cref="HistoryPoint.High"/> are the lowest and highest average, not reading: a
+    /// calculated sensor whose inputs are only stored combined, where the collector recorded no results of its own (the inputs' peaks needn't have come at the same moment).
     /// </summary>
     public bool FromAverages { get; init; }
 }

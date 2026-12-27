@@ -14,6 +14,8 @@ namespace SpaceDeck.Core.Alerts;
 /// Zen 4   Ryzen 7 7800X3D, Ryzen 9 7950X3D          89 °C
 /// Zen 5   Ryzen 9 9950X                             95 °C
 ///         Ryzen 7 9800X3D, Ryzen 9 9900X3D, 9950X3D 95 °C
+///         Ryzen 9 9950X3D2 (read 2026-12-26)       95 °C
+/// With graphics, read 2026-12-26: Ryzen 7 8705G, Ryzen AI 7 450G: 95 °C
 /// </code>
 /// The other models of such a row are taken to be alike. A processor holds itself at that temperature by slowing down, so a
 /// limit above it is never reached by a chip that does so well.
@@ -24,8 +26,12 @@ public static partial class ProcessorLimits
     private static readonly (double Warning, double Critical) Usual = (100, 105);
 
     // Desktop models only: a laptop's "7945HX3D" or "5800H" has other letters after the number.
-    [GeneratedRegex(@"\bRyzen\s+[3579]\s+(?:PRO\s+)?(?<number>[0-9]{4})(?<suffix>X3D|XT|X|GT|GE|G|F|E|T)?(?![A-Z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\bRyzen\s+[3579]\s+(?:PRO\s+)?(?<number>[0-9]{4})(?<suffix>X3D2|X3D|XT|X|GT|GE|G|F|E|T)?(?![A-Z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DesktopRyzen();
+
+    /// <summary>The desktop models of Ryzen AI 400, "Ryzen AI 7 450G"; a laptop's "AI 7 450" has no G.</summary>
+    [GeneratedRegex(@"\bRyzen\s+AI\s+[3579]\s+(?:PRO\s+)?4[0-9]{2}GE?(?![A-Z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DesktopRyzenAi();
 
     [GeneratedRegex(@"\b(?:i[3579]-[0-9]{4,5}|Ultra\s+[3579]\s+[0-9]{3})(?:KF|KS|K|F|T|S)(?![A-Z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DesktopIntel();
@@ -56,6 +62,11 @@ public static partial class ProcessorLimits
     /// <summary>Null = unknown, or one that keeps the usual limits.</summary>
     private static (double Rated, bool IsHeldBelow)? Find(string? processor)
     {
+        if (processor is not null && DesktopRyzenAi().IsMatch(processor))
+        {
+            return (95, true);
+        }
+
         if (processor is null || DesktopRyzen().Match(processor) is not { Success: true } match)
         {
             return null;
@@ -72,7 +83,8 @@ public static partial class ProcessorLimits
             ('5', "") when number is "5100" or "5500" => null, // the chip of the models with graphics, sold without: not looked up
             ('5', "" or "X" or "XT" or "T" or "F" or "E") => (90, false),
             ('7', "X3D") => (89, true),
-            ('9', "X3D") => (95, true),
+            ('8', "G" or "GE" or "F") => (95, true),
+            ('9', "X3D" or "X3D2") => (95, true),
             _ => null,
         };
     }

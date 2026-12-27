@@ -47,6 +47,126 @@ public sealed class AlertServiceTests
         Assert.Equal([AlertLevel.Normal, AlertLevel.Critical, AlertLevel.Warning], pc.Alerts.Log.Select(e => e.To)); // newest first
     });
 
+    /// <summary>Without a reading an alert neither ends nor clears.</summary>
+    [Fact]
+    public void SwitchingMemoryTemperaturesOff_EndsASticksAlert_UntilTheyAreOnAgain() => WpfApp.Run(() =>
+    {
+        using var pc = new Pc();
+        CollectorStatusMessage Switch(bool isOn) => new(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: isOn, GpuEnabled: true);
+        pc.Store.CollectorStatus = Switch(true);
+        pc.Read(75, 70, 90, times: 3);
+        Assert.Single(pc.Alerts.Active);
+
+        pc.Store.CollectorStatus = Switch(false);
+        Assert.Empty(pc.Alerts.Active);
+
+        pc.Store.CollectorStatus = Switch(true);
+        pc.Read(75, 70, 90, times: 3);
+        Assert.Single(pc.Alerts.Active);
+    });
+
+    [Fact]
+    public void AStickSwitchedOnAgain_IsWaitedFor_UntilItsFirstReading() => WpfApp.Run(() =>
+    {
+        using var pc = new Pc();
+        CollectorStatusMessage Switch(bool isOn) => new(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: isOn, GpuEnabled: true);
+        pc.Store.CollectorStatus = Switch(true);
+        pc.Read(45, 70, 90, times: 1);
+        pc.Store.ShowSettling(false);
+        pc.Store.CollectorStatus = Switch(false);
+        for (var i = 0; i < 4; i++)
+        {
+            pc.Store.SensorsById[Stick].Update(null, 45, 45, 1);
+        }
+
+        Assert.Equal(ReadingStateKind.SwitchedOff, pc.Store.SensorsById[Stick].State.Kind);
+        pc.Store.CollectorStatus = Switch(true);
+        Assert.Equal("Waiting for the memory", pc.Store.SensorsById[Stick].State.Text);
+        pc.Read(45, 70, 90, times: 1);
+        Assert.Equal(ReadingStateKind.Live, pc.Store.SensorsById[Stick].State.Kind);
+    });
+
+    [Fact]
+    public void SwitchingMemoryTemperaturesOff_EndsTheAlertOfACalculatedSensorFromThem() => WpfApp.Run(() =>
+    {
+        using var pc = new Pc(calculated: new() { Id = "sticks", Name = "Hottest stick", Operation = SpaceDeck.Core.Calculated.CalcOperation.Max, Inputs = [Stick], Kind = SensorKind.Temperature, Unit = "°C" });
+        CollectorStatusMessage Switch(bool isOn) => new(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: isOn, GpuEnabled: true);
+        pc.Store.CollectorStatus = Switch(true);
+        pc.Alerts.SetCustomRule(new AlertRule { SensorId = "calc:sticks", WarningAbove = 50 });
+        pc.Read(60, 70, 90, times: 3);
+        Assert.Equal("calc:sticks", Assert.Single(pc.Alerts.Active).Sensor.Id);
+
+        pc.Store.CollectorStatus = Switch(false);
+        Assert.Empty(pc.Alerts.Active);
+    });
+
+    /// <summary>Graphics cards and drives leave the sensor list; the calculated sensor stays, without a value that could end its alert.</summary>
+    [Theory]
+    [InlineData("lhm:/gpu-amd/0", true)]
+    [InlineData("lhm:/gpu-amd/0", false)]
+    [InlineData("lhm:/nvme/0", true)]
+    [InlineData("lhm:/nvme/0", false)]
+    public void SwitchingADeviceOff_EndsTheAlertOfACalculatedSensorFromIt(string device, bool isToldFirst) => WpfApp.Run(() =>
+    {
+        var input = device + "/temperature/0";
+        using var pc = new Pc(calculated: new() { Id = "hot", Name = "Above the stick", Operation = SpaceDeck.Core.Calculated.CalcOperation.Difference, Inputs = [input, Stick], Kind = SensorKind.Temperature, Unit = "°C" });
+        CollectorStatusMessage Switch(bool isOn) => new(1000, isOn, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: isOn);
+        void List(int version, bool hasDevice) => pc.Store.ApplyCatalog(new SensorCatalog(version,
+            [new HardwareInfo("lhm:/memory/dimm/0", "Memory stick", HardwareKind.Memory, null, "lhm"), .. hasDevice ? new[] { new HardwareInfo(device, "Device", device.Contains("gpu", StringComparison.Ordinal) ? HardwareKind.Gpu : HardwareKind.Storage, null, "lhm") } : []],
+            [new SensorInfo(Stick, "lhm:/memory/dimm/0", "DIMM #1", SensorKind.Temperature, "°C", "lhm", null), .. hasDevice ? new[] { new SensorInfo(input, device, "Core", SensorKind.Temperature, "°C", "lhm", null) } : []]));
+        void Read(int version, params float?[] values)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                pc.Store.OnValues(new ValuesMessage(version, i, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (version * 10000) + (i * 1000), values, values, values));
+                WpfApp.Settle();
+            }
+        }
+
+        pc.Store.CollectorStatus = Switch(true);
+        pc.Alerts.SetCustomRule(new AlertRule { SensorId = "calc:hot", WarningAbove = 10 });
+        List(2, hasDevice: true);
+        Read(2, 40, 60);
+        Assert.Equal("calc:hot", Assert.Single(pc.Alerts.Active).Sensor.Id);
+
+        // A card that is only gone may be back in a moment: its alert stands.
+        List(3, hasDevice: false);
+        Read(3, 40);
+        Assert.Single(pc.Alerts.Active);
+        List(4, hasDevice: true);
+        Read(4, 40, 60);
+
+        if (isToldFirst)
+        {
+            pc.Store.CollectorStatus = Switch(false);
+        }
+
+        List(5, hasDevice: false);
+        pc.Store.CollectorStatus = Switch(false);
+        Assert.Empty(pc.Alerts.Active);
+        Assert.Equal(AlertLevel.Normal, pc.Alerts.HighestLevel);
+
+        pc.Store.CollectorStatus = Switch(true);
+        List(6, hasDevice: true);
+        Read(6, 40, 60);
+        Assert.Single(pc.Alerts.Active);
+    });
+
+    [Fact]
+    public void ARepeatedReading_RaisesAnAlert_ButEndsNone() => WpfApp.Run(() =>
+    {
+        using var pc = new Pc();
+        pc.Read(60, 70, 90, times: 1); // the stick's own limits
+        pc.Read(75, 70, 90, times: 1);
+        Assert.Empty(pc.Alerts.Active);
+        pc.Read(75, 70, 90, times: 1, isRepeated: true); // counts for the one the collector leaves out too
+        Assert.Single(pc.Alerts.Active);
+
+        pc.Read(45, 70, 90, times: 1);
+        pc.Read(45, 70, 90, times: 8, isRepeated: true);
+        Assert.Single(pc.Alerts.Active);
+    });
+
     [Fact]
     public void AnAlertFromTheUsualLimits_EndsWhenTheSticksOwnAreHigher() => WpfApp.Run(() =>
     {
@@ -105,10 +225,10 @@ public sealed class AlertServiceTests
         private readonly CollectorClient _client = new("SpaceDeck.App.Tests.None");
         private long _time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        public Pc(bool isUpdate = false)
+        public Pc(bool isUpdate = false, SpaceDeck.Core.Calculated.CalculatedSensor? calculated = null)
         {
             AppSettings.UseDirectory(_folder); // alerts are written to a log there
-            var settings = Settings = new AppSettings { AlertsEnabled = false, NewLimitsPending = isUpdate };
+            var settings = Settings = new AppSettings { AlertsEnabled = false, NewLimitsPending = isUpdate, CalculatedSensors = calculated is null ? [] : [calculated] };
             var customizations = new SensorCustomizationService();
             Store = new SensorStore(_client, settings, customizations);
             var tray = WpfApp.SilentTray();
@@ -132,12 +252,12 @@ public sealed class AlertServiceTests
         public (double?, double?) Limits => (Store.SensorsById[Stick].Rule?.WarningAbove, Store.SensorsById[Stick].Rule?.CriticalAbove);
 
         /// <summary>The same readings, a second apart.</summary>
-        public void Read(float temperature, float? warning, float? critical, int times)
+        public void Read(float temperature, float? warning, float? critical, int times, bool isRepeated = false)
         {
             for (var i = 0; i < times; i++)
             {
                 float?[] values = [temperature, warning, critical];
-                Store.OnValues(new ValuesMessage(1, i, _time += 1000, values, values, values));
+                Store.OnValues(new ValuesMessage(1, i, _time += 1000, values, values, values, isRepeated ? values : null));
                 WpfApp.Settle();
             }
         }

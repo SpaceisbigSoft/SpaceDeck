@@ -84,7 +84,10 @@ public static class StatusPicker
 
     private static StatusLine Line(StatusInput input, List<StatusAlert> alerts, List<StatusAlert> back, List<LostGroup> lost, List<Problem> problems)
     {
-        var bad = problems.Where(p => p.Severity >= StatusSeverity.Warning).ToList();
+        // A gone graphics card can stay away for months: it is only named behind an alert or what the user started, and pushes neither out.
+        var cards = problems.Where(p => p.IsCard).ToList();
+        var bad = problems.Where(p => p.Severity >= StatusSeverity.Warning && !p.IsCard).ToList();
+        var named = cards.Count == 0 ? "" : $" Graphics card{(cards.Count == 1 ? "" : "s")} not found: {List([.. cards.Select(p => p.Name)])}.";
 
         // Critical alerts first; a lost reading or another problem lasts and goes before warnings. Full memory and drives wait
         // until nothing else is to be said: they stay full for months.
@@ -99,30 +102,27 @@ public static class StatusPicker
             var cooler = silent is null ? "" : $" No {silent.Label} reading{(silent.Since is { } last ? $" since {When(last, input)}" : "")}.";
             others -= silent?.Counted ?? 0;
             var more = others == 0 ? "" : bad.Count == 0 ? $" {Count(others, "more alert")}." : $" {Count(others, "more problem")}.";
-            return new(
+            return WithCards(new(
                 firstAlert.Level == AlertLevel.Critical ? StatusSeverity.Critical : StatusSeverity.Warning,
                 Sentence(firstAlert, input) + (firstAlert.IsLost ? "" : $" Since {When(firstAlert.Since, input)}.") + cooler + more,
-                others == 0 ? silent?.Action ?? LooksAt(firstAlert, input) : new(StatusActionKind.ShowAll, "Show all"));
+                others == 0 ? silent?.Action ?? LooksAt(firstAlert, input) : new(StatusActionKind.ShowAll, "Show all")));
         }
 
         if (bad.Count > 0)
         {
-            var more = alerts.Count == 0 && bad.Count == 1 ? ""
-                : bad.Count == 1 ? $" Also {Count(alerts.Count, "alert")}."
-                : $" {Count(alerts.Count + bad.Count - 1, "more problem")}.";
-            return new(bad[0].Severity, bad[0].Text + more, bad[0].Action);
+            return First([.. bad, .. cards]);
         }
 
         // All that is left of them are those with a section's limit: counted behind everything that goes before them.
         var filling = alerts.Count == 0 ? "" : $" Also {Count(alerts.Count, "alert")}.";
         if (back.Find(a => !a.IsSectionLimit) is { } returned)
         {
-            return Back(returned, filling);
+            return WithCards(Back(returned, filling));
         }
 
-        // From here nothing is wrong. What isn't found is always named, also behind something the user started himself.
+        // From here nothing else is wrong. What isn't found is always named, also behind something the user started himself.
         var missing = input.IsSettling ? null : NotFound(input);
-        var also = (missing is null ? "" : " " + missing.Text) + filling;
+        var also = named + (missing is null ? "" : " " + missing.Text) + filling;
         if (input.Recording is { } recording)
         {
             return new(StatusSeverity.Info, $"Recording “{recording.Name}” since {When(recording.Since, input)}.{also}", new(StatusActionKind.StopRecording, "Stop recording"));
@@ -142,7 +142,12 @@ public static class StatusPicker
         // Not behind what isn't found, which can stay so for months: that is named along with it. A limit that doesn't work goes first.
         if (input.NewLimits is { } news && input.Blocked.Count == 0)
         {
-            return new(StatusSeverity.Info, news + also + (problems.Count == 0 ? "" : " " + problems[0].Text), new(StatusActionKind.ShowLimits, "Show limits"));
+            return new(StatusSeverity.Info, news + also + (problems.Find(p => !p.IsCard) is { } other ? " " + other.Text : ""), new(StatusActionKind.ShowLimits, "Show limits"));
+        }
+
+        if (cards.Count > 0)
+        {
+            return First(cards);
         }
 
         if ((missing ?? problems.FirstOrDefault()) is { } information)
@@ -178,6 +183,18 @@ public static class StatusPicker
         // "None past a limit" would claim too much where some have none, and more so when nothing has one.
         var sensors = input.Sensors.Count == 1 ? "1 sensor" : $"All {input.Sensors.Count.ToString("N0", input.Culture)} sensors";
         return new(StatusSeverity.Calm, $"{sensors} reading{WithinLimits(input)}.");
+
+        // Where the whole line has no room, the alert's own words stay.
+        StatusLine WithCards(StatusLine line) => cards.Count == 0 ? line : line with { Text = line.Text + named, ShortText = line.Text };
+
+        StatusLine First(List<Problem> listed)
+        {
+            var more = alerts.Count == 0 && listed.Count == 1 ? ""
+                : listed.Count == 1 ? $" Also {Count(alerts.Count, "alert")}."
+                : $" {Count(alerts.Count + listed.Count - 1, "more problem")}.";
+            var first = listed[0];
+            return new(first.Severity, first.Text + more, first.Action, first.Second) { ShortText = first.ShortText is { } brief ? brief + more : null };
+        }
 
         StatusLine Back(StatusAlert alert, string also) => new(StatusSeverity.Info, $"{Sentence(alert, input)} {WhyListed(alert)}{also}", ShowGraph(alert.SensorId));
     }
@@ -223,7 +240,7 @@ public static class StatusPicker
     /// <summary>Some reading has a limit, and none was marked in the last minute, however shortly.</summary>
     private static bool SaysWithinLimits(StatusInput input) => !input.HasUncountedMarks && input.Sensors.Any(s => s.HasLimit);
 
-    /// <summary>Everything but alerts and what isn't found, worst first.</summary>
+    /// <summary>Everything but alerts and what isn't found, worst first. A graphics card that isn't found is in it: that is a warning.</summary>
     private static List<Problem> Problems(StatusInput input, List<LostGroup> lost)
     {
         var problems = new List<Problem>();
@@ -232,13 +249,28 @@ public static class StatusPicker
             problems.Add(new(StatusSeverity.Warning, storage, new(StatusActionKind.Dismiss, "OK"), "storage"));
         }
 
+        if (input.Swapped is { } swapped)
+        {
+            problems.Add(new(StatusSeverity.Warning, swapped, new(StatusActionKind.CheckSwap, "Check…"), "swapped"));
+        }
+
         if (!input.IsSettling)
         {
             problems.AddRange(lost.Select(g => new Problem(g.Severity, Sentence(g, input), ActionFor(g, input), g.First.HardwareId)));
+            problems.AddRange(Gone(input).Where(IsLostCard).GroupBy(m => m.CardId, StringComparer.Ordinal)
+                .OrderByDescending(g => g.Any(m => m.DashboardId == input.OpenDashboardId)).Select(g => LostCard([.. g], input)));
 
             // Information, as with "Not found": but nobody would notice that a warning can't come any more.
             problems.AddRange(input.Blocked.Select(b => new Problem(StatusSeverity.Info, $"{b.Name} has no value, so its limits and rules don’t work. {b.Why}",
-                b.NotFound.Count > 0 ? new(StatusActionKind.ReplaceInput, "Replace…", b.SensorId) : null, b.SensorId)));
+                b.NotFound.Count > 0 ? new(StatusActionKind.ReplaceInput, "Replace…", b.SensorId)
+                    : b.SwitchedOff.Count > 0 ? ShowChecks : null, b.SensorId)));
+        }
+
+        if (SwitchedOff(input) is { Count: > 0 } off)
+        {
+            problems.Add(new(StatusSeverity.Info,
+                $"Not read, because {List([.. off.Select(m => m.SwitchedOff!).Distinct(StringComparer.Ordinal)])} are switched off: {List(Names(off))}.",
+                ShowChecks, "switched off"));
         }
 
         problems.AddRange(SourceProblems(input, lost));
@@ -252,25 +284,70 @@ public static class StatusPicker
         : null;
 
     /// <summary>
-    /// "Not found: RTX 3060 Ti." Information, no warning: the user may have taken the device out himself. On the dashboard that
-    /// shows it the button chooses another card; for a single sensor there is none, the tile has its own.
+    /// "Not found: System Fan #5." Information, no warning: the user may have taken the device out himself. A graphics card has
+    /// a warning of its own (<see cref="LostCard"/>) once it is gone for good. On the dashboard that shows it the button chooses another card; for a single sensor there is none, the tile has its own.
     /// </summary>
     private static Problem? NotFound(StatusInput input)
     {
-        if (input.Missing.Count == 0)
+        var gone = Gone(input).Where(m => !IsLostCard(m)).ToList();
+        if (gone.Count == 0)
         {
             return null;
         }
 
-        var here = input.Missing.Where(m => m.DashboardId == input.OpenDashboardId).ToList();
-        var action = here.Count == 0 ? new StatusAction(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: input.Missing[0].DashboardId)
+        var here = gone.Where(m => m.DashboardId == input.OpenDashboardId).ToList();
+        var action = here.Count == 0 ? new StatusAction(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: gone[0].DashboardId)
             : here.Find(m => m.Device is not null) is { } device
-                ? new(StatusActionKind.ChooseDevice, device.Device == HardwareKind.Cpu ? "Choose processor…" : "Choose card…", DashboardId: device.DashboardId)
+                ? new(StatusActionKind.ChooseDevice, device.Device == HardwareKind.Cpu ? "Choose processor…" : "Choose card…", DashboardId: device.DashboardId) { Device = device.CardId }
             : null;
-        return new(StatusSeverity.Info, $"Not found: {List(MissingNames(input))}.", action, "missing");
+        return new(StatusSeverity.Info, $"Not found: {List(Names(gone))}.", action, "missing");
     }
 
-    private static List<string> MissingNames(StatusInput input) => [.. input.Missing.Select(m => m.Name).Distinct(StringComparer.Ordinal)];
+    /// <summary>Not one that dropped out a moment ago: a driver that starts again must not flash a warning.</summary>
+    private static bool IsLostCard(StatusMissing missing) => missing is { CardId: not null, IsJustGone: false };
+
+    /// <summary>
+    /// "Graphics card not found: RTX 3060 Ti. 5 tiles have no readings." A card that vanishes by itself is a fault worth seeing. On a
+    /// dashboard with its tiles these are counted and have the buttons; elsewhere all are, and the button leads there.
+    /// </summary>
+    private static Problem LostCard(List<StatusMissing> card, StatusInput input)
+    {
+        var (name, id) = (card[0].Name, card[0].CardId);
+        var here = card.Where(m => m.DashboardId == input.OpenDashboardId).ToList();
+        var counted = here.Count > 0 ? here : card;
+        var whole = Tiles(counted.Where(m => m.IsWholeTile));
+        List<StatusAction> actions = here.Count == 0
+            ? [new(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: (card.Find(m => m.IsWholeTile) ?? card[0]).DashboardId) { Device = id }] // where its tiles can be removed
+            : [];
+        if (here.Exists(m => m.Device == HardwareKind.Gpu))
+        {
+            actions.Add(new(StatusActionKind.ChooseDevice, "Choose card…", DashboardId: here[0].DashboardId) { Device = id });
+        }
+
+        if (here.Count > 0 && whole > 0)
+        {
+            actions.Add(new(StatusActionKind.RemoveTiles, "Remove its tiles…", DashboardId: here[0].DashboardId) { Device = id });
+        }
+
+        var tiles = whole > 0 ? $"{Count(whole, "tile")} {(whole == 1 ? "has" : "have")} no readings."
+            : $"Readings are missing in {Count(Tiles(counted), "tile")}." + (actions.Count == 0 ? " Change that in “Edit layout”." : "");
+        return new(StatusSeverity.Warning, $"Graphics card not found: {name}. {tiles}", actions.ElementAtOrDefault(0), "card:" + id)
+        {
+            Second = actions.ElementAtOrDefault(1), IsCard = true, Name = name,
+            ShortText = $"{name} not found. " + (whole > 0 ? $"{Count(whole, "tile")} empty." : tiles),
+        };
+
+        static int Tiles(IEnumerable<StatusMissing> missing) => missing.Select(m => (m.DashboardId, m.TileId)).Distinct().Count();
+    }
+
+    private static List<string> MissingNames(StatusInput input) => Names(Gone(input));
+
+    private static List<string> Names(List<StatusMissing> missing) => [.. missing.Select(m => m.Name).Distinct(StringComparer.Ordinal)];
+
+    private static List<StatusMissing> Gone(StatusInput input) => [.. input.Missing.Where(m => m.SwitchedOff is null)];
+
+    /// <summary>Not looked for: the user switched it off, and nothing has to be chosen in its place.</summary>
+    private static List<StatusMissing> SwitchedOff(StatusInput input) => [.. input.Missing.Where(m => m.SwitchedOff is not null)];
 
     /// <summary>What is still waited for after a start or a wake.</summary>
     private static List<string> Awaited(StatusInput input, List<LostGroup> lost) => !input.IsSettling ? []
@@ -324,6 +401,12 @@ public static class StatusPicker
             return new(StatusSeverity.Warning, problems + notFound.Count == 1 ? silent[0].Short : $"{problems + notFound.Count} missing");
         }
 
+        // Limits that go by another reading: "within limits" says nothing then.
+        if (input.Swapped is not null)
+        {
+            return new(StatusSeverity.Warning, "Check your settings");
+        }
+
         if (awaited.Count > 0)
         {
             return new(StatusSeverity.Waiting, "Waiting for readings");
@@ -331,7 +414,7 @@ public static class StatusPicker
 
         if (notFound.Count > 0)
         {
-            return new(StatusSeverity.Info, notFound.Count == 1 ? $"Not found: {notFound[0]}" : $"{notFound.Count} not found");
+            return new(Gone(input).Exists(IsLostCard) ? StatusSeverity.Warning : StatusSeverity.Info, notFound.Count == 1 ? $"Not found: {notFound[0]}" : $"{notFound.Count} not found");
         }
 
         if (!input.IsSettling && input.Blocked.Count > 0)
@@ -347,6 +430,11 @@ public static class StatusPicker
         if (costly != StatusSeverity.Calm)
         {
             return new(costly, "Some readings missing");
+        }
+
+        if (Names(SwitchedOff(input)) is { Count: > 0 } off)
+        {
+            return new(StatusSeverity.Info, off.Count == 1 ? $"Switched off: {off[0]}" : $"{off.Count} switched off");
         }
 
         // Not "All within limits" beside a line that says what was past one a moment ago.
@@ -429,7 +517,7 @@ public static class StatusPicker
         var level = alert.IsHeld ? AlertLevel.Normal : alert.Level; // no mark here either
         if (alert.IsSilenced)
         {
-            return new(alert.SensorId, level, text, (since + (alert.IsHeld ? WhyListed(alert) : "")).TrimEnd(), null, "Silenced until it clears") { Since = since.TrimEnd() };
+            return new(alert.SensorId, level, text, (since + (alert.IsHeld ? WhyListed(alert) : "")).TrimEnd(), null, "Silenced until it clears") { Since = since.TrimEnd(), Graph = alert.IsMonitoring ? null : ShowGraph(alert.SensorId) };
         }
 
         // Only critical alerts are repeated, so only those can be silenced.
@@ -442,7 +530,7 @@ public static class StatusPicker
             : alert.CanSilence ? "Silencing stops reminders. The mark stays."
             : alert.Level == AlertLevel.Warning ? "Warnings send no reminders."
             : ""; // critical for a moment only: no alert yet
-        return new(alert.SensorId, level, text, (since + detail).TrimEnd(), action, null) { Since = since.TrimEnd() };
+        return new(alert.SensorId, level, text, (since + detail).TrimEnd(), action, null) { Since = since.TrimEnd(), Graph = alert.CanSilence && !alert.IsMonitoring ? ShowGraph(alert.SensorId) : null };
     }
 
     /// <summary>Why a reading within its limit is still in the list.</summary>
@@ -463,7 +551,7 @@ public static class StatusPicker
         }
 
         var value = alert.Value is not { } v || !double.IsFinite(v) ? null
-            : alert.Total is { } total ? ReadingText.Memory(alert.Kind, v, total, input.Culture)
+            : alert.Total is { } total ? $"{Percent(v, total, input)} ({ReadingText.Memory(alert.Kind, v, total, input.Culture)})" // its limit is in percent
             : Value(alert.Kind, v, input);
         var limit = Limit(alert, input);
         if (alert.IsLost)
@@ -472,10 +560,10 @@ public static class StatusPicker
             return $"No {alert.Name} reading{since}." + (value is null ? "" : $" It was {value}{limit}.");
         }
 
-        return value is null ? $"{alert.Name}: no reading." : $"{alert.Name} is {(alert.IsHeld ? "back at " : "")}{value}{limit}.";
+        return value is null ? $"{alert.Name}: no reading." : $"{alert.Name} is {(alert.IsHeld || alert.IsJustBack ? "back at " : "")}{value}{limit}.";
     }
 
-    /// <summary>", warns at 95", ", critical below 200": the limit it is past; empty when the rule has none for this level.</summary>
+    /// <summary>", warns at 95", ", critical at or below 200": the limit it is past; empty when the rule has none for this level.</summary>
     private static string Limit(StatusAlert alert, StatusInput input)
     {
         var critical = alert.Level == AlertLevel.Critical;
@@ -490,12 +578,14 @@ public static class StatusPicker
         }
 
         return above is { } high ? $", {(critical ? "critical from" : "warns at")} {Number(high)}"
-            : below is { } low ? $", {(critical ? "critical below" : "warns below")} {Number(low)}"
+            : below is { } low ? $", {(critical ? "critical at or below" : "warns at or below")} {Number(low)}"
             : "";
 
         // Used memory in GB: its limits are set in percent.
-        string Number(double limit) => alert.Total is { } total ? (limit / total * 100).ToString("0", input.Culture) + " %" : LimitValue(alert.Kind, limit, input);
+        string Number(double limit) => alert.Total is { } total ? Percent(limit, total, input) : LimitValue(alert.Kind, limit, input);
     }
+
+    private static string Percent(double part, double total, StatusInput input) => (part / total * 100).ToString("0", input.Culture) + " %";
 
     private static string Value(SensorKind kind, double value, StatusInput input) => kind switch
     {
@@ -506,10 +596,10 @@ public static class StatusPicker
         _ => UnitFormatter.Format(kind, (float)value, input.TemperatureUnit, input.Culture),
     };
 
-    /// <summary>The limit as it was typed, without the unit the value just had.</summary>
+    /// <summary>The limit as it was typed, with its unit: a voltage's sentence has two numbers.</summary>
     private static string LimitValue(SensorKind kind, double limit, StatusInput input)
     {
-        if (kind is SensorKind.Throughput)
+        if (kind is SensorKind.Throughput or SensorKind.TimeSpan)
         {
             return UnitFormatter.Format(kind, (float)limit, input.TemperatureUnit, input.Culture); // the unit scales by itself
         }
@@ -518,7 +608,7 @@ public static class StatusPicker
             : kind == SensorKind.Temperature ? (limit * 9 / 5) + 32
             : kind == SensorKind.TemperatureDifference ? limit * 9 / 5
             : limit;
-        return shown.ToString("#,0.###", input.Culture);
+        return $"{shown.ToString("#,0.###", input.Culture)} {UnitFormatter.UnitOf(kind, input.TemperatureUnit)}".TrimEnd();
     }
 
     /// <summary>
@@ -590,7 +680,7 @@ public static class StatusPicker
     /// it never says that the pump runs. By the hardware's own name for it, as <see cref="Cooling.CoolerRestartText"/> has it. Said only from a reading that is there now.
     /// </summary>
     private static string Pump(StatusInput input) =>
-        input.Sensors.FirstOrDefault(s => !s.IsLost && s.Value >= 1 && StatusNames.IsPumpHeader(s.Kind, s.HardwareKind, s.OriginalName)) is { Value: { } rpm } header
+        input.Sensors.FirstOrDefault(s => !s.IsLost && s.Value >= 1 && StatusNames.IsPumpHeader(s.Kind, s.HardwareKind, s.OriginalName, s.Name)) is { Value: { } rpm } header
             ? $" The motherboard’s {header.OriginalName} header reads {Value(SensorKind.Fan, rpm, input)}."
             : "";
 
@@ -645,7 +735,18 @@ public static class StatusPicker
     private static string Count(int count, string what) => string.Create(CultureInfo.InvariantCulture, $"{count} {what}{(count == 1 ? "" : "s")}");
 
     /// <param name="Key">Stays the same while the text changes: for its row.</param>
-    private sealed record Problem(StatusSeverity Severity, string Text, StatusAction? Action, string Key, bool CostsReadings = false);
+    private sealed record Problem(StatusSeverity Severity, string Text, StatusAction? Action, string Key, bool CostsReadings = false)
+    {
+        public StatusAction? Second { get; init; }
+
+        public string? ShortText { get; init; }
+
+        /// <summary>With <see cref="IsCard"/>: the card's.</summary>
+        public string Name { get; init; } = "";
+
+        /// <summary>A graphics card that isn't found.</summary>
+        public bool IsCard { get; init; }
+    }
 
     /// <summary>The lost sensors of one device. IsWhole: it delivers nothing any more.</summary>
     private sealed record LostGroup(List<StatusSensor> Lost, bool IsWhole, StatusSeverity Severity)

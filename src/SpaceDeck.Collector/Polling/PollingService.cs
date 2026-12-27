@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using SpaceDeck.Collector.Logging;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Stability;
@@ -42,7 +43,7 @@ public sealed partial class PollingService : BackgroundService
     private static readonly TimeSpan ShortestSleep = TimeSpan.FromSeconds(2);
 
     /// <summary>A wait this much longer than planned means the PC stood still, whatever Windows says about sleep.</summary>
-    private static readonly TimeSpan LongestOversleep = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan LongestOversleep = TimeSpan.FromSeconds(30);
 
     /// <summary>After an unexpected error the sources are closed, and opened again after this long.</summary>
     private static readonly TimeSpan RecoverDelay = TimeSpan.FromSeconds(5);
@@ -96,6 +97,8 @@ public sealed partial class PollingService : BackgroundService
     private SensorReading[] _buffer = [];
     private int _catalogVersion;
     private long _sequence;
+    private long _publishedAt;
+    private int _publishedCatalog;
     private string[] _ids = [];
     private string[] _names = [];
 
@@ -104,6 +107,9 @@ public sealed partial class PollingService : BackgroundService
 
     // Load readings that can't be real (below 0 %, or a D3D engine above 100 %) are replaced by the last good one.
     private readonly LoadRangeFilter _loads = new();
+
+    // Temperatures and watts of processors and graphics cards that can't be: no reading.
+    private readonly ImpossibleReadingFilter _impossible = new();
 
     // Just after a wake: fixed voltages that still read 0, and the first power reading.
     private readonly WakeFilter _wake = new();
@@ -121,6 +127,9 @@ public sealed partial class PollingService : BackgroundService
     // Lowest and highest of every sensor, from the published values: a source's own would keep what the filters leave out.
     // Restarted by a client ("reset min/max").
     private readonly Dictionary<string, (float Min, float Max)> _minMax = new(StringComparer.Ordinal);
+
+    /// <summary>What each graphics card was called last: another name for an id is another card (<see cref="TiedHardware.IsAnother"/>).</summary>
+    private readonly Dictionary<string, string> _cardNames = new(StringComparer.Ordinal);
     private readonly long _startedUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     private long? _minMaxResetUnixMs;
 
@@ -167,6 +176,7 @@ public sealed partial class PollingService : BackgroundService
             NetworkEnabled = o.NetworkEnabled,
             ControllersEnabled = o.ControllersEnabled,
             GpuReader = o.GpuReader,
+            GpuEnabled = o.GpuEnabled,
             MemoryTemperaturesEnabled = o.MemoryTemperaturesEnabled,
             PipeName = o.PipeName,
             ReplayFile = o.ReplayFile,
@@ -404,10 +414,20 @@ public sealed partial class PollingService : BackgroundService
             }
         }
 
+        // The poll after one that waited its whole interval for the hardware comes at once: nothing new to say, and the reading
+        // sent a moment ago would be followed by its own repeat.
+        if (!IsSettling && IsHardwareRepeating && _publishedCatalog == _catalogVersion
+            && Stopwatch.GetElapsedTime(_publishedAt) < TimeSpan.FromMilliseconds(_hub.PollIntervalMs / 4.0))
+        {
+            PublishStatus();
+            return;
+        }
+
         ApplyResetRequests();
         var values = new float?[_buffer.Length];
         var min = new float?[_buffer.Length];
         var max = new float?[_buffer.Length];
+        float?[]? held = null;
         var tracked = _minMax.Count > 0 && _ids.Length == _buffer.Length;
         var sinceWake = _resumedAt is { } wokeAt ? Stopwatch.GetElapsedTime(wokeAt) : TimeSpan.MaxValue;
         _pollsThisHour++;
@@ -421,7 +441,7 @@ public sealed partial class PollingService : BackgroundService
 
             var isRepeat = source < _sources.Count && _sources[source].IsRepeating;
             var raw = _buffer[i].Value is { } read && float.IsInfinity(read) ? null : _buffer[i].Value; // a division by zero somewhere
-            values[i] = _loads.Filter(i, _glitches.Filter(i, _wake.Filter(i, raw, sinceWake), isRepeat));
+            values[i] = _loads.Filter(i, _glitches.Filter(i, _impossible.Filter(i, _wake.Filter(i, raw, sinceWake)), isRepeat));
             min[i] = _buffer[i].Min;
             max[i] = _buffer[i].Max;
             if (tracked && _minMax.TryGetValue(_ids[i], out var range))
@@ -435,11 +455,18 @@ public sealed partial class PollingService : BackgroundService
                 min[i] = float.IsNaN(range.Min) ? null : range.Min;
                 max[i] = float.IsNaN(range.Max) ? null : range.Max;
             }
+
+            if (isRepeat && values[i] is not null)
+            {
+                (held ??= new float?[_buffer.Length])[i] = values[i];
+                values[i] = _sources[source].IsRepeatingLong ? null : values[i];
+            }
         }
 
-        _hub.IsRepeating = !IsSettling && _sources.Any(s => s.IsRepeating);
+        _hub.IsRepeating = !IsSettling && IsHardwareRepeating;
         _hub.ReadAt = _sources.Min(s => s.ReadAt) ?? readAt;
-        _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max), _trace);
+        _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max, held), _trace);
+        (_publishedAt, _publishedCatalog) = (Stopwatch.GetTimestamp(), _catalogVersion);
         LogDroppedGlitches();
         if (_hub.Disk?.TakeNotice() is { } diskNotice)
         {
@@ -449,6 +476,9 @@ public sealed partial class PollingService : BackgroundService
         _trace.Begin("status");
         PublishStatus();
     }
+
+    /// <summary>Not the plugin: its values come by themselves (<see cref="SensorHub.IsRepeating"/>).</summary>
+    private bool IsHardwareRepeating => _sources.Any(s => s.IsRepeating && s is not Plugins.PluginBridgeSource);
 
     /// <summary>Updates every source and copies its readings into the buffer.</summary>
     private void ReadSources()
@@ -574,6 +604,20 @@ public sealed partial class PollingService : BackgroundService
             _reopenDue = true;
         }
 
+        if (request.MemoryTemperaturesEnabled is { } memory && memory != _settings.MemoryTemperaturesEnabled)
+        {
+            _settings.MemoryTemperaturesEnabled = memory;
+            _reopenDue = true;
+        }
+
+        if (request.GpuEnabled is { } gpus)
+        {
+            // Also when "GpuReader": "Off" already kept them off: the switch itself is what gets saved.
+            var wereRead = _settings.ReadsGpus;
+            _settings.SwitchGpus(gpus);
+            _reopenDue |= _settings.ReadsGpus != wereRead;
+        }
+
         string? configError = null;
         if (request.Persist && _settings.IsReplay)
         {
@@ -640,7 +684,8 @@ public sealed partial class PollingService : BackgroundService
         _reopenPutOffSince = null;
         _reopenDue = false;
         _trace.Begin(StuckPollWatch.OpenStep, CurrentDevice);
-        LogReopening(_logger, _settings.StorageEnabled, _settings.NetworkEnabled, _settings.ControllersEnabled);
+        LogReopening(_logger, _settings.StorageEnabled, _settings.NetworkEnabled, _settings.ControllersEnabled,
+            _settings.MemoryTemperaturesEnabled, _settings.ReadsGpus);
         CloseSources();
         OpenSources();
         _trace.EndStep(null);
@@ -663,7 +708,10 @@ public sealed partial class PollingService : BackgroundService
             MinMaxResetUnixMs: _minMaxResetUnixMs,
             DiskHistory: _hub.Disk is not null,
             CanRestartSensors: !_settings.IsReplay, // a replay has no hardware to restart
-            HourlyHistory: _hub.Disk is not null));
+            HourlyHistory: _hub.Disk is not null,
+            MemoryTemperaturesEnabled: _settings.MemoryTemperaturesEnabled,
+            GpuEnabled: _settings.ReadsGpus,
+            CalculatedHistory: _hub.Disk is not null));
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Restarting the sensors ({Why}).")]
     private static partial void LogRestartSensors(ILogger logger, string why);
@@ -733,7 +781,25 @@ public sealed partial class PollingService : BackgroundService
         _names = [.. sensors.Select(s => s.Name)];
         _glitches.SetSensors(sensors);
         _loads.SetSensors(sensors);
+        _impossible.SetSensors(hardware, sensors);
         _wake.SetSensors(sensors);
+
+        foreach (var device in hardware.Where(h => h.Kind == HardwareKind.Gpu))
+        {
+            if (_cardNames.TryGetValue(device.Id, out var before) && TiedHardware.IsAnother(before, device.Name))
+            {
+                // The number is another card's now: the old one's lowest and highest aren't its own.
+                foreach (var id in _minMax.Keys.Where(id => id.StartsWith(device.Id + "/", StringComparison.Ordinal)).ToList())
+                {
+                    _minMax.Remove(id);
+                }
+            }
+
+            if (before is null || !TiedHardware.IsBareName(device.Name))
+            {
+                _cardNames[device.Id] = device.Name;
+            }
+        }
 
         // A sensor that is gone keeps its lowest and highest: after "Restart sensors" some come back a few polls later.
         if (_minMax.Count > MaxMinMax)
@@ -840,6 +906,12 @@ public sealed partial class PollingService : BackgroundService
         {
             LogLoadsDropped(_logger, DescribeDropped(loads));
         }
+
+        var impossible = _impossible.TakeDropped();
+        if (impossible.Count > 0)
+        {
+            LogImpossibleDropped(_logger, DescribeDropped(impossible));
+        }
     }
 
     /// <summary>Logs the misread speeds dropped and adds them to this hour's, which a change of the catalog doesn't interrupt.</summary>
@@ -886,11 +958,14 @@ public sealed partial class PollingService : BackgroundService
     [LoggerMessage(Level = LogLevel.Information, Message = "Loads: impossible readings (below 0 %, or a D3D engine far above 100 %) left out since the last such line: {Dropped}.")]
     private static partial void LogLoadsDropped(ILogger logger, string dropped);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Processor and graphics card: impossible temperatures (below -50 or above 150 °C) and watts (above 2,000) left out since the last such line: {Dropped}.")]
+    private static partial void LogImpossibleDropped(ILogger logger, string dropped);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Poll interval set to {IntervalMs} ms.")]
     private static partial void LogIntervalChanged(ILogger logger, int intervalMs);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Reopening sources (storage: {Storage}, network: {Network}, controllers: {Controllers}).")]
-    private static partial void LogReopening(ILogger logger, bool storage, bool network, bool controllers);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Reopening sources (storage: {Storage}, network: {Network}, controllers: {Controllers}, memory temperatures: {Memory}, graphics cards: {Gpus}).")]
+    private static partial void LogReopening(ILogger logger, bool storage, bool network, bool controllers, bool memory, bool gpus);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Restarting the sensors waits: source {Source} is still reading.")]
     private static partial void LogReopenPutOff(ILogger logger, string source);

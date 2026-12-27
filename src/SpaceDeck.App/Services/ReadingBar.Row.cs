@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
 
@@ -27,9 +28,13 @@ public sealed partial class ReadingBar
     [ObservableProperty]
     private bool _isLost;
 
-    /// <summary>What a row's bar is measured by: "warns 80 %", "of 287", "no limit set", "+2.2 %"; empty where that is plain.</summary>
+    /// <summary>What a row's bar is measured by: "warns 80 %", "limits 85 and 95", "of 287", "no limit set", "+2.2 %"; empty where that is plain.</summary>
     [ObservableProperty]
     private string _scaleText = "";
+
+    /// <summary>The same where that doesn't fit its column: "85 and 95".</summary>
+    [ObservableProperty]
+    private string _shortScaleText = "";
 
     /// <summary>Whether the bar's end is a real maximum or only the highest seen; null where that is plain (100 °C, 100 %).</summary>
     [ObservableProperty]
@@ -44,19 +49,21 @@ public sealed partial class ReadingBar
         var isCardMemory = _sensor.HardwareKind == HardwareKind.Gpu && _sensor.Kind is SensorKind.Data or SensorKind.SmallData;
         var widest = scale.HasScale ? (float)scale.Maximum : _sensor.Max ?? value;
         ValueText = isCardMemory ? RowOf(facts, value) : Text;
-        WidestValue = isCardMemory ? RowOf(facts, widest) : Format(widest);
-        WidestNumber = Split(Format(widest)).Number;
+        WidestValue = isCardMemory ? RowOf(facts, widest) : _sensor.Kind == SensorKind.TimeSpan ? UnitFormatter.WidestDuration : Format(widest);
+        WidestNumber = Split(_sensor.Kind == SensorKind.TimeSpan ? UnitFormatter.WidestDuration : Format(widest)).Number;
         WordsText = IsLive ? "" : state.Text;
         IsLost = ReadingStates.IsLostProblem(_sensor);
         DeviationText = IsDeviation ? _sensor.SpacedDeviationText : "";
 
         var isPlainScale = _sensor.Kind is SensorKind.Temperature or SensorKind.Load or SensorKind.Control or SensorKind.Level or SensorKind.Humidity;
+        // By the limits that are set, not by the marks: a learned scale may reach its limit only later.
         ScaleText = IsDeviation ? DeviationText
             : !HasRuler ? ""
-            : scale.Mark is not null || _sensor.Kind == SensorKind.Temperature ? scale.LimitText.Replace("warns at ", "warns ", StringComparison.Ordinal) // a narrow column
+            : scale.HasLimitWords || _sensor.Kind == SensorKind.Temperature ? scale.Words.Narrow.Replace("warns at ", "warns ", StringComparison.Ordinal) // a narrow column
             : isPlainScale || isCardMemory ? ""
             : scale.IsSeenRange ? $"{scale.MinimumText}–{scale.MaximumText}"
             : "of " + scale.MaximumText;
+        ShortScaleText = HasRuler && scale.HasLimitWords ? scale.Words.Shortest.Replace("warns at ", "warns ", StringComparison.Ordinal) : ScaleText;
         ScaleToolTip = !HasRuler || isPlainScale ? null
             : scale.IsSeenRange && BarPeakScale.RangeFor(_sensor) is { } range ? RangeWords.Sentence(range)
             : $"The bar ends at {Format((float)scale.Maximum)}, {(facts.TileMaximum is not null ? "as set for this tile" : !facts.MaximumIsReal || _sensor.Kind == SensorKind.Power ? "the highest seen" : _sensor.Kind == SensorKind.Fan ? "its full speed" : "all there is")}.";

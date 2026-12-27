@@ -6,8 +6,10 @@
              x:Name="Root" Focusable="False">
   <!--
     A hardware section in the new look (DataContext: TileViewModel; the rows are SectionLook's). Rows are 20 px. Every row
-    has the same columns: label, 13 px kept for the symbol, then the bar and the number, or the numbers. Hidden texts hold
-    the number columns at their usual widest, so nothing moves when a number grows or a reading stops.
+    has the same columns: label, 6 px, 13 px kept for the symbol, then the bar and the number, or the numbers. Hidden texts hold
+    the number columns at their usual widest, so nothing moves when a number grows or a reading stops. In the sidebar all
+    sections have the same columns (SharesColumns). Only rows with several numbers share the numbers' columns: a long one
+    alone in its row ("8,888 RPM") mustn't push the cores' clocks aside.
   -->
   <UserControl.Resources>
     <Style x:Key="RowText" TargetType="TextBlock">
@@ -49,10 +51,52 @@
       </Grid>
     </DataTemplate>
 
+    <!-- The same in a column shared with other rows. A canvas asks for no room: words in place of a number don't widen the column, they reach over to the left. -->
+    <DataTemplate x:Key="ColumnNumber">
+      <Grid Margin="8,0,0,0" ToolTip="{Binding ToolTip}">
+        <TextBlock Text="{Binding Widest}" Style="{StaticResource RowWidth}" />
+        <Canvas>
+          <Grid Canvas.Right="0" Height="20">
+            <TextBlock Text="{Binding Text}" Style="{StaticResource RowNumber}" />
+            <Rectangle Height="2" Margin="0,0,0,1" VerticalAlignment="Bottom" Fill="{Binding Line}" SnapsToDevicePixels="True" />
+          </Grid>
+        </Canvas>
+      </Grid>
+    </DataTemplate>
+
+    <!-- The same in the narrow sidebar. -->
+    <DataTemplate x:Key="ShortColumnNumber">
+      <Grid Margin="{Binding ShortGap}" ToolTip="{Binding ToolTip}">
+        <TextBlock Text="{Binding LeastWidest}">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource RowWidth}">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsClock}" Value="True">
+                  <Setter Property="FontWeight" Value="Normal" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+        <Canvas>
+          <Grid Canvas.Right="0" Height="20">
+            <TextBlock Text="{Binding ShortText}" Style="{StaticResource RowNumber}" />
+            <Rectangle Height="2" Margin="0,0,0,1" VerticalAlignment="Bottom" Fill="{Binding Line}" SnapsToDevicePixels="True" />
+          </Grid>
+        </Canvas>
+      </Grid>
+    </DataTemplate>
+
     <DataTemplate x:Key="ShortNumber">
       <Grid ToolTip="{Binding ToolTip}">
-        <TextBlock Text="{Binding ShortText}" Style="{StaticResource RowNumber}" />
-        <Rectangle Height="2" Margin="0,0,0,1" VerticalAlignment="Bottom" Fill="{Binding Line}" SnapsToDevicePixels="True" />
+        <TextBlock Text="{Binding ShortWidest}" Style="{StaticResource RowWidth}" />
+        <TextBlock Text="No reading" Style="{StaticResource RowWidth}" FontWeight="Normal" />
+        <Canvas>
+          <Grid Canvas.Right="0" Height="20">
+            <TextBlock Text="{Binding ShortText}" Style="{StaticResource RowNumber}" />
+            <Rectangle Height="2" Margin="0,0,0,1" VerticalAlignment="Bottom" Fill="{Binding Line}" SnapsToDevicePixels="True" />
+          </Grid>
+        </Canvas>
       </Grid>
     </DataTemplate>
 
@@ -88,58 +132,93 @@
           <ColumnDefinition Width="13" />
           <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
-        <TextBlock Text="{Binding Label}" Style="{StaticResource RowLabel}" Margin="0,0,3,0" ToolTip="{Binding Label}"
+        <TextBlock Text="{Binding Label}" Style="{StaticResource RowLabel}" Margin="0,0,6,0" ToolTip="{Binding Label}"
                    MaxWidth="{Binding LabelRoom, RelativeSource={RelativeSource AncestorType=v:SectionView}}" />
         <c:StateMark Size="12" Grid.Column="1" State="{Binding Mark}" HorizontalAlignment="Left" VerticalAlignment="Center" />
         <ContentControl Grid.Column="2" Content="{Binding Bar}" ContentTemplate="{StaticResource BarAndNumber}" Focusable="False" />
       </Grid>
     </DataTemplate>
 
-    <DataTemplate x:Key="Row.Numbers">
+    <DataTemplate x:Key="Row.Number">
       <Grid Height="20" Margin="{Binding Margin}" Background="Transparent">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto" SharedSizeGroup="SectionLabel" />
           <ColumnDefinition Width="13" />
           <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <TextBlock Text="{Binding Label}" Style="{StaticResource RowLabel}" Margin="0,0,6,0" ToolTip="{Binding Label}"
+                   MaxWidth="{Binding LabelRoom, RelativeSource={RelativeSource AncestorType=v:SectionView}}" />
+        <c:StateMark Size="12" Grid.Column="1" State="{Binding Mark}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+        <ContentControl Grid.Column="2" Content="{Binding Last}" ContentTemplate="{StaticResource Number}" Focusable="False" />
+      </Grid>
+    </DataTemplate>
+
+    <!-- Several numbers. Their columns come first: where there is no room for the whole names' column, the name gets what is left. -->
+    <DataTemplate x:Key="Row.Numbers">
+      <Grid Height="20" Margin="{Binding Margin}" Background="Transparent">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
           <ColumnDefinition Width="Auto" SharedSizeGroup="SectionFirst" />
           <ColumnDefinition Width="Auto" SharedSizeGroup="SectionSecond" />
           <ColumnDefinition Width="Auto" SharedSizeGroup="SectionLast" />
         </Grid.ColumnDefinitions>
-        <TextBlock Text="{Binding Label}" Style="{StaticResource RowLabel}" Margin="0,0,3,0" ToolTip="{Binding Label}"
-                   MaxWidth="{Binding LabelRoom, RelativeSource={RelativeSource AncestorType=v:SectionView}}" />
-        <c:StateMark Size="12" Grid.Column="1" State="{Binding Mark}" HorizontalAlignment="Left" VerticalAlignment="Center" />
-        <ContentControl Grid.Column="3" Content="{Binding First}" ContentTemplate="{StaticResource Number}" Focusable="False"
+        <v:NameCell>
+          <Grid Visibility="Hidden">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" SharedSizeGroup="SectionLabel" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding Label}" Style="{StaticResource RowLabel}" Margin="0,0,6,0"
+                       MaxWidth="{Binding LabelRoom, RelativeSource={RelativeSource AncestorType=v:SectionView}}" />
+          </Grid>
+          <TextBlock Text="{Binding Label}" Style="{StaticResource RowLabel}" Margin="0,0,6,0" ToolTip="{Binding Label}" />
+          <c:StateMark Size="12" State="{Binding Mark}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+        </v:NameCell>
+        <ContentControl Grid.Column="1" Content="{Binding First}" ContentTemplate="{StaticResource ColumnNumber}" Focusable="False"
                         Visibility="{Binding First, Converter={StaticResource VisibleWhen}}" />
-        <ContentControl Grid.Column="4" Content="{Binding Second}" ContentTemplate="{StaticResource Number}" Focusable="False"
+        <ContentControl Grid.Column="2" Content="{Binding Second}" ContentTemplate="{StaticResource ColumnNumber}" Focusable="False"
                         Visibility="{Binding Second, Converter={StaticResource VisibleWhen}}" />
-        <ContentControl Grid.Column="5" Content="{Binding Last}" ContentTemplate="{StaticResource Number}" Focusable="False"
+        <ContentControl Grid.Column="3" Content="{Binding Last}" ContentTemplate="{StaticResource ColumnNumber}" Focusable="False"
                         Visibility="{Binding Last, Converter={StaticResource VisibleWhen}}" />
       </Grid>
     </DataTemplate>
 
-    <!-- The narrow sidebar: no bars; the numbers take what they need and the label what is left. -->
-    <DataTemplate x:Key="Row.Narrow">
+    <!-- The narrow sidebar: no bars. The number keeps the room for its longest text and for "No reading", and the name gets what is left. -->
+    <DataTemplate x:Key="Row.NarrowNumber">
       <Grid Height="20" Margin="{Binding Margin}" Background="Transparent">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
           <ColumnDefinition Width="13" />
           <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="Auto" SharedSizeGroup="SectionLast" />
         </Grid.ColumnDefinitions>
-        <TextBlock Text="{Binding Label}" Style="{StaticResource RowLabel}" ToolTip="{Binding Label}" />
+        <TextBlock Text="{Binding Label}" Style="{StaticResource RowLabel}" Margin="0,0,3,0" ToolTip="{Binding Label}" />
         <c:StateMark Size="12" Grid.Column="1" State="{Binding Mark}" HorizontalAlignment="Left" VerticalAlignment="Center" />
-        <ContentControl Grid.Column="2" Content="{Binding First}" ContentTemplate="{StaticResource ShortNumber}" Focusable="False" Margin="0,0,8,0"
+        <ContentControl Grid.Column="2" Content="{Binding Last}" ContentTemplate="{StaticResource ShortNumber}" Focusable="False" />
+      </Grid>
+    </DataTemplate>
+
+    <!-- Several numbers there: 160 px are just enough for "E-Core 16", 3 px, the symbol, "8.8 GHz" and "88 °C". -->
+    <DataTemplate x:Key="Row.NarrowNumbers">
+      <Grid Height="20" Margin="{Binding Margin}" Background="Transparent">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="12" />
+          <ColumnDefinition Width="Auto" SharedSizeGroup="ShortFirst" />
+          <ColumnDefinition Width="Auto" SharedSizeGroup="ShortSecond" />
+          <ColumnDefinition Width="Auto" SharedSizeGroup="ShortLast" />
+        </Grid.ColumnDefinitions>
+        <TextBlock Text="{Binding Label}" Style="{StaticResource RowLabel}" Margin="0,0,3,0" ToolTip="{Binding Label}" />
+        <c:StateMark Size="12" Grid.Column="1" State="{Binding Mark}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+        <ContentControl Grid.Column="2" Content="{Binding First}" ContentTemplate="{StaticResource ShortColumnNumber}" Focusable="False"
                         Visibility="{Binding First, Converter={StaticResource VisibleWhen}}" />
-        <ContentControl Grid.Column="3" Content="{Binding Second}" ContentTemplate="{StaticResource ShortNumber}" Focusable="False" Margin="0,0,8,0"
+        <ContentControl Grid.Column="3" Content="{Binding Second}" ContentTemplate="{StaticResource ShortColumnNumber}" Focusable="False"
                         Visibility="{Binding Second, Converter={StaticResource VisibleWhen}}" />
-        <ContentControl Grid.Column="4" Content="{Binding Last}" ContentTemplate="{StaticResource ShortNumber}" Focusable="False"
+        <ContentControl Grid.Column="4" Content="{Binding Last}" ContentTemplate="{StaticResource ShortColumnNumber}" Focusable="False"
                         Visibility="{Binding Last, Converter={StaticResource VisibleWhen}}" />
       </Grid>
     </DataTemplate>
 
-    <v:SectionRowTemplates x:Key="Rows" Heading="{StaticResource Row.Heading}" Bar="{StaticResource Row.Bar}" Numbers="{StaticResource Row.Numbers}" />
-    <v:SectionRowTemplates x:Key="NarrowRows" Heading="{StaticResource Row.Heading}" Bar="{StaticResource Row.Narrow}" Numbers="{StaticResource Row.Narrow}" />
+    <v:SectionRowTemplates x:Key="Rows" Heading="{StaticResource Row.Heading}" Bar="{StaticResource Row.Bar}" Number="{StaticResource Row.Number}" Numbers="{StaticResource Row.Numbers}" />
+    <v:SectionRowTemplates x:Key="NarrowRows" Heading="{StaticResource Row.Heading}" Bar="{StaticResource Row.NarrowNumber}" Number="{StaticResource Row.NarrowNumber}" Numbers="{StaticResource Row.NarrowNumbers}" />
   </UserControl.Resources>
 
   <!-- On a dashboard the skin's tile frame; in the sidebar and on a cooler screen just the page, as wide as the rows. -->
@@ -156,6 +235,15 @@
       </Style>
     </Border.Style>
     <StackPanel x:Name="Body" Grid.IsSharedSizeScope="True">
+      <!-- Never seen: what the usual longest name needs in this font, and how wide the bars' numbers are. -->
+      <Canvas Height="0">
+        <TextBlock x:Name="LongestName" Text="System Fan #2" Style="{StaticResource RowText}" Visibility="Hidden" />
+        <Grid x:Name="BarNumbers">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" SharedSizeGroup="SectionNumber" />
+          </Grid.ColumnDefinitions>
+        </Grid>
+      </Canvas>
       <TextBlock MinHeight="20" Margin="0,0,0,2" TextTrimming="CharacterEllipsis" FontFamily="{DynamicResource Skin.Font.Body}"
                  Visibility="{Binding HasTitle, Converter={StaticResource VisibleWhen}}"><Run
                  Text="{Binding Section.Look.PartName, Mode=OneWay}" FontSize="{DynamicResource Skin.Size.Body}"
@@ -166,7 +254,7 @@
                  Visibility="{Binding Section.IsEmpty, Converter={StaticResource VisibleWhen}}" />
       <Border Visibility="{Binding ShowsRepairs, ElementName=Root, Converter={StaticResource VisibleWhen}}">
         <Button Content="{Binding Section.ChooseText}" Style="{DynamicResource Ui.Button.Small}" HorizontalAlignment="Left" Margin="0,8,0,4" Click="Choose_Click"
-                Visibility="{Binding State.CanChooseAnother, Converter={StaticResource VisibleWhen}}" />
+                Visibility="{Binding OffersDevice, Converter={StaticResource VisibleWhen}}" />
       </Border>
       <ItemsControl ItemsSource="{Binding Section.Look.Rows}" Focusable="False">
         <ItemsControl.Style>

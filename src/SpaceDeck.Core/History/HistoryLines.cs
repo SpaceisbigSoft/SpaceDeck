@@ -7,7 +7,7 @@ public sealed class HistoryLines
 
     /// <summary>One stored row: its middle, and the lowest, average and highest per sensor.</summary>
     /// <param name="Minutes">With an hour: in how many minutes each sensor had readings. One with one minute of them counts for a minute in an average.</param>
-    private readonly record struct Row(long Middle, long StepMs, bool IsCombined, float[] Values, float[] Low, float[] High, int[]? Minutes)
+    private readonly record struct Row(long Middle, long StepMs, bool IsCombined, float[] Values, float[] Low, float[] High, int[]? Minutes, bool[]? Recorded)
     {
         public double Share(int column) => Minutes is not null && Minutes[column] is > 0 and < 60 and var minutes ? minutes / 60.0 : 1;
     }
@@ -15,13 +15,15 @@ public sealed class HistoryLines
     /// <param name="stepMs">The time one row stands for, from its timestamp on; 0 = a sample.</param>
     /// <param name="isCombined">A row can stand for several samples.</param>
     /// <param name="minutes">With hourly rows: per row, in how many minutes of it each sensor had readings; 0 or null = not known, so all of them.</param>
-    public void Add(HistoryTable table, long stepMs, bool isCombined, IReadOnlyList<int[]>? minutes = null)
+    /// <param name="recorded">Per row, which sensors' values are recorded and not worked out from averages (<see cref="HistorySources.ReadRecorded"/>).</param>
+    public void Add(HistoryTable table, long stepMs, bool isCombined, IReadOnlyList<int[]>? minutes = null, IReadOnlyList<bool[]>? recorded = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         for (var r = 0; r < table.Count; r++)
         {
             _rows.Add(new Row(table.Times[r] + (stepMs / 2), stepMs, isCombined, table.Values[r], table.Min?[r] ?? table.Values[r], table.Max?[r] ?? table.Values[r],
-                stepMs == HourRollup.HourMs && r < minutes?.Count ? minutes[r] : null));
+                stepMs == HourRollup.HourMs && r < minutes?.Count ? minutes[r] : null,
+                r < recorded?.Count ? recorded[r] : null));
         }
     }
 
@@ -50,6 +52,7 @@ public sealed class HistoryLines
             var (total, time, fromAverages) = (0.0, 0.0, false);
             var (cell, end) = (long.MinValue, 0L); // the point being put together, and until when there were readings
             var (start, sum, weight, low, high) = (0L, 0.0, 0.0, 0f, 0f);
+            long? longestJoin = null, lastSample = null;
 
             for (var r = 0; r < rows.Length; r++)
             {
@@ -69,7 +72,7 @@ public sealed class HistoryLines
                 var span = Math.Max(1, rowEnd - rowStart) * row.Share(c);
                 var middle = Math.Clamp(row.Middle, fromUnixMs, toUnixMs);
                 pointMs = Math.Max(pointMs, row.StepMs);
-                fromAverages |= sources.IsCalculated(c) && row.IsCombined;
+                fromAverages |= sources.IsCalculated(c) && row.IsCombined && row.Recorded?[c] != true;
                 var point = new HistoryPoint(middle, value, row.Low[c], row.High[c]);
                 highest = highest is null || point.High > highest.Value.High ? point : highest;
                 lowest = lowest is null || point.Low < lowest.Value.Low ? point : lowest;
@@ -78,6 +81,13 @@ public sealed class HistoryLines
 
                 var next = (middle - fromUnixMs) / width;
                 var isGap = cell != long.MinValue && rowStart - end >= width;
+                if (isGap && row.StepMs == 0 && lastSample is { } before)
+                {
+                    longestJoin ??= HistoryGaps.LongestJoin(HistoryGaps.UsualStep([.. rows.Where(r => r.StepMs == 0 && !float.IsNaN(r.Values[c])).Select(r => r.Middle)]));
+                    isGap = row.Middle - before > longestJoin;
+                }
+
+                lastSample = row.StepMs == 0 ? row.Middle : null;
                 if (next != cell || isGap)
                 {
                     var gapFrom = end;

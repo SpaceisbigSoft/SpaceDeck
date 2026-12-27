@@ -1,6 +1,7 @@
 using System.Globalization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Readings;
 using SpaceDeck.Core.Screens;
 using SpaceDeck.Core.Screens.Art;
 
@@ -38,8 +39,10 @@ public static class PumpDisplaySource
         ArtReading? Clock(SensorItem? sensor, bool inGigahertz) =>
             sensor is null ? null : ArtReading.Clock(Value(sensor), ReadingStates.FactsOf(sensor).Maximum, inGigahertz);
 
-        // The fastest core is what the processor's clock means; the bus runs along at 100 MHz.
-        var cores = ofCpu.Where(s => s.Kind == SensorKind.Clock && !s.OriginalName.Contains("Bus", StringComparison.OrdinalIgnoreCase)).ToList();
+        // The fastest core is what the processor's clock means. The bus runs along at 100 MHz, and AMD's lists have the memory's clock,
+        // which is higher than that of idle cores. Without numbered cores: any but the bus.
+        var clocks = ofCpu.Where(s => s.Kind == SensorKind.Clock && !s.OriginalName.Contains("Bus", StringComparison.OrdinalIgnoreCase)).ToList();
+        var cores = clocks.FindAll(s => ReadingRules.IsCoreName(s.OriginalName)) is { Count: > 0 } numbered ? numbered : clocks;
         var temperatures = gpu?.HardwareId == cpu?.HardwareId ? null : gpu;
         return new ArtModel
         {
@@ -49,7 +52,7 @@ public static class PumpDisplaySource
             CpuPower = Power(DefaultDashboard.Pick(ofCpu, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package"], anyFallback: false)),
             GpuLoad = Load(DefaultDashboard.Pick(ofGpu, HardwareKind.Gpu, SensorKind.Load, ["GPU Core", "D3D 3D"], anyFallback: false)),
             GpuClock = Clock(DefaultDashboard.Pick(ofGpu, HardwareKind.Gpu, SensorKind.Clock, ["GPU Core"], anyFallback: false), inGigahertz: false),
-            GpuPower = Power(DefaultDashboard.Pick(ofGpu, HardwareKind.Gpu, SensorKind.Power, ["GPU Package", "GPU Power", "GPU Core"])),
+            GpuPower = Power(DefaultDashboard.Pick(ofGpu, HardwareKind.Gpu, SensorKind.Power, [.. GpuNames.PowerNames], anyFallback: false)),
             VideoMemory = Memory(DefaultDashboard.Pick(ofGpu, HardwareKind.Gpu, SensorKind.SmallData, ["GPU Memory Used", "D3D Dedicated Memory Used"], anyFallback: false), isStopped),
             Memory = Memory(store.Sensors.FirstOrDefault(s => s is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Data }
                 && s.OriginalName.Contains("Used", StringComparison.OrdinalIgnoreCase) && !s.GroupName.Contains("Virtual", StringComparison.OrdinalIgnoreCase)), isStopped),
@@ -119,7 +122,7 @@ public static class PumpDisplaySource
     private static ArtReading? Fans(SensorStore store, SensorItem? pump, bool isStopped)
     {
         var fans = store.Sensors.Where(s => s.Kind == SensorKind.Fan && s != pump && s.HardwareKind != HardwareKind.Gpu
-            && !s.OriginalName.Contains("Pump", StringComparison.OrdinalIgnoreCase) && !s.Name.Contains("Pump", StringComparison.OrdinalIgnoreCase)).ToList();
+            && !s.IsPump && !(s.IsRenamed && PumpNames.SaysPump(s.Name))).ToList();
         if (fans.Count == 0)
         {
             return null;

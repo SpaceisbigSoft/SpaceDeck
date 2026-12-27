@@ -141,7 +141,7 @@ public sealed partial class AlertRuleRow : ObservableObject
         var off = _saved.Clone();
         off.Enabled = false;
         Save(off);
-        _owner.SetError(this, $"{Sensor.Name}: the alert is off. Limits must be numbers (or blank for none), so the last valid ones are kept.");
+        _owner.SetError(this, $"{Sensor.ListName}: the alert is off. Limits must be numbers (or blank for none), so the last valid ones are kept.");
     }
 
     partial void OnWarningAboveChanged(string value) => Commit();
@@ -160,10 +160,10 @@ public sealed partial class AlertRuleRow : ObservableObject
             return true;
         }
 
-        if (!TryParse(WarningAbove, out var wa) || !TryParse(CriticalAbove, out var ca)
-            || !TryParse(WarningBelow, out var wb) || !TryParse(CriticalBelow, out var cb))
+        if (!TryParse(WarningAbove, _saved.WarningAbove, out var wa) || !TryParse(CriticalAbove, _saved.CriticalAbove, out var ca)
+            || !TryParse(WarningBelow, _saved.WarningBelow, out var wb) || !TryParse(CriticalBelow, _saved.CriticalBelow, out var cb))
         {
-            _owner.SetError(this, $"{Sensor.Name}: limits must be numbers (or blank for none). Not saved.");
+            _owner.SetError(this, $"{Sensor.ListName}: limits must be numbers (or blank for none). Not saved.");
             return false;
         }
 
@@ -174,8 +174,8 @@ public sealed partial class AlertRuleRow : ObservableObject
                 || (wb is { } warnBelow && cb is { } critBelow && critBelow > warnBelow)))
         {
             _owner.SetError(this, Themes.LookWords.Pick(
-                $"{Sensor.Name}: the critical limit must be past the warning one (higher for ≥, lower for ≤). Not saved.",
-                $"{Sensor.Name}: “Critical from” can’t be lower than “Warns at”, and “Critical below” can’t be higher than “Warns below”. Not saved."));
+                $"{Sensor.ListName}: the critical limit must be past the warning one (higher for ≥, lower for ≤). Not saved.",
+                $"{Sensor.ListName}: “Critical from” can’t be lower than “Warns at”, and “Critical at or below” can’t be higher than “Warns at or below”. Not saved."));
             return false;
         }
 
@@ -202,37 +202,18 @@ public sealed partial class AlertRuleRow : ObservableObject
     [RelayCommand]
     private void Reset() => _owner.Reset(this);
 
-    private string Show(double? value)
-    {
-        if (value is not { } v)
-        {
-            return "";
-        }
+    private string Show(double? value) => LimitText.Show(value, _fahrenheit, CultureInfo.CurrentCulture);
 
-        var shown = _fahrenheit ? (v * 9 / 5) + 32 : v;
-        return shown.ToString("0.###", CultureInfo.CurrentCulture);
-    }
-
-    private bool TryParse(string text, out double? value)
-    {
-        value = null;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return true;
-        }
-
-        if (!double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var parsed) || !double.IsFinite(parsed))
-        {
-            return false;
-        }
-
-        value = _fahrenheit ? (parsed - 32) * 5 / 9 : parsed;
-        return true;
-    }
+    private bool TryParse(string text, double? saved, out double? value) =>
+        LimitText.TryRead(text, saved, _fahrenheit, CultureInfo.CurrentCulture, out value);
 }
 
 /// <summary>The user's limits for a sensor that isn't there now: kept for its return, and shown so that they can be removed.</summary>
-public sealed record MissingRule(string SensorId, string Name, string Detail);
+/// <param name="IsSwitchedOff">Reading its kind of device is switched off: nothing to replace, and removed limits wouldn't be there when it is on again.</param>
+public sealed record MissingRule(string SensorId, string Name, string Detail, bool IsSwitchedOff = false)
+{
+    public bool CanChange => !IsSwitchedOff;
+}
 
 /// <summary>The Alerts page: notification settings, what's wrong right now, per-sensor limits and the history.</summary>
 public sealed partial class AlertsViewModel : ObservableObject
@@ -294,6 +275,12 @@ public sealed partial class AlertsViewModel : ObservableObject
                 FindBlocked();
                 OnPropertyChanged(nameof(NothingRightNowText));
             }
+            else if (e.PropertyName == nameof(SensorStore.CollectorStatus))
+            {
+                FindMissingRules(); // or "Switched off"
+                FindBlocked();
+                OnPropertyChanged(nameof(NothingRightNowText));
+            }
             else if (e.PropertyName is nameof(SensorStore.IsStale) or nameof(SensorStore.StaleText) or nameof(SensorStore.LastUpdate) or nameof(SensorStore.SourceStatuses))
             {
                 FindBlocked();
@@ -309,7 +296,11 @@ public sealed partial class AlertsViewModel : ObservableObject
         };
         ShownRows = new ListCollectionView(Rows) { Filter = row => SensorsViewModel.MatchesSearch(((AlertRuleRow)row).Sensor, SearchText) };
         Appearance.Changed += ShowQuietTimes; // 12- or 24-hour clock
-        Themes.SkinManager.NewLookChanged += (_, _) => ShowQuietTimes();
+        Themes.SkinManager.NewLookChanged += (_, _) =>
+        {
+            ShowQuietTimes();
+            OnPropertyChanged(nameof(LimitsHint));
+        };
         RebuildRows();
     }
 
@@ -319,14 +310,69 @@ public sealed partial class AlertsViewModel : ObservableObject
     public StatusLineService Status { get; }
 
     /// <summary>"Active now" without a row. While readings are waited for nothing was checked, so nothing is said to be fine.</summary>
-    public string NothingActiveText => Status.Line.Severity == StatusSeverity.Waiting ? "Waiting for readings." : "Nothing needs attention.";
+    public string NothingActiveText => Status.Line.Severity == StatusSeverity.Waiting ? "Waiting for readings." : NothingRightNowText;
 
-    /// <summary>The classic page's "Right now" without a row. From the store: the status line rests in that look.</summary>
+    /// <summary>The classic page's "Right now" without a row: what keeps limits from warning, or that all is well. From the store: the status line rests in that look.</summary>
     public string NothingRightNowText => _store.IsStale ? $"{_store.StaleText ?? "No data"}."
         : _store.LastUpdate is null ? "Waiting for readings."
         : AppNotices.SourceProblem(_store.SourceStatuses, _store.Hardware) is { Status: SourceStatus.Error, Message: { Length: > 0 } problem } ? problem // as in the bar above
         : Rows.FirstOrDefault(r => r.Blocked is not null) is { } row ? $"{row.Sensor.Name}: {row.Blocked} Its limits don’t work."
-        : "Nothing needs attention.";
+        : LimitsWithoutSensor() ?? (SwapNotice is null ? WarningTexts.Nothing : "No alerts right now.");
+
+    /// <summary>
+    /// The classic page's line about a swapped card, with "Check…" (<see cref="AppNotices.ForSwapped"/>); null = none. The notice bar
+    /// can be taken for weeks by a problem with a button of its own.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NothingRightNowText))]
+    private string? _swapNotice;
+
+    public static StatusAction CheckSwapAction { get; } = new(StatusActionKind.CheckSwap, "Check…");
+
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName == nameof(NothingRightNowText))
+        {
+            OnPropertyChanged(nameof(NothingActiveText));
+        }
+    }
+
+    /// <summary>
+    /// Limits that are on and can't warn, as their sensor isn't there or is switched off (a memory stick's stays in the list then).
+    /// Not from <see cref="MissingRules"/>: the search shortens that. A replay may be of another PC, which has other sensors.
+    /// </summary>
+    internal string? LimitsWithoutSensor()
+    {
+        if (AppMode.IsReplay)
+        {
+            return null;
+        }
+
+        var missing = new List<(string Name, bool IsSwitchedOff)>();
+        foreach (var id in _settings.AlertRules.Where(r => r is { Enabled: true, HasLimits: true }).Select(r => r.SensorId))
+        {
+            if (_store.SensorsById.TryGetValue(id, out var sensor))
+            {
+                if (!RealReading.Is(sensor.Value) && _store.IsSwitchedOff(sensor.HardwareKind, sensor.Kind))
+                {
+                    missing.Add((sensor.Name, true));
+                }
+            }
+            else if (!CalculatedSensor.IsCalculated(id)) // a deleted one: older versions left its limits behind
+            {
+                missing.Add((NameOfMissing(id), SwitchedOff(id) is not null));
+            }
+        }
+
+        return _store.IsSettling && missing.Exists(m => !m.IsSwitchedOff) ? "Waiting for readings." : WarningTexts.LimitsWithoutSensor(missing);
+    }
+
+    private string NameOfMissing(string sensorId) =>
+        _store.Customizations.Get(sensorId)?.Name ?? _store.Customizations.Known(sensorId)?.Name ?? sensorId;
+
+    /// <summary>The switch that keeps a sensor that isn't there from being read, or null.</summary>
+    private SwitchedOffGroup? SwitchedOff(string sensorId) => _store.SwitchFor(ReadingState.KindOfId(sensorId));
 
     /// <summary>No sensor list yet: there is nothing to set limits for (new look).</summary>
     public bool WaitsForSensors => _store.Sensors.Count == 0;
@@ -553,9 +599,9 @@ public sealed partial class AlertsViewModel : ObservableObject
     [ObservableProperty]
     private string? _quietError;
 
-    public string LimitsHint => _store.TemperatureUnit == TemperatureUnit.Fahrenheit
+    public string LimitsHint => Themes.LookWords.Of(_store.TemperatureUnit == TemperatureUnit.Fahrenheit
         ? "Limits are in the sensor's unit (temperatures in °F). Blank = no limit."
-        : "Limits are in the sensor's unit. Blank = no limit.";
+        : "Limits are in the sensor's unit. Blank = no limit.");
 
     /// <summary>Tracks errors per row, so fixing one row doesn't hide another row's problem.</summary>
     internal void SetError(AlertRuleRow row, string? message)
@@ -700,6 +746,7 @@ public sealed partial class AlertsViewModel : ObservableObject
         OnPropertyChanged(nameof(WaitsForSensors));
         FindMissingRules();
         RefreshCandidates();
+        OnPropertyChanged(nameof(NothingRightNowText));
     }
 
     private void FindBlocked()
@@ -729,9 +776,13 @@ public sealed partial class AlertsViewModel : ObservableObject
         foreach (var rule in _settings.AlertRules.Where(r => !_store.SensorsById.ContainsKey(r.SensorId)))
         {
             var known = _store.Customizations.Known(rule.SensorId);
-            var state = _store.IsSettling ? ReadingState.WaitingFor(ReadingState.KindOfId(rule.SensorId)) : ReadingState.NotFound(null);
-            var missing = new MissingRule(rule.SensorId, _store.Customizations.Get(rule.SensorId)?.Name ?? known?.Name ?? rule.SensorId,
-                known is null ? state.Text : $"{state.Text} · {known.Hardware}");
+            var off = SwitchedOff(rule.SensorId);
+            var state = off is not null ? "Switched off"
+                : (_store.IsSettling ? ReadingState.WaitingFor(ReadingState.KindOfId(rule.SensorId)) : ReadingState.NotFound(null)).Text;
+            var missing = new MissingRule(rule.SensorId, NameOfMissing(rule.SensorId),
+                (known is null ? state : $"{state} · {known.Hardware}")
+                + (off is null ? "" : $". These limits work again when {off.Name} are switched on."),
+                off is not null);
             if (SearchText.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word =>
                     missing.Name.Contains(word, StringComparison.OrdinalIgnoreCase) || missing.Detail.Contains(word, StringComparison.OrdinalIgnoreCase)))
             {

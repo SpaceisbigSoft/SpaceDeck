@@ -9,6 +9,15 @@ public sealed class TemperatureLimitsTests
         TemperatureLimits.For(hardware, hardwareName, name, id, battery);
 
     [Theory]
+    [InlineData("AMD Radeon RX 9070 XT", "GPU Hot Spot", 7, 105, 109)]
+    [InlineData("AMD Radeon RX 9070 XT", "GPU Memory", 1, 100, 105)]
+    [InlineData("AMD Radeon RX 9070 XT", "GPU Core", 0, 80, 88)]
+    [InlineData("Radeon RX Vega", "GPU Memory", 1, 95, 105)]
+    [InlineData("AMD Radeon VII", "GPU Memory", 1, 95, 105)]
+    public void Radeon_RunsHotterAtItsHottestPoints(string card, string name, int index, double warning, double critical) =>
+        Assert.Equal((warning, critical), Of(HardwareKind.Gpu, name, card, $"lhm:/gpu-amd/0/temperature/{index}"));
+
+    [Theory]
     [InlineData("AMD Ryzen 9 3950X 16-Core Processor", 95d, 94, 100)]
     [InlineData("AMD Ryzen 5 3600", 95d, 94, 100)]
     [InlineData("AMD Ryzen 9 5950X", 90d, 92, 97)]
@@ -21,6 +30,15 @@ public sealed class TemperatureLimitsTests
     [InlineData("AMD Ryzen 7 9800X3D", 95d, 94, 100)]
     [InlineData("AMD Ryzen 9 9900X3D", 95d, 94, 100)]
     [InlineData("AMD Ryzen 9 9950X3D", 95d, 94, 100)]
+    [InlineData("AMD Ryzen 9 9950X3D2", 95d, 94, 100)]
+    [InlineData("AMD Ryzen 9 9950X3D2 Dual Edition", 95d, 94, 100)]
+    [InlineData("AMD Ryzen 7 8700G w/ Radeon 780M Graphics", 95d, 94, 100)]
+    [InlineData("AMD Ryzen 5 PRO 8500GE w/ Radeon 740M Graphics", 95d, 94, 100)]
+    [InlineData("AMD Ryzen 7 8700F 8-Core Processor", 95d, 94, 100)]
+    [InlineData("AMD Ryzen AI 7 450G w/ Radeon 860M", 95d, 94, 100)]
+    [InlineData("AMD Ryzen AI 5 PRO 435GE w/ Radeon 840M", 95d, 94, 100)]
+    [InlineData("AMD Ryzen AI 7 450 w/ Radeon 860M", null, 100, 105)] // laptops
+    [InlineData("AMD Ryzen 7 8745H w/ Radeon 780M Graphics", null, 100, 105)]
     [InlineData("AMD Ryzen 9 7950X", null, 100, 105)] // works at 95 on purpose and overshoots to 101
     [InlineData("AMD Ryzen 9 9950X", null, 100, 105)]
     [InlineData("AMD Ryzen 9 7945HX3D", null, 100, 105)] // laptops
@@ -33,7 +51,7 @@ public sealed class TemperatureLimitsTests
     public void ARyzensLimits_GoByItsModel(string processor, double? rated, double warning, double critical)
     {
         Assert.Equal(rated, ProcessorLimits.RatedMaximum(processor));
-        foreach (var name in new[] { "Core (Tctl/Tdie)", "Core (Tdie)", "Core (Tctl)", "CCDs Max (Tdie)" })
+        foreach (var name in new[] { "Core (Tctl/Tdie)", "Core (Tdie)", "CCDs Max (Tdie)" })
         {
             Assert.Equal((warning, critical), Of(HardwareKind.Cpu, name, processor));
         }
@@ -100,4 +118,33 @@ public sealed class TemperatureLimitsTests
         Assert.Equal((90, 105), Of(HardwareKind.SuperIo, "VRM MOS"));
         Assert.Null(Of(HardwareKind.SuperIo, "System"));
     }
+
+    /// <summary>20 °C above the real one on an 1800X: it warned at a real 80 °C.</summary>
+    [Fact]
+    public void TheValueFansGoBy_HasNoLimit() => Assert.Null(Of(HardwareKind.Cpu, "Core (Tctl)", "AMD Ryzen 7 1800X"));
+
+    [Theory]
+    [InlineData("CCD1 (Tdie)", "AMD Ryzen 9 7950X", 100, 105)]
+    [InlineData("L3 (CCD2)", "AMD Ryzen 9 7950X", 100, 105)]
+    [InlineData("CCD1 (Tdie)", "AMD Ryzen 7 7800X3D", 88, 94)]
+    [InlineData("P-Core #1", "Intel Core i9-14900K", 80, 90)]
+    public void WithoutALimitOfItsOwn_APartOfARyzenIsColouredByTheRyzens(string name, string processor, double warning, double critical) =>
+        Assert.Equal((warning, critical), TemperatureLimits.ColoursFor(HardwareKind.Cpu, processor, name));
+
+    [Fact]
+    public void AValueThatIsntHowHotItIs_IsNeverColoured()
+    {
+        Assert.Null(TemperatureLimits.ColoursFor(HardwareKind.Cpu, "AMD Ryzen Threadripper 1950X", "Core (Tctl)")); // 102 °C at a real 75
+        Assert.Null(TemperatureLimits.ColoursFor(HardwareKind.Cpu, "AMD Ryzen 9 7950X", "Package"));
+        Assert.Equal((80, 90), TemperatureLimits.ColoursFor(HardwareKind.Gpu, "x", "Package"));
+    }
+
+    [Theory]
+    [InlineData(HardwareKind.Gpu, "AMD Radeon(TM) Graphics", 100, 105)]
+    [InlineData(HardwareKind.Gpu, "AMD Radeon(TM) 890M Graphics", 100, 105)]
+    [InlineData(HardwareKind.Gpu, "AMD Radeon RX 7900 XTX", 80, 90)]
+    [InlineData(HardwareKind.Gpu, "Intel(R) UHD Graphics 770", 80, 90)]
+    [InlineData(HardwareKind.Cpu, "AMD Ryzen AI 9 HX 370 w/ Radeon 890M", 80, 90)]
+    public void GraphicsInAnAmdProcessor_AreColouredFromTheProcessorsLimits(HardwareKind hardware, string name, double warning, double critical) =>
+        Assert.Equal((warning, critical), TemperatureLimits.ColoursFor(hardware, name, "GPU VR SoC"));
 }

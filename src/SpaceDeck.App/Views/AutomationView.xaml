@@ -70,7 +70,7 @@
                      Text="Checked top to bottom: the first active rule wins. A filled dot marks rules whose condition is true right now." />
           <TextBlock Style="{StaticResource Caption}" Margin="0,14,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Visibility="{Binding HasNoRules, Converter={StaticResource VisibleWhen}}"
-                     Text="No rules yet. Example: while eldenring.exe is running → your gaming config; when CPU Package ≥ 85 °C for 20 s → a louder config." />
+                     Text="No rules yet. Example: while eldenring.exe is running → your gaming config; when the CPU temperature is ≥ 85 °C for 20 s → a louder config." />
           <ItemsControl ItemsSource="{Binding Rules}" Margin="0,8,0,0">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
@@ -110,12 +110,12 @@
                       <!-- Icon font on the inner TextBlock only: on the Button the tooltip would inherit it (boxes). -->
                       <Button ToolTip="Move up" Padding="8,5" Margin="0,0,4,0"
                               AutomationProperties.Name="{Binding Title, StringFormat='Move up {0}'}"
-                              Command="{Binding DataContext.MoveUpCommand, ElementName=Root}" CommandParameter="{Binding}">
+                              IsEnabled="{Binding CanMoveUp}" Command="{Binding DataContext.MoveUpCommand, ElementName=Root}" CommandParameter="{Binding}">
                         <TextBlock Text="&#xE70E;" FontFamily="{StaticResource IconFont}" />
                       </Button>
                       <Button ToolTip="Move down" Padding="8,5" Margin="0,0,8,0"
                               AutomationProperties.Name="{Binding Title, StringFormat='Move down {0}'}"
-                              Command="{Binding DataContext.MoveDownCommand, ElementName=Root}" CommandParameter="{Binding}">
+                              IsEnabled="{Binding CanMoveDown}" Command="{Binding DataContext.MoveDownCommand, ElementName=Root}" CommandParameter="{Binding}">
                         <TextBlock Text="&#xE70D;" FontFamily="{StaticResource IconFont}" />
                       </Button>
                       <Button Content="Replace sensor…" Margin="0,0,4,0" Visibility="{Binding CanReplace, Converter={StaticResource VisibleWhen}}"

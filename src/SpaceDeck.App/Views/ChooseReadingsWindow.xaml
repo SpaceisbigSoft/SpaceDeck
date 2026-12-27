@@ -1,0 +1,72 @@
+<Window x:Class="SpaceDeck.App.Views.ChooseReadingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+        Title="Choose rows" Width="720" SizeToContent="Height" MinHeight="240" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource Skin.Background}" Foreground="{DynamicResource Skin.Text}"
+        FontFamily="{DynamicResource Skin.Font.Body}">
+  <!-- DataContext: ChooseReadingsViewModel. -->
+  <Grid Margin="28,24,28,20">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <StackPanel>
+      <TextBlock Text="{Binding Heading}" Style="{DynamicResource Ui.Heading}" TextWrapping="Wrap" />
+      <TextBlock Text="Choose the readings to show on this card. The numbers beside them are the readings now." Style="{DynamicResource Ui.Caption}" Margin="0,4,0,0" />
+      <DockPanel Margin="0,16,0,12">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
+          <Button Content="Select all" Command="{Binding SelectAllCommand}" Style="{DynamicResource Ui.Button.Small}" />
+          <Button Content="Standard selection" Command="{Binding SelectStandardCommand}" Style="{DynamicResource Ui.Button.Small}" Margin="8,0,0,0" />
+        </StackPanel>
+        <TextBlock Text="{Binding Summary}" c:LiveRegion.Says="Polite" Style="{DynamicResource Ui.Label}" VerticalAlignment="Center" />
+      </DockPanel>
+    </StackPanel>
+
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <!-- Left 4: room for the focus ring. -->
+      <ItemsControl ItemsSource="{Binding Groups}" Focusable="False" Margin="4,0,18,0">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="0,1,0,0" Padding="0,8,0,12">
+              <StackPanel AutomationProperties.Name="{Binding Name}">
+                <!-- Not IsThreeState: a click switches all on or off, the dash only says "some". -->
+                <CheckBox IsChecked="{Binding All}" Style="{DynamicResource Ui.CheckBox}" HorizontalAlignment="Left" Margin="0,0,0,2" AutomationProperties.Name="{Binding Spoken}">
+                  <TextBlock Text="{Binding Name}" FontWeight="{DynamicResource Skin.Weight.Strong}" />
+                </CheckBox>
+                <ItemsControl ItemsSource="{Binding Rows}" Focusable="False" Margin="0,0,-24,0">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <UniformGrid Columns="2" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel Margin="0,2,24,2" MinHeight="26">
+                        <Grid DockPanel.Dock="Right" Width="124" Margin="8,0,0,0">
+                          <c:SensorCell Sensor="{Binding Sensor}" Part="Now" VerticalAlignment="Center" />
+                          <TextBlock Text="Not found" Style="{DynamicResource Ui.Label}" Foreground="{DynamicResource Skin.TextMuted}" VerticalAlignment="Center"
+                                     Visibility="{Binding IsGone, Converter={StaticResource VisibleWhen}}" />
+                        </Grid>
+                        <CheckBox IsChecked="{Binding IsShown}" Style="{DynamicResource Ui.CheckBox}" AutomationProperties.Name="{Binding Spoken}">
+                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                        </CheckBox>
+                      </DockPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+      <Button Content="Cancel" IsCancel="True" Style="{DynamicResource Ui.Button}" />
+      <Button Content="Done" IsDefault="True" IsEnabled="{Binding CanApply}" Click="Done_Click" Style="{DynamicResource Ui.Button.Filled}" Margin="8,0,0,0" />
+    </StackPanel>
+  </Grid>
+</Window>

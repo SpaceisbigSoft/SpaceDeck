@@ -43,6 +43,18 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     [ObservableProperty]
     private double _mark = double.NaN;
 
+    /// <summary>The marks on the bar, one for each limit its words name; <see cref="Mark"/> is for a graph and a gauge.</summary>
+    [ObservableProperty]
+    private RulerMarks _marks;
+
+    /// <summary>Where the words for the limits end: at the last mark.</summary>
+    [ObservableProperty]
+    private double _wordsMark = double.NaN;
+
+    /// <summary>Where <see cref="FirstLimitText"/> ends: at its own mark.</summary>
+    [ObservableProperty]
+    private double _firstLimitMark = double.NaN;
+
     /// <summary>The highest reading's share of the scale since it was last reset; NaN without one.</summary>
     [ObservableProperty]
     private double _peakPosition = double.NaN;
@@ -74,13 +86,33 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     [ObservableProperty]
     private string _maximumText = "";
 
-    /// <summary>The limit in words, both of them once it is critical.</summary>
+    /// <summary>The limits in words, "warns at 85, critical from 95": the same whatever the state.</summary>
     [ObservableProperty]
     private string _limitText = "";
 
-    /// <summary>Only one limit, where both don't fit: the first, or the critical one once it is critical.</summary>
+    /// <summary>The longest <see cref="StateText"/> this reading can have, except a warning's: "Full load", "Stopped" or empty.</summary>
+    [ObservableProperty]
+    private string _calmWord = "";
+
+    /// <summary>The same with a warning's words, one per line.</summary>
+    [ObservableProperty]
+    private string _stateWords = "";
+
+    /// <summary>The limits where <see cref="LimitText"/> doesn't fit: "limits 85 and 95".</summary>
     [ObservableProperty]
     private string _shortLimitText = "";
+
+    /// <summary>Shorter still: "85 and 95".</summary>
+    [ObservableProperty]
+    private string _shortestLimitText = "";
+
+    /// <summary>Only the first limit, "warns at 85", where nothing with both fits.</summary>
+    [ObservableProperty]
+    private string _firstLimitText = "";
+
+    /// <summary>The limit at <see cref="Mark"/>, for a graph's line.</summary>
+    [ObservableProperty]
+    private string _markText = "";
 
     /// <summary>"96", without its unit; "—" without a reading.</summary>
     [ObservableProperty]
@@ -101,6 +133,16 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     /// <summary>The widest text the row can get, so the bars beside it keep their place.</summary>
     [ObservableProperty]
     private string _widestText = "";
+
+    /// <summary>A big number tile keeps room for this number, unit and peak (<see cref="ReadingText.WidestTile"/>), so its size never changes with the reading. Empty for other tiles.</summary>
+    [ObservableProperty]
+    private string _roomNumber = "";
+
+    [ObservableProperty]
+    private string _roomUnit = "";
+
+    [ObservableProperty]
+    private string _roomPeak = "";
 
     /// <summary>The row shows a value (not words instead of one).</summary>
     [ObservableProperty]
@@ -248,11 +290,14 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         var scale = ReadingStates.ScaleOf(facts, _display);
 
         State = bar;
+        CalmWord = ReadingRules.FullLoadPercentOf(facts) is not null ? ReadingRules.TextOf(BarState.FullLoad, _sensor.Kind) : _sensor.Kind == SensorKind.Fan ? "Stopped" : "";
+        StateWords = ReadingRules.LimitsOf(facts) is null ? CalmWord
+            : string.Join('\n', ReadingRules.TextOf(BarState.Warning, _sensor.Kind), ReadingRules.TextOf(BarState.Critical, _sensor.Kind), CalmWord);
         StateText = state.Kind == ReadingStateKind.StoppedFan ? "Stopped" : ReadingStates.WordsOf(bar, _sensor, facts);
         var position = scale.PositionOf(value) ?? double.NaN;
         Position = _sensor.Kind == SensorKind.Fan && _tile?.ScaleMax is null ? FanScale.ShownShare(_sensor, position) : position;
-        LimitText = scale.LimitTextFor(bar);
-        Text = Format(value);
+        LimitText = scale.Words.Full;
+        Text = _sensor.Kind == SensorKind.Throughput ? _sensor.DisplayValue : Format(value); // a rate keeps its unit
         (Number, Unit) = Split(Text);
         if (scale != _scale)
         {
@@ -260,7 +305,10 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
             IsDeviation = scale is { HasScale: true, MiddleText: not null };
             Minimum = scale.HasScale ? scale.Minimum : double.NaN;
             Maximum = scale.HasScale ? scale.Maximum : double.NaN;
-            Mark = scale.Mark ?? double.NaN;
+            Mark = scale.LineMark ?? double.NaN;
+            Marks = scale.Marks;
+            WordsMark = (scale.Marks.Second ?? scale.Marks.First)?.At ?? double.NaN;
+            FirstLimitMark = scale.SingleMark ?? double.NaN;
             MinimumText = scale.MinimumText;
             HalfText = scale.HalfText;
             MiddleText = scale.MiddleText ?? "";
@@ -275,14 +323,22 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         }
 
         HasRuler = scale.HasScale && !IsDeviation && _tile?.Type != WidgetType.Rails && !_stoodStill;
-        ShortLimitText = scale.ShortLimitTextFor(bar);
+        ShortLimitText = scale.Words.Narrow;
+        ShortestLimitText = scale.Words.Shortest;
+        FirstLimitText = scale.Words.Single;
+        MarkText = scale.LineText;
 
         PeakPosition = scale.PositionOf(_sensor.Max) ?? double.NaN;
 
         IsLive = state.Kind == ReadingStateKind.Live;
-        RowText = IsLive ? RowOf(facts, value) : state.ShortText;
+        RowText = IsLive ? _sensor.Kind == SensorKind.Throughput ? Text : RowOf(facts, value) : state.ShortText;
         WidestText = _sensor.Kind == SensorKind.Fan ? ReadingState.StoppedFan.Text
+            : _sensor.Kind == SensorKind.TimeSpan ? UnitFormatter.WidestDuration
             : RowOf(facts, scale.HasScale ? (float)scale.Maximum : _sensor.Max ?? value);
+        if (_tile?.Type == WidgetType.BigNumber)
+        {
+            RefreshRoom(scale);
+        }
 
         PeakText = _sensor.Max is { } max && float.IsFinite(max) ? "Peak " + Bare(max) : "";
         LowText = _sensor.Min is { } min && float.IsFinite(min) ? "Low " + Bare(min) : "";
@@ -298,6 +354,24 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         RefreshRow(facts, scale, value, state);
     }
 
+    /// <summary>What the room was last worked out from: a reading within its peaks changes none of it.</summary>
+    private (double Start, double End, float? Min, float? Max, int? Decimals, TemperatureUnit Unit)? _roomFor;
+
+    private void RefreshRoom(ReadingScale scale)
+    {
+        var from = (scale.HasScale ? scale.Minimum : double.NaN, scale.HasScale ? scale.Maximum : double.NaN,
+            _sensor.Min, _sensor.Max, _tile?.Decimals, _display.TemperatureUnit);
+        if (_roomFor is { } last && last.Equals(from))
+        {
+            return;
+        }
+
+        _roomFor = from;
+        var room = ReadingText.WidestTile(_sensor.Kind, from.Item1, from.Item2, _sensor.Min, _sensor.Max, _tile?.Decimals, _sensor.HasNominal, _display.TemperatureUnit);
+        (RoomNumber, RoomUnit) = Split(room);
+        RoomPeak = "Peak " + (_sensor.Kind is SensorKind.Throughput or SensorKind.TimeSpan ? room : RoomNumber);
+    }
+
     /// <summary>"95 of 172 W" and "6.8 of 8 GB" where the maximum means something; else just the value.</summary>
     private string RowOf(ReadingFacts facts, float? value)
     {
@@ -308,8 +382,8 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
 
         switch (ReadingRules.NearMaximumOf(facts))
         {
-            case NearMaximum.FullLoad when facts is { Kind: SensorKind.Power, Maximum: { } max } && v <= max:
-                return $"{Split(Format(v)).Number} of {Format((float)max)}";
+            case NearMaximum.FullLoad when facts is { Kind: SensorKind.Power, Maximum: { } max }:
+                return ReadingText.Power(v, max);
             case NearMaximum.FillingUp when facts.Kind is SensorKind.Data or SensorKind.SmallData:
                 return ReadingText.Memory(facts.Kind, v, facts.Maximum);
             default:
@@ -317,8 +391,8 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Without its unit, which stands beside the large number; transfer rates change theirs, so they keep it.</summary>
-    private string Bare(float value) => _sensor.Kind == SensorKind.Throughput ? Format(value) : Split(Format(value)).Number;
+    /// <summary>Without its unit, which stands beside the large number; transfer rates and times change theirs, so they keep it.</summary>
+    private string Bare(float value) => _sensor.Kind is SensorKind.Throughput or SensorKind.TimeSpan ? Format(value) : Split(Format(value)).Number;
 
     private string? ReachedText(string word, float? value, DateTimeOffset? at)
     {

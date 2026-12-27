@@ -68,9 +68,52 @@ public class RulerGeometryTests
                     var ruler = Of(i / 20.0, mark, width);
                     Assert.All(ruler.Bar, p => Assert.True(p.From >= 0 && p.To > p.From && p.To <= width));
                     Assert.True(ruler.Mark is null || (ruler.Mark >= 0 && ruler.Mark + 2 <= width));
+                    foreach (var second in new[] { 0, 0.52, 0.97, 1 })
+                    {
+                        var two = RulerGeometry.Of(width, 2, 4, i / 20.0, RulerMarks.Of([new(mark), new(second, IsLow: i % 2 == 0)]));
+                        Assert.All(two.Bar, p => Assert.True(p.From >= 0 && p.To > p.From && p.To <= width));
+                        Assert.True(two.Marks.Count < 2 || (two.Marks[1].Left > two.Marks[0].Left + 2 && two.Marks[1].Left + 2 <= width));
+                    }
                 }
             }
         }
+    }
+
+    /// <summary>Warns at 85, critical from 95: both marks stand at every reading, and only a limit that is passed cuts the bar.</summary>
+    [Theory]
+    [InlineData(double.NaN, 0, false, false)]
+    [InlineData(0.69, 1, false, false)]
+    [InlineData(0.85, 2, true, false)]
+    [InlineData(0.949, 2, true, false)]
+    [InlineData(0.95, 3, true, true)]
+    [InlineData(1, 3, true, true)]
+    public void TwoLimits_HaveTwoMarks_ThatNeverMove(double position, int pieces, bool isPast, bool isPastSecond)
+    {
+        var ruler = RulerGeometry.Of(246, 2, 4, position, RulerMarks.Of([new(0.95), new(0.85)]));
+        Assert.Equal([new(208, isPast), new(233, isPastSecond)], ruler.Marks);
+        Assert.Equal(pieces, ruler.Bar.Count);
+        Assert.All(ruler.Bar, p => Assert.True(p.To <= 208 || (p.From >= 210 && p.To <= 233) || p.From >= 235));
+        Assert.True(!isPastSecond || ruler.Bar[2].To - ruler.Bar[2].From >= 4);
+    }
+
+    [Fact]
+    public void TwoLimits_WithoutRoomForTwoMarks_HaveOne()
+    {
+        Assert.Single(RulerGeometry.Of(20, 2, 4, 0.5, RulerMarks.Of([new(0.94), new(0.95)])).Marks);
+    }
+
+    /// <summary>Warns below 800, critical below 600, of 1,000: a normal bar goes past both marks, and stops before one that is reached.</summary>
+    [Theory]
+    [InlineData(0.9, true, true)]
+    [InlineData(0.8, true, false)] // exactly at the limit counts, as the rule does
+    [InlineData(0.7, true, false)]
+    [InlineData(0.6, false, false)]
+    [InlineData(0, false, false)]
+    public void LowLimits_HaveMarksToo(double position, bool pastCritical, bool pastWarning)
+    {
+        var ruler = RulerGeometry.Of(1000, 2, 4, position, RulerMarks.Of([new(0.8, IsLow: true), new(0.6, IsLow: true)]));
+        Assert.Equal([new(599, pastCritical), new(799, pastWarning)], ruler.Marks);
+        Assert.All(ruler.Bar, p => Assert.True(p.To <= 599 || (p.From >= 601 && p.To <= 799) || p.From >= 801));
     }
 
     [Fact]

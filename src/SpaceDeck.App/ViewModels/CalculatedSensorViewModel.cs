@@ -15,7 +15,13 @@ namespace SpaceDeck.App.ViewModels;
 public sealed record CalcChoice(CalcOperation Operation, string Label);
 
 /// <summary>An input whose sensor isn't there now.</summary>
-public sealed record MissingInput(string Id, string Name);
+/// <param name="IsSwitchedOff">Reading its kind of device is switched off: nothing has to take its place.</param>
+public sealed record MissingInput(string Id, string Name, bool IsSwitchedOff = false)
+{
+    public string Note => IsSwitchedOff ? "switched off" : "missing";
+
+    public bool CanReplace => !IsSwitchedOff;
+}
 
 /// <summary>Add or edit a calculated sensor: pick inputs, an operation, an optional factor/offset; live preview.</summary>
 public sealed partial class CalculatedSensorViewModel : ObservableObject, IDisposable
@@ -73,6 +79,7 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
         ShowInputs(_inputs);
         store.ValuesApplied += OnValues;
         store.CatalogApplied += OnCatalog;
+        store.PropertyChanged += OnStoreChanged;
     }
 
     public bool IsNew { get; }
@@ -99,6 +106,13 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
     /// <summary>Inputs whose sensor isn't there now: kept, until the user replaces or removes them.</summary>
     public ObservableCollection<MissingInput> Missing { get; } = [];
 
+    /// <summary>
+    /// "A" decides something: the first of a difference, or whose unit the result has. The classic look speaks of it always.
+    /// </summary>
+    public bool OrderMatters => !Themes.SkinManager.NewLook || SelectedOperation.Operation == CalcOperation.Difference || Chosen.Select(c => c.Kind).Distinct().Count() > 1;
+
+    public string InputsLabel => OrderMatters ? "Inputs (click sensors on the right; the first one is A)" : "Inputs (click sensors on the right)";
+
     public string KindHint =>
         (Chosen.Select(c => c.Kind).Distinct().Count() > 1 ? "The inputs measure different things; the result uses the first input's unit. " : "")
         + (Missing.Count > 0 ? "Missing inputs are kept, in case they come back. " : "")
@@ -106,7 +120,7 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
             ? $"There is no result while an input has no reading: {string.Join(", ", silent)}." : "");
 
     private List<string> SilentInputs() =>
-        [.. Chosen.Where(c => c.Value is not { } v || float.IsNaN(v)).Select(c => c.Name).Concat(Missing.Select(m => m.Name))];
+        [.. Chosen.Where(c => c.Value is not { } v || float.IsNaN(v)).Select(c => c.PickerName).Concat(Missing.Select(m => m.Name))];
 
     /// <summary>
     /// The inputs to save: the chosen ones, with inputs that aren't present right now (device unplugged, collector not
@@ -133,7 +147,8 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
             {
                 var known = _store.Customizations.Known(id);
                 var name = _store.Customizations.Get(id)?.Name is { Length: > 0 } given ? given : known?.Name ?? id;
-                Missing.Add(new MissingInput(id, known is { Hardware.Length: > 0 } ? $"{name} ({known.Hardware})" : name));
+                Missing.Add(new MissingInput(id, known is { Hardware.Length: > 0 } ? $"{name} ({known.Hardware})" : name,
+                    _store.IsSwitchedOff(ReadingState.KindOfId(id))));
             }
         }
 
@@ -142,6 +157,14 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
     }
 
     private void OnCatalog() => ShowInputs(Inputs());
+
+    private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SensorStore.SwitchedOff))
+        {
+            ShowInputs(Inputs());
+        }
+    }
 
     /// <summary>"Replace…" next to a missing input: another sensor takes its place in this calculation.</summary>
     [RelayCommand]
@@ -287,6 +310,7 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
     {
         _store.ValuesApplied -= OnValues;
         _store.CatalogApplied -= OnCatalog;
+        _store.PropertyChanged -= OnStoreChanged;
 
         // The picker listens to the store's (app-lifetime) sensor list; without this every dialog opened stays alive
         // and is re-filtered on each new catalog.
@@ -301,6 +325,8 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
     private void UpdatePreview()
     {
         OnPropertyChanged(nameof(KindHint));
+        OnPropertyChanged(nameof(OrderMatters));
+        OnPropertyChanged(nameof(InputsLabel));
         var inputs = Inputs();
         if (inputs.Count == 0)
         {
@@ -320,8 +346,8 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
 
     private string DefaultName() => SelectedOperation.Operation switch
     {
-        CalcOperation.Sum => string.Join(" + ", Chosen.Take(3).Select(c => c.Name)),
-        CalcOperation.Difference => string.Join(" − ", Chosen.Take(3).Select(c => c.Name)),
+        CalcOperation.Sum => string.Join(" + ", Chosen.Take(3).Select(c => c.PickerName)),
+        CalcOperation.Difference => string.Join(" − ", Chosen.Take(3).Select(c => c.PickerName)),
         CalcOperation.Average => $"Average of {Chosen.Count}",
         CalcOperation.Max => $"Highest of {Chosen.Count}",
         _ => $"Lowest of {Chosen.Count}",
@@ -350,8 +376,6 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
             return Chosen.Contains(item);
         }
 
-        return string.IsNullOrWhiteSpace(SearchText)
-            || SearchText.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(w =>
-                item.Name.Contains(w, StringComparison.OrdinalIgnoreCase) || item.GroupName.Contains(w, StringComparison.OrdinalIgnoreCase));
+        return SensorsViewModel.MatchesSearch(item, SearchText);
     }
 }

@@ -26,6 +26,11 @@
         </DataTrigger>
       </Style.Triggers>
     </Style>
+
+    <!-- For one group: as high as its displays, the page scrolls. -->
+    <ControlTemplate x:Key="WithoutScrollBar" TargetType="ListBox">
+      <ItemsPresenter />
+    </ControlTemplate>
   </UserControl.Resources>
   <!-- The ready-made cooler displays with a small example of each, for both looks (a CoolerScreenViewModel). Arrow keys choose.
        CanContentScroll: a list's own style says True, which its ScrollViewer takes over. It would then scroll by whole groups, and the

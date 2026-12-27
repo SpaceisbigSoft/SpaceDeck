@@ -107,7 +107,7 @@ public sealed class PartViewTests : IDisposable
             foreach (var bar in sensors)
             {
                 var row = new PartRow("Row", "A name that is much too long for its column", bar, ShowsBar: true, ShowsNumber: true, ShowsPeak: true);
-                foreach (var (key, item) in new[] { ("Big", row), ("Row", row), ("Row", row with { ShowsBar = false, ShowsPeak = false }), ("Row", row with { ShortLabel = "A shorter name" }) })
+                foreach (var (key, item) in new[] { ("Big", row), ("Row", row), ("Row", row with { ShowsBar = false, ShowsPeak = false }) })
                 {
                     list.Children.Add(new ContentPresenter { Content = item, ContentTemplate = (DataTemplate)view.Resources[key] });
                 }
@@ -160,7 +160,7 @@ public sealed class PartViewTests : IDisposable
         var store = Store();
         var spec = new TileSpec { Type = WidgetType.Section, Section = "gpu", Layout = SectionLayouts.Part };
         using var hot = new ReadingBar(store.SensorsById[Id("GPU Core", SensorKind.Temperature)], spec, store.Display);
-        Assert.Equal(("60 °C", "100", "warns 85", null, "", false), (hot.ValueText, hot.WidestNumber, hot.ScaleText, hot.ScaleToolTip, hot.WordsText, hot.IsLost));
+        Assert.Equal(("60 °C", "100", "limits 85 and 95", null, "", false), (hot.ValueText, hot.WidestNumber, hot.ScaleText, hot.ScaleToolTip, hot.WordsText, hot.IsLost));
         using var spot = new ReadingBar(store.SensorsById[Id("GPU Hot Spot", SensorKind.Temperature)], spec, store.Display);
         Assert.False(spot.IsLost); // a card may be switched off to save power
         store.SourceStatuses = [new("gpu", SourceStatus.Error, "The driver stopped answering.")];
@@ -179,7 +179,7 @@ public sealed class PartViewTests : IDisposable
             .Select(e => e.TransformToAncestor(view).TransformBounds(new Rect(e.RenderSize)))];
 
     [Fact]
-    public void AMissingCard_OffersItsButton() => WpfApp.Run(true, () =>
+    public void AMissingDevice_OffersItsButton_ACardDoesNot() => WpfApp.Run(true, () =>
     {
         var spec = new TileSpec { Type = WidgetType.Section, Section = "gpu", Layout = SectionLayouts.Part, Hardware = "lhm:/gpu-nvidia/7", HardwareName = "NVIDIA GeForce GT 1030" };
         using var tile = new TileViewModel(spec, Store(), null!);
@@ -188,8 +188,16 @@ public sealed class PartViewTests : IDisposable
         {
             Assert.Contains(Descendants<TextBlock>(shown), t => t.Text == "Not found: GT 1030");
             var button = Assert.Single(Descendants<Button>(shown), b => b.Command == DashboardCanvas.ChooseDeviceCommand);
+            Assert.Equal(0, button.ActualHeight); // the status line has it, for the whole card
+        }));
+
+        var cpu = new TileSpec { Type = WidgetType.Section, Section = "cpu", Layout = SectionLayouts.Part, Hardware = "lhm:/intelcpu/7", HardwareName = "Intel Core i5-9400" };
+        using var processor = new TileViewModel(cpu, Store(), null!);
+        BindingErrors.AssertNone(WpfApp.Show(() => new PartView { DataContext = processor }, 504, 324, shown =>
+        {
+            var button = Assert.Single(Descendants<Button>(shown), b => b.Command == DashboardCanvas.ChooseDeviceCommand);
             Assert.True(button.ActualHeight > 0);
-            Assert.Same(tile, button.CommandParameter);
+            Assert.Same(processor, button.CommandParameter);
         }));
     });
 

@@ -84,6 +84,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
     private readonly PumpHistory _pump = new();
     private readonly PumpHeaders _headers = new();
     private int[] _cpuTemperatures = [];
+    private (int Misleading, int Real)[] _misleading = [];
     private int _catalogVersion = -1;
     private float? _cpu;
     private PumpWatch? _watch;
@@ -277,6 +278,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
             _catalogVersion = catalog.Version;
             _headers.SetSensors(catalog);
             _cpuTemperatures = CoolerRestartSensors.CpuTemperatures(catalog);
+            _misleading = CoolerRestartSensors.MisleadingCpuTemperatures(catalog);
         }
     }
 
@@ -323,7 +325,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
             }
 
             var rpm = _headers.Rpm; // null also while the board only repeats old values, or a jump waits to be confirmed
-            _cpu = known ? CoolerRestartSensors.Highest(values.Values, _cpuTemperatures) : null;
+            _cpu = known ? CoolerRestartSensors.HottestCpu(values.Values, _cpuTemperatures, _misleading) : null;
             _pump.Add(rpm is null ? Now : ReadAt(), rpm);
             if (_cpu is not null)
             {
@@ -391,9 +393,24 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
                 }
                 else if (_log.TryAdd())
                 {
-                    LogPressed(_logger, press.Client);
-                    _loggedRefusal = null;
-                    Start(_coolers[0], press.MayChange);
+                    // Writing it down can take seconds on a busy disk, and the pump goes on meanwhile: everything is checked once
+                    // more. What was written stays, so a press that ends here counts as a restart: rather one too few.
+                    var run = new Run(_coolers[0], NowUnixMs, Readings().Pump.NowRpm, press.MayChange);
+                    var block = BlockOfTry(run);
+                    if (IsTooLate())
+                    {
+                        LogRefusal("TooLate", press.Client);
+                    }
+                    else if (block != CoolerRestartBlock.None)
+                    {
+                        LogRefusal(block.ToString(), press.Client);
+                    }
+                    else
+                    {
+                        LogPressed(_logger, press.Client);
+                        _loggedRefusal = null;
+                        Start(run);
+                    }
                 }
                 else
                 {
@@ -427,9 +444,8 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         }
     }
 
-    private void Start(string device, Func<bool> mayChange)
+    private void Start(Run run)
     {
-        var run = new Run(device, NowUnixMs, Readings().Pump.NowRpm, mayChange);
         lock (_readingLock)
         {
             _watch = new PumpWatch(Now);
@@ -507,7 +523,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         else if (run.RetryAt is { } retry && now >= retry)
         {
             run.RetryAt = null;
-            switch (BlockOfRetry(run))
+            switch (BlockOfTry(run))
             {
                 case CoolerRestartBlock.None:
                     AskWindows(run);
@@ -550,8 +566,9 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
                 break;
 
             case CoolerRestartStage.AnsweringAgain when !run.IsPumpWatched
-                && (isGone || now - run.AnsweredAt >= ShowSuccessFor):
-                _run = null; // silent again: a new case
+                && (isGone || now - run.AnsweredAt >= ShowSuccessFor
+                    || (cooler.Coolers == 0 && run.PumpAlarm == CoolerPumpAlarm.None)): // a pump alarm outlasts FanControl
+                _run = null; // silent again: a new case; or nobody says any more that it answers
                 return;
         }
 
@@ -561,11 +578,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         if (run.IsPumpWatched && now - since >= AnswerWithin)
         {
             run.IsPumpWatched = false;
-            lock (_readingLock)
-            {
-                _watch = null;
-            }
-
+            TakePumpWatch(run, now, isLast: true);
             LogPumpWatched(_logger, run.PumpBefore, run.PumpLowest, run.PumpAlarm);
         }
 
@@ -633,8 +646,11 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         LogFinished(_logger, stage, run.Attempts, run.PumpLowest);
     }
 
-    /// <summary>Another try only if every check of the press holds again, right before it, and for the same device and client.</summary>
-    private CoolerRestartBlock BlockOfRetry(Run run)
+    /// <summary>
+    /// A try, the first one too, only if every check of the press holds again, right before it, and for the same device and client.
+    /// The restart is written down already: its own entry doesn't count.
+    /// </summary>
+    private CoolerRestartBlock BlockOfTry(Run run)
     {
         try
         {
@@ -656,7 +672,8 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
     }
 
     /// <summary>What the poll thread saw of the pump since the restart started.</summary>
-    private void TakePumpWatch(Run run, TimeSpan now)
+    /// <param name="isLast">Ends the watch, in the same step: a reading that came since the last look still counts.</param>
+    private void TakePumpWatch(Run run, TimeSpan now, bool isLast = false)
     {
         var before = run.PumpAlarm;
         lock (_readingLock)
@@ -674,6 +691,10 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
             run.PumpSeenAt = watch.FirstReadingAt;
             run.WasInterrupted = watch.WasInterrupted;
             run.MayAlarmEnd = watch.MayEnd;
+            if (isLast)
+            {
+                _watch = null;
+            }
         }
 
         if (run.PumpAlarm == CoolerPumpAlarm.None && before != CoolerPumpAlarm.None)

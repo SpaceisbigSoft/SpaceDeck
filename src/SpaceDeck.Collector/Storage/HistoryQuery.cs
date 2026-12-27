@@ -90,7 +90,19 @@ public static class HistoryQuery
                     : (HistoryTier.Raw, long.MaxValue);
                 rowMs = RowMs(tier);
                 var finerStart = finerFirst == long.MaxValue ? long.MaxValue : finerFirst - (finerFirst % RowMs(tier));
-                table = disk.Read(tier, ids, from, Math.Min(to, finerStart - 1), maxRows + 1);
+                var rowsTo = Math.Min(to, finerStart - 1);
+                if (tier == HistoryTier.Hour)
+                {
+                    // As for a chart: an hour a calculated sensor was recorded in only a part of must not pass for a whole one.
+                    table = disk.Read(tier, [.. ids, HourRollup.MinutesId, .. ids.Select(HourRollup.MinutesIdOf)], from, rowsTo, maxRows + 1);
+                    minutes = MinutesOf(table, ids.Length);
+                    table = table.Select([.. Enumerable.Range(0, ids.Length)]);
+                }
+                else
+                {
+                    table = disk.Read(tier, ids, from, rowsTo, maxRows + 1);
+                }
+
                 if (tier != HistoryTier.Raw)
                 {
                     table = new HistoryTable(ids.Length, withRange: false).Append(table); // values only, like raw rows
