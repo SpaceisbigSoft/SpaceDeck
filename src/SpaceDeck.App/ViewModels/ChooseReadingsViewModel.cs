@@ -84,7 +84,7 @@ public sealed partial class ReadingChoiceGroup : ObservableObject
 
 /// <summary>
 /// "Choose rows…" of one device on a Devices tile: which of its readings the card shows. Works on a copy; <see cref="ApplyTo"/>
-/// writes only what differs from the standard selection, so readings that a later version adds still come by themselves.
+/// saves only what differs from the standard selection (<see cref="DeviceCards.Choose"/>).
 /// </summary>
 public sealed partial class ChooseReadingsViewModel : ObservableObject, IDisposable
 {
@@ -96,6 +96,7 @@ public sealed partial class ChooseReadingsViewModel : ObservableObject, IDisposa
     ];
 
     private readonly SensorStore _store;
+    private readonly DeviceCard _card;
     private readonly IReadOnlyList<ReadingChoice> _rows;
     private readonly HashSet<string> _before;
     private readonly HashSet<string> _standard;
@@ -113,26 +114,22 @@ public sealed partial class ChooseReadingsViewModel : ObservableObject, IDisposa
         ArgumentNullException.ThrowIfNull(all);
         ArgumentNullException.ThrowIfNull(spec);
         _store = store;
+        _card = card;
         Heading = $"Rows of “{card.Title}”";
         _before = [.. card.Groups.SelectMany(g => g.SensorIds)];
 
-        // What the card has without any choice for its readings. The device may be switched off as a whole: that doesn't count here.
-        var ids = card.AllSensorIds.ToHashSet(StringComparer.Ordinal);
-        ids.UnionWith(_before);
-        var plain = spec.Clone();
-        plain.Rows = Without(plain.Rows, ids);
-        plain.HiddenRows = Without(plain.HiddenRows, [.. ids, card.Key]);
-        var standard = DeviceCards.Build(DeviceReadings.Of(store), plain).FirstOrDefault(c => c.Key == card.Key) ?? card;
-        _standard = [.. standard.Groups.SelectMany(g => g.SensorIds)];
+        _standard = [.. card.StandardSensorIds];
 
-        var cores = standard.Groups.Concat(card.Groups).Where(g => g.Style == CardGroupStyle.Cores).SelectMany(g => g.SensorIds).ToHashSet(StringComparer.Ordinal);
+        // The entry of each core, also of those switched off now: the card as it is when nobody chose.
+        var plain = DeviceCards.Build(DeviceReadings.Of(store), new TileSpec { Type = WidgetType.Devices }).FirstOrDefault(c => c.Key == card.Key) ?? card;
+        var cores = plain.Groups.Where(g => g.Style == CardGroupStyle.Cores).SelectMany(g => g.SensorIds).Where(_standard.Contains).ToHashSet(StringComparer.Ordinal);
         var known = all.DistinctBy(s => s.Id).ToDictionary(s => s.Id, StringComparer.Ordinal);
         var sensors = card.AllSensorIds.Concat(_before).Distinct(StringComparer.Ordinal).Select(known.GetValueOrDefault).OfType<SensorItem>().ToList();
-        ReadingChoice Row(SensorItem s, string name, string group) => new(s, name, group, _before.Contains(s.Id));
+        ReadingChoice Row(SensorItem s, string group) => new(s, card.Labels.GetValueOrDefault(s.Id) ?? s.ListName, group, _before.Contains(s.Id));
         List<ReadingChoiceGroup> groups = [];
         foreach (var (kind, name) in Kinds)
         {
-            var rows = sensors.Where(s => !cores.Contains(s.Id) && ReadingColours.Of(s.Kind) == kind).OrderBy(s => s.IsAdvanced).Select(s => Row(s, s.ListName, name)).ToList();
+            var rows = sensors.Where(s => !cores.Contains(s.Id) && ReadingColours.Of(s.Kind) == kind).OrderBy(s => s.IsAdvanced).Select(s => Row(s, name)).ToList();
             if (rows.Count > 0)
             {
                 groups.Add(new ReadingChoiceGroup(name, rows));
@@ -141,8 +138,7 @@ public sealed partial class ChooseReadingsViewModel : ObservableObject, IDisposa
 
         if (cores.Count > 0)
         {
-            groups.Add(new ReadingChoiceGroup("Cores", [.. sensors.Where(s => cores.Contains(s.Id))
-                .Select(s => Row(s, s.IsRenamed ? s.Name : DeviceCards.ShortCoreName(s.OriginalName) ?? s.ListName, "Cores"))]));
+            groups.Insert(Math.Min(1, groups.Count), new ReadingChoiceGroup("Cores", [.. sensors.Where(s => cores.Contains(s.Id)).Select(s => Row(s, "Cores"))]));
         }
 
         Groups = groups;
@@ -172,11 +168,9 @@ public sealed partial class ChooseReadingsViewModel : ObservableObject, IDisposa
     public void ApplyTo(TileSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        foreach (var row in _rows.Where(r => r.IsShown != _before.Contains(r.Id)))
+        if (_rows.Any(r => r.IsShown != _before.Contains(r.Id)))
         {
-            var isStandard = _standard.Contains(row.Id);
-            spec.HiddenRows = With(spec.HiddenRows, row.Id, isIn: !row.IsShown && isStandard);
-            spec.Rows = With(spec.Rows, row.Id, isIn: row.IsShown && !isStandard);
+            DeviceCards.Choose(spec, _card, _rows.Where(r => r.IsShown).Select(r => r.Id));
         }
     }
 
@@ -210,18 +204,5 @@ public sealed partial class ChooseReadingsViewModel : ObservableObject, IDisposa
         {
             row.Sensor = _store.SensorsById.GetValueOrDefault(row.Id);
         }
-    }
-
-    private static List<string>? Without(List<string>? list, HashSet<string> ids) => list?.Where(id => !ids.Contains(id)).ToList() is { Count: > 0 } left ? left : null;
-
-    private static List<string>? With(List<string>? list, string id, bool isIn)
-    {
-        List<string> result = [.. (list ?? []).Where(i => i != id)];
-        if (isIn)
-        {
-            result.Add(id);
-        }
-
-        return result.Count > 0 ? result : null;
     }
 }
