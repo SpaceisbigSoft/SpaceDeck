@@ -129,9 +129,9 @@ public sealed class DeviceTileEditorTests
 
             // The tiles below don't show through either, only while it is dragged.
             var tile = (Panel)VisualTreeHelper.GetChild(All<ItemsControl>(view).First(i => i.Name == "TilesHost").ItemContainerGenerator.ContainerFromIndex(0), 0);
-            Assert.Equal(255, Assert.IsType<SolidColorBrush>(tile.Background).Color.A);
+            Assert.Equal(255, Assert.IsType<SolidColorBrush>(Assert.IsType<Border>(tile.Children[0]).Background).Color.A);
             surface.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent });
-            Assert.Null(tile.Background);
+            Assert.IsNotType<Border>(tile.Children[0]);
         });
     });
 

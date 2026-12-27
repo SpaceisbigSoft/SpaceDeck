@@ -775,7 +775,7 @@ public partial class DashboardCanvas : UserControl
             SetBacking(_container, isOn: true);
         }
 
-        ShowGhost(_target);
+        ShowTarget();
         element.CaptureMouse();
         e.Handled = true;
     }
@@ -812,7 +812,7 @@ public partial class DashboardCanvas : UserControl
             _tile.RowSpan = _target.RowSpan;
         }
 
-        ShowGhost(_target);
+        ShowTarget();
     }
 
     private void Drag_MouseUp(object sender, MouseButtonEventArgs e)
@@ -895,6 +895,9 @@ public partial class DashboardCanvas : UserControl
             tile.Children.Insert(0, backing);
         }
     }
+
+    /// <summary>The place where the dragged tile ends up.</summary>
+    private void ShowTarget() => ShowGhost(_tile is { } tile && Document is { } dashboard ? dashboard.LandingOf(tile, _target) : _target);
 
     private void ShowGhost(CellRect cells)
     {

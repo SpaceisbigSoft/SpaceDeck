@@ -127,9 +127,10 @@ public sealed partial class DevicesTileTests
             pc.Dashboards.RedoCommand.Execute(null);
             Assert.Equal(after, Labels(pc.Of(Cpu)));
 
-            // A heading takes its section along.
+            // A heading the same way, with its section.
+            var board = Labels(pc.Of(DeviceCards.BoardKey));
             e.Drag(e.Handle(DeviceCards.BoardKey, "Voltages"), e.On(e.Canvas.HandlesOf(pc.Tile(DeviceCards.BoardKey))!.HandleOf("#system")!, 0.5, 0.2));
-            Assert.Equal(["Voltages", "+12V", "+5V", "System", "System", "Fans and pump"], Labels(pc.Of(DeviceCards.BoardKey))[..6]);
+            Assert.Equal(["Voltages", "+12V", "+5V", .. board.Where(l => l is not ("Voltages" or "+12V" or "+5V"))], Labels(pc.Of(DeviceCards.BoardKey)));
         });
     });
 
@@ -179,7 +180,8 @@ public sealed partial class DevicesTileTests
             e.Canvas.DropReading();
             WpfApp.Settle();
             var made = Assert.Single(pc.Dashboard.Tiles, t => t.Spec.Only is not null);
-            Assert.Equal((count + 1, Cpu, row), (pc.Dashboard.Tiles.Count, made.Spec.Hardware, made.Row));
+            Assert.Equal((count + 1, Cpu), (pc.Dashboard.Tiles.Count, made.Spec.Hardware));
+            Assert.InRange(made.Row, 1, row - 1); // closed up
             Assert.InRange(5, made.Col, made.Col + made.ColSpan - 1);
             Assert.Equal("Load", made.Devices!.Title);
             Assert.NotEmpty(made.Devices.KindText);
@@ -297,7 +299,7 @@ public sealed partial class DevicesTileTests
         Edit(pc, e =>
         {
             string Places() => string.Join(' ', pc.Dashboard.Tiles.Select(t => t.Cells));
-            pc.Dashboard.CommitLayout(pc.Tile(Cpu), pc.Tile(Cpu).Cells with { Row = 3 });
+            pc.Dashboard.MoveItem(pc.Tile(Drive), pc.Of(Drive).Entries[0].Id, null); // something to undo
             foreach (var onGrip in (bool[])[false, true])
             {
                 e.Canvas.DataContext = pc.Dashboard;

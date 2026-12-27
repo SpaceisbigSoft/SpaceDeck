@@ -33,6 +33,9 @@ public partial class DashboardCanvas
     {
         public CardSize? Size { get; set; } = Entry.Item.Size;
 
+        /// <summary>Where a tile of its own would end up when dropped as the drop says.</summary>
+        public (ReadingDrop Drop, CellRect? Cells)? Landing { get; set; }
+
         /// <summary>It is all that its card shows.</summary>
         public bool IsAlone { get; init; }
 
@@ -148,7 +151,7 @@ public partial class DashboardCanvas
                 drawn.SetCurrentValue(OpacityProperty, FaintOpacity);
             }
 
-            ShowDrop(reading.Drag.Drop, reading.Tile);
+            ShowDrop(reading.Drag.Drop, reading);
             ShowNote(reading.Entry.Label, at);
         }
     }
@@ -269,11 +272,17 @@ public partial class DashboardCanvas
     }
 
     /// <summary>Marks where it goes: a line on the card, round another device's card a frame, or the place of a new tile.</summary>
-    private void ShowDrop(ReadingDrop drop, TileViewModel from)
+    private void ShowDrop(ReadingDrop drop, ReadingAction reading)
     {
+        var from = reading.Tile;
         if (drop.Cells is { } cells)
         {
-            ShowGhost(cells);
+            if (reading.Landing?.Drop != drop)
+            {
+                reading.Landing = (drop, reading.IsAlone ? reading.Dashboard.LandingOf(from, cells) : reading.Dashboard.LandingOf(from, reading.Entry.Id, drop.Pointer.Col, drop.Pointer.Row));
+            }
+
+            ShowGhost(reading.Landing?.Cells ?? cells);
         }
         else
         {
