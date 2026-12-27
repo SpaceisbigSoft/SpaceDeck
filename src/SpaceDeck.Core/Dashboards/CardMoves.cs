@@ -6,7 +6,7 @@ namespace SpaceDeck.Core.Dashboards;
 /// </summary>
 public static class CardMoves
 {
-    /// <summary>Puts an item of the card in front of another one. False = it stands there already.</summary>
+    /// <summary>Puts an item of the card in front of another one, a heading with its section. False = it stands there already.</summary>
     /// <param name="id">A sensor's id or a heading's key.</param>
     /// <param name="beforeId">Null = at the end.</param>
     public static bool Reorder(IReadOnlyList<CardSensor> sensors, TileSpec tile, string id, string? beforeId)
@@ -29,7 +29,7 @@ public static class CardMoves
         return true;
     }
 
-    /// <summary>A reading moves from one card to another and lives there from now on. False = nothing changed.</summary>
+    /// <summary>A reading, or a heading with its section, moves from one card to another and lives there from now on. False = nothing changed.</summary>
     public static bool MoveTo(IReadOnlyList<CardSensor> sensors, TileSpec from, TileSpec to, string id, string? beforeId)
     {
         ArgumentNullException.ThrowIfNull(from);
@@ -39,42 +39,47 @@ public static class CardMoves
             return Reorder(sensors, to, id, beforeId);
         }
 
-        if (DeviceCards.CardFor(sensors, from) is not { } source || !Shows(source, id) || DeviceCards.CardFor(sensors, to) is not { } target)
+        if (DeviceCards.CardFor(sensors, from) is not { } source || SectionOf(source, from, id) is not { Count: > 0 } section || DeviceCards.CardFor(sensors, to) is not { } target)
         {
             return false;
         }
 
         var before = NeededRows(target, to);
-        var size = CardFlow.SizeOf(from, id);
-        if (!Shows(target, id))
+        var readings = section.Where(i => !CardFlow.IsHeading(i)).ToList();
+        foreach (var guest in readings.Except(target.AllSensorIds))
         {
-            if (target.AllSensorIds.Contains(id))
-            {
-                DeviceCards.Choose(to, target, Shown(target).Append(id));
-            }
-            else
-            {
-                to.Rows = [.. to.Rows ?? [], id];
-                to.HiddenRows = Without(to.HiddenRows, id);
-            }
+            to.Rows = [.. to.Rows ?? [], guest];
+            to.HiddenRows = Without(to.HiddenRows, [guest]);
         }
 
+        DeviceCards.Choose(to, target, Shown(target).Union(readings));
         target = DeviceCards.CardFor(sensors, to)!;
-        CardFlow.SaveOrder(to, target, CardFlow.Move(CardFlow.Order(target, to), id, beforeId));
-        CardFlow.Resize(to, id, size);
+        CardFlow.SaveOrder(to, target, CardFlow.Move(CardFlow.Order(target, to), section, beforeId));
+        foreach (var reading in readings)
+        {
+            CardFlow.Resize(to, reading, CardFlow.SizeOf(from, reading));
+        }
+
         Fit(sensors, to, before);
-        Remove(sensors, from, source, id);
+        Remove(sensors, from, source, section);
         return true;
     }
 
     /// <summary>
-    /// A reading leaves its card for a tile of its own, which is returned with its size; the caller gives it its place. It fills
-    /// the tile, so a size it had on the card doesn't come along. Null = it isn't there any more.
+    /// A reading leaves its card for a tile of its own, or a heading with its section, which is then the tile's heading. The tile
+    /// is returned with its size; the caller gives it its place. One reading fills it, so a size it had on the card doesn't come
+    /// along. Null = it isn't there any more.
     /// </summary>
     public static TileSpec? TakeOut(IReadOnlyList<CardSensor> sensors, TileSpec from, string id)
     {
         ArgumentNullException.ThrowIfNull(from);
-        if (DeviceCards.CardFor(sensors, from) is not { } source || !Shows(source, id) || Home(sensors, id) is not { } home)
+        if (DeviceCards.CardFor(sensors, from) is not { } source || SectionOf(source, from, id) is not { Count: > 0 } section)
+        {
+            return null;
+        }
+
+        var readings = section.Where(i => !CardFlow.IsHeading(i)).ToList();
+        if (Home(sensors, readings[0]) is not { } home)
         {
             return null;
         }
@@ -84,19 +89,104 @@ public static class CardMoves
             Type = WidgetType.Devices,
             Hardware = home.Key,
             HardwareName = home.Name,
-            Only = [id],
+            Only = [.. readings.Where(home.AllSensorIds.Contains)],
+            Rows = readings.Except(home.AllSensorIds).ToList() is { Count: > 0 } guests ? guests : null,
+            Labels = CardFlow.IsHeading(id) ? new(StringComparer.Ordinal) { [home.Key] = CardFlow.Items(source, from).First(i => i.Id == id).Heading! } : null,
             ColSpan = DeviceTiles.ColSpan,
             KindColours = from.KindColours is null ? null : new(from.KindColours, StringComparer.Ordinal),
             OneColour = from.OneColour,
         };
-        if (DeviceCards.CardFor(sensors, tile) is not { } card || !Shows(card, id))
+        if (DeviceCards.CardFor(sensors, tile) is not { } card || !Shown(card).Any())
         {
             return null;
         }
 
+        CardFlow.SaveOrder(tile, card, readings);
+        foreach (var reading in readings.Count > 1 ? readings : [])
+        {
+            CardFlow.Resize(tile, reading, CardFlow.SizeOf(from, reading));
+        }
+
         tile.RowSpan = NeededRows(card, tile);
-        Remove(sensors, from, source, id);
+        Remove(sensors, from, source, section);
         return tile;
+    }
+
+    /// <summary>
+    /// A tile goes: what it had taken from devices shows on their own tiles again, unless another tile has it. Call when it is
+    /// off the dashboard.
+    /// </summary>
+    /// <returns>The tiles that changed.</returns>
+    public static IReadOnlyList<TileSpec> GiveBack(IReadOnlyList<CardSensor> sensors, DashboardDocument doc, TileSpec gone)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(gone);
+        var changed = new List<TileSpec>();
+        if (gone.Type != WidgetType.Devices)
+        {
+            return changed;
+        }
+
+        var tiles = doc.Tiles.Where(t => t.Type == WidgetType.Devices && t != gone).ToList();
+        foreach (var id in (gone.Only ?? []).Concat(gone.Rows ?? []).Distinct(StringComparer.Ordinal).Where(id => !tiles.Exists(t => Holds(t, id))))
+        {
+            // A second tile of the same device never lost anything to this one.
+            foreach (var tile in tiles.Where(t => t.Only is null && t.HiddenRows?.Contains(id) == true && (gone.Only is not null || t.Hardware != gone.Hardware)))
+            {
+                int? before = DeviceCards.CardFor(sensors, tile) is { } old ? NeededRows(old, tile) : null;
+                tile.HiddenRows = Without(tile.HiddenRows, [id]);
+                if (DeviceCards.CardFor(sensors, tile) is { } card && card.AllSensorIds.Contains(id) && !Shown(card).Contains(id))
+                {
+                    tile.Rows = [.. tile.Rows ?? [], id]; // the user had switched it on
+                }
+
+                if (before is { } rows)
+                {
+                    Fit(sensors, tile, rows);
+                }
+
+                changed.Add(tile);
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// After <see cref="DashboardDocument.ReplaceSensor"/>: a tile that only shows readings, now another device's, belongs to that
+    /// one, and that device's own tile doesn't show the reading a second time.
+    /// </summary>
+    public static void Rehome(IReadOnlyList<CardSensor> sensors, DashboardDocument doc, string id)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        var holders = doc.Tiles.Where(t => t.Type == WidgetType.Devices && Holds(t, id)).ToList();
+        if (holders.Count == 0 || Home(sensors, id) is not { } home)
+        {
+            return;
+        }
+
+        foreach (var tile in holders.Where(t => t.Only?.Contains(id) == true && t.Hardware != home.Key))
+        {
+            var others = tile.Only!.Where(o => o != id).ToList();
+            if (others.Exists(o => sensors.Any(s => s.Id == o) && !home.AllSensorIds.Contains(o)))
+            {
+                // The rest of it is still the old device's: this one is a guest.
+                (tile.Only, tile.Rows) = (others, [.. tile.Rows ?? [], id]);
+                continue;
+            }
+
+            tile.Labels = tile.Labels?.GetValueOrDefault(tile.Hardware ?? "") is { } heading ? new(StringComparer.Ordinal) { [home.Key] = heading } : null;
+            (tile.Hardware, tile.HardwareName) = (home.Key, home.Name);
+        }
+
+        if (holders.Exists(t => t.Hardware != home.Key || t.Only is not null))
+        {
+            foreach (var own in doc.Tiles.Where(t => t.Type == WidgetType.Devices && t.Hardware == home.Key && t.Only is null))
+            {
+                own.HiddenRows = [.. (own.HiddenRows ?? []).Union([id], StringComparer.Ordinal)];
+                own.Rows = Without(own.Rows, [id]);
+            }
+        }
     }
 
     /// <summary>Gives a reading a size; null = automatic. False = it has that already.</summary>
@@ -132,9 +222,15 @@ public static class CardMoves
         return true;
     }
 
-    /// <summary>Its device is there and the last reading has left it: then the tile goes too.</summary>
-    public static bool IsEmpty(IReadOnlyList<CardSensor> sensors, TileSpec tile) =>
-        DeviceCards.CardFor(sensors, tile) is { } card && !Shown(card).Any();
+    /// <summary>
+    /// Its device is there and the last reading has left it: then the tile goes too. Not while it has a reading of a device that
+    /// isn't there now: that comes back to it.
+    /// </summary>
+    public static bool IsEmpty(IReadOnlyList<CardSensor> sensors, TileSpec tile)
+    {
+        ArgumentNullException.ThrowIfNull(tile);
+        return DeviceCards.CardFor(sensors, tile) is { } card && !Shown(card).Any() && (tile.Only ?? []).Concat(tile.Rows ?? []).All(id => sensors.Any(s => s.Id == id));
+    }
 
     /// <summary>
     /// The place for a new tile dropped at a cell: around it, in columns where nothing is in the way if there are any near by; else
@@ -154,21 +250,28 @@ public static class CardMoves
         return new CellRect(free.Count > 0 ? free[0] : middle, row, colSpan, rowSpan);
     }
 
-    private static void Remove(IReadOnlyList<CardSensor> sensors, TileSpec from, DeviceCard card, string id)
+    private static void Remove(IReadOnlyList<CardSensor> sensors, TileSpec from, DeviceCard card, IReadOnlyList<string> ids)
     {
         var before = NeededRows(card, from);
-        if (Home(sensors, id)?.Key == from.Hardware)
+        from.Rows = Without(from.Rows, ids);
+        if (from.Only is { } only)
         {
-            DeviceCards.Choose(from, card, Shown(card).Where(s => s != id));
+            from.Only = [.. only.Except(ids)];
         }
         else
         {
-            from.Rows = Without(from.Rows, id);
+            // Switched off also when it isn't in the standard selection now: that can change, and then it would be there twice.
+            from.HiddenRows = [.. (from.HiddenRows ?? []).Union(ids.Where(id => !CardFlow.IsHeading(id) && !card.GuestIds.Contains(id)))];
+            from.HiddenRows = Without(from.HiddenRows, card.GuestIds.Intersect(ids));
         }
 
         // Shown there again some day it is where it usually is.
-        from.RowOrder = Without(from.RowOrder, id);
-        CardFlow.Resize(from, id, null);
+        from.RowOrder = Without(from.RowOrder, ids);
+        foreach (var id in ids)
+        {
+            CardFlow.Resize(from, id, null);
+        }
+
         Fit(sensors, from, before);
     }
 
@@ -176,11 +279,13 @@ public static class CardMoves
     private static DeviceCard? Home(IReadOnlyList<CardSensor> sensors, string id) =>
         DeviceCards.Build(sensors, new TileSpec { Type = WidgetType.Devices, Rows = [id] }).FirstOrDefault(c => c.AllSensorIds.Contains(id));
 
+    private static IReadOnlyList<string> SectionOf(DeviceCard card, TileSpec tile, string id) => CardFlow.Section(CardFlow.Order(card, tile), id);
+
+    private static bool Holds(TileSpec tile, string id) => tile.Only?.Contains(id) == true || tile.Rows?.Contains(id) == true;
+
     private static IEnumerable<string> Shown(DeviceCard card) => card.Groups.SelectMany(g => g.SensorIds);
 
-    private static bool Shows(DeviceCard card, string id) => Shown(card).Contains(id);
-
-    private static List<string>? Without(List<string>? ids, string id) => ids?.Where(i => i != id).ToList() is { Count: > 0 } left ? left : null;
+    private static List<string>? Without(List<string>? list, IEnumerable<string> ids) => list?.Except(ids).ToList() is { Count: > 0 } left ? left : null;
 
     private static int NeededRows(DeviceCard card, TileSpec tile) =>
         DeviceTiles.RowsFor(card, tile, (tile.ColSpan * GridLayout.ColumnPitchPx) - GridLayout.GapPx);

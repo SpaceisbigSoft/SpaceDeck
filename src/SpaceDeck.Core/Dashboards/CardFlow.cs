@@ -91,12 +91,23 @@ public static class CardFlow
 
     /// <summary>
     /// The ids and heading keys of a card in the user's order (<see cref="TileSpec.RowOrder"/>). What it doesn't have (a new
-    /// fan) stands after the one it usually follows.
+    /// fan) stands after the one it usually follows. A heading that came from another card is in it too; one with nothing below it isn't.
     /// </summary>
     public static IReadOnlyList<string> Order(DeviceCard card, TileSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        return CardOrder.Sort(StandardOrder(card), id => id, spec.RowOrder);
+        var standard = StandardOrder(card);
+        var order = CardOrder.Sort([.. standard, .. (spec.RowOrder ?? []).Where(id => IsHeading(id) && card.OtherHeadings.ContainsKey(id)).Except(standard)], id => id, spec.RowOrder);
+        return [.. order.Where((id, i) => !IsHeading(id) || (i + 1 < order.Count && !IsHeading(order[i + 1])))];
+    }
+
+    public static bool IsHeading(string id) => id?.StartsWith('#') == true;
+
+    /// <summary>What moves together: a heading with everything up to the next one, or the one reading. Empty when it isn't there.</summary>
+    public static IReadOnlyList<string> Section(IReadOnlyList<string> order, string id)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        return [.. order.SkipWhile(o => o != id).TakeWhile((o, i) => i == 0 || (IsHeading(id) && !IsHeading(o)))];
     }
 
     public static IReadOnlyList<string> StandardOrder(DeviceCard card)
@@ -111,7 +122,7 @@ public static class CardFlow
     {
         ArgumentNullException.ThrowIfNull(card);
         ArgumentNullException.ThrowIfNull(spec);
-        var items = new Dictionary<string, CardItem>(StringComparer.Ordinal);
+        var items = card.OtherHeadings.ToDictionary(h => h.Key, h => new CardItem(h.Key, h.Value), StringComparer.Ordinal);
         foreach (var group in card.Groups)
         {
             var isFolded = group is { StartsFolded: true, Heading: not null };
@@ -150,21 +161,30 @@ public static class CardFlow
         return result;
     }
 
-    /// <summary>The order with one item in front of another; one that isn't in it (from another card) comes in.</summary>
+    /// <summary>
+    /// The order with one item in front of another; one that isn't in it (from another card) comes in. A heading takes its
+    /// <see cref="Section"/> along; in front of or behind something of its own section it stays.
+    /// </summary>
     /// <param name="targetId">Null, or one that isn't there = at the end.</param>
     /// <param name="after">Behind the target instead.</param>
     public static IReadOnlyList<string> Move(IReadOnlyList<string> order, string id, string? targetId, bool after = false)
     {
         ArgumentNullException.ThrowIfNull(order);
         ArgumentNullException.ThrowIfNull(id);
-        if (id == targetId)
+        return Move(order, Section(order, id) is { Count: > 0 } section ? section : [id], targetId, after);
+    }
+
+    /// <summary>The same for a section, also from another card.</summary>
+    internal static IReadOnlyList<string> Move(IReadOnlyList<string> order, IReadOnlyList<string> ids, string? targetId, bool after = false)
+    {
+        if (targetId is not null && ids.Contains(targetId))
         {
             return order;
         }
 
-        var result = order.Where(o => o != id).ToList();
+        var result = order.Except(ids).ToList();
         var at = targetId is null ? -1 : result.IndexOf(targetId);
-        result.Insert(at < 0 ? result.Count : after ? at + 1 : at, id);
+        result.InsertRange(at < 0 ? result.Count : after ? at + 1 : at, ids);
         return result;
     }
 
@@ -173,7 +193,8 @@ public static class CardFlow
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(order);
-        spec.RowOrder = order.SequenceEqual(StandardOrder(card)) ? null : CardOrder.WithGone(order, spec.RowOrder);
+        var all = CardOrder.WithGone(order, spec.RowOrder);
+        spec.RowOrder = all.SequenceEqual(StandardOrder(card)) ? null : all;
     }
 
     // ── The sizes. ──
