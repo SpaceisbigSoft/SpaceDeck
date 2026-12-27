@@ -174,7 +174,6 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
     private Shown _shown = Shown.Nothing;
     private (double Low, double High)? _range;
     private (double Low, double High)? _drawnRange;
-    private int _points;
     private (Brush Brush, Brush Fill, Pen Line, Pen Limit)? _inks;
 
     public ReadingBox()
@@ -196,18 +195,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         Unloaded += (_, _) => Listen(false);
 
         // Not while hidden (in the tray, another page): catch up when shown.
-        IsVisibleChanged += (_, e) =>
-        {
-            if (e.NewValue is true && _isBehind)
-            {
-                InvalidateVisual();
-            }
-
-            if (_scale is not null)
-            {
-                ScaleChanged(_scale); // only the cores that are seen count
-            }
-        };
+        IsVisibleChanged += (_, _) => OnWindowState(null, EventArgs.Empty);
     }
 
     public event RoutedEventHandler Opened
@@ -316,7 +304,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         _shown = Sensor is { } sensor ? Shown.Of(sensor, Label) : Shown.Nothing;
         DrawWords();
         DrawNumber();
-        TakePoints();
+        TakeRange();
         UpdateTip();
         DrawGraph();
         if (Look == ReadingBoxLook.Core && _heard is not null)
@@ -419,7 +407,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
     private static void OnSensorChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         var box = (ReadingBox)d;
-        (box._range, box._points) = (null, 0);
+        box._range = null;
         if (box.IsLoaded)
         {
             box.Listen(true);
@@ -532,6 +520,11 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         {
             InvalidateVisual();
         }
+
+        if (_scale is not null)
+        {
+            ScaleChanged(_scale); // only the cores that are seen count
+        }
     }
 
     private void OnReading(object? sender, PropertyChangedEventArgs e) => Wait();
@@ -597,6 +590,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
 
         foreach (var box in graphs)
         {
+            box._isBehind |= !box.IsOnScreen;
             if (box._drawnUnit > 0 && !box._isBehind)
             {
                 box.DrawGraph();
@@ -610,7 +604,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         var (min, max, span) = (double.MaxValue, double.MinValue, default(SparklineSpan));
         foreach (var (box, need) in scale.Needs)
         {
-            if (need is { } its && box.IsVisible && box.Sensor is { } sensor)
+            if (need is { } its && box.IsOnScreen && box.Sensor is { } sensor)
             {
                 (min, max, span) = (Math.Min(min, its.Min), Math.Max(max, its.Max), sensor.SparklineSpan);
             }
@@ -652,7 +646,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         }
 
         UpdateTip();
-        TakePoints();
+        TakeRange();
     }
 
     private Brush InkFor(AlertLevel level) => (Brush)GetValue(level switch
@@ -863,15 +857,11 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         dc.Pop();
     }
 
-    /// <summary>The points of the graph, and the scale they need: every reading in it, also the shortest peak and the newest.</summary>
-    private void TakePoints()
+    /// <summary>The scale the graph needs: every reading in it, also the shortest peak and the newest.</summary>
+    private void TakeRange()
     {
-        _points = 0;
-        const long Window = HistoryMinutes * 60_000L;
-        var history = Sensor?.History;
-        var last = history?.LastTime ?? 0;
-        var (min, max) = history?.Range(last - Window) ?? (float.NaN, float.NaN);
-        if (Sensor is not { } sensor || history is null || float.IsNaN(min))
+        var (min, max) = Sensor?.History is { } history ? history.Range(history.LastTime - WindowMs) : (float.NaN, float.NaN);
+        if (Sensor is not { } sensor || float.IsNaN(min))
         {
             Need(null);
             return;
@@ -892,10 +882,16 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         {
             SetRange(_scale); // the first of them; the others follow with the next batch
         }
+    }
 
-        var step = Math.Max(1, (Math.Min(Window, last - history.FirstTime) + (Sizes.Steps * 1000L) - 1) / Sizes.Steps / 1000) * 1000; // whole seconds, rounded up: more points have no room
-        var calm = (_scale is null ? _range : _scale.Range) is var (low, high) ? (high - low) * Sizes.Calm : 0;
-        _points = history.Thin(last - Window, step, (float)calm, _times, _values);
+    private const long WindowMs = HistoryMinutes * 60_000L;
+
+    /// <summary>The points of the graph. Only when its scale is known: that says what is too small to be seen.</summary>
+    private int TakePoints(TimeSeries history, double height)
+    {
+        var last = history.LastTime;
+        var step = Math.Max(1, (Math.Min(WindowMs, last - history.FirstTime) + (Sizes.Steps * 1000L) - 1) / Sizes.Steps / 1000) * 1000; // whole seconds, rounded up: more points have no room
+        return history.Thin(last - WindowMs, step, (float)(height * Sizes.Calm), _times, _values);
     }
 
     /// <summary>The ends of the graph as drawn, in the sensor's base unit; null without one.</summary>
@@ -905,10 +901,16 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
     {
         // What there is so far fills the width, as in the other small graphs.
         var history = sensor.History;
-        var (count, last) = (_points, history.LastTime);
-        var since = Math.Max(last - (HistoryMinutes * 60_000L), history.FirstTime);
+        var last = history.LastTime;
+        var since = Math.Max(last - WindowMs, history.FirstTime);
         _drawnRange = _scale is null ? _range : _scale.Range;
-        if (count < 2 || last - since < 2000 || _drawnRange is not var (low, high))
+        if (last - since < 2000 || _drawnRange is not var (low, high))
+        {
+            return;
+        }
+
+        var count = TakePoints(history, high - low);
+        if (count < 2)
         {
             return;
         }

@@ -371,6 +371,11 @@ public sealed class DeviceCardsTests
         Assert.Equal((23, "P-core 1 clock"), (changed.Groups[1].SensorIds.Count, LabelsOf(changed, 2).Single()));
         Assert.Equal(card.StandardSensorIds, changed.StandardSensorIds);
 
+        // What was shown before can be more than is on the card now: a reading that dropped out meanwhile.
+        var other = Spec();
+        DeviceCards.Choose(other, card with { Groups = [] }, [], [off]);
+        Assert.Equal([off], other.HiddenRows!);
+
         DeviceCards.Choose(spec, changed, []);
         var empty = Card(pc, Cpu, spec);
         Assert.Empty(empty.Groups); // still there, for choosing again

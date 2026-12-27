@@ -105,13 +105,14 @@ public static partial class DeviceCards
     /// (a fan that turns for the first time) still appears by itself. What was chosen before for a reading that isn't changed now
     /// stays, also while it makes no difference: the standard selection is another one when a sensor is late or a fan stands still.
     /// </summary>
-    public static void Choose(TileSpec spec, DeviceCard card, IEnumerable<string> shownIds)
+    /// <param name="shownBefore">What was shown before; null = what is on the card.</param>
+    public static void Choose(TileSpec spec, DeviceCard card, IEnumerable<string> shownIds, IEnumerable<string>? shownBefore = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(card);
         ArgumentNullException.ThrowIfNull(shownIds);
         var shown = shownIds.ToHashSet(StringComparer.Ordinal);
-        var before = card.Groups.SelectMany(g => g.SensorIds).ToHashSet(StringComparer.Ordinal);
+        var before = (shownBefore ?? card.Groups.SelectMany(g => g.SensorIds)).ToHashSet(StringComparer.Ordinal);
         var standard = card.StandardSensorIds.ToHashSet(StringComparer.Ordinal);
         var on = card.AllSensorIds.Where(id => shown.Contains(id) && !before.Contains(id)).ToHashSet(StringComparer.Ordinal);
         var off = before.Where(id => !shown.Contains(id)).ToHashSet(StringComparer.Ordinal);
