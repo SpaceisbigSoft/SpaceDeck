@@ -42,6 +42,17 @@ public static class SkinManager
     private static string? _currentFile;
     private static bool _listeningForWindowsTheme;
 
+    /// <summary>
+    /// A tooltip closes by itself after an hour. WPF's own time, the longest there is, overflows when a timer is late as the
+    /// tooltip opens: then no timer of the app runs until the tooltip is closed.
+    /// </summary>
+    static SkinManager()
+    {
+        const int hourMs = 3_600_000;
+        ToolTipService.ShowDurationProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(hourMs));
+        ToolTipService.ShowDurationProperty.OverrideMetadata(typeof(FrameworkContentElement), new FrameworkPropertyMetadata(hourMs));
+    }
+
     /// <summary>Raised after a skin is applied, so code that captured brushes can refresh.</summary>
     public static event Action? SkinChanged;
 
