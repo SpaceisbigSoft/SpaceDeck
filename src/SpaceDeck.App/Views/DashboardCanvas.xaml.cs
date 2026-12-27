@@ -883,10 +883,16 @@ public partial class DashboardCanvas : UserControl
             return;
         }
 
-        tile.ClearValue(Panel.BackgroundProperty);
+        if (tile.Children.OfType<Border>().FirstOrDefault(b => b.Name == BackingName) is { } old)
+        {
+            tile.Children.Remove(old);
+        }
+
         if (isOn && SkinManager.NewLook)
         {
-            tile.SetResourceReference(Panel.BackgroundProperty, "Skin.Background");
+            var backing = new Border { Name = BackingName, Margin = new Thickness(-OutlineMargin), IsHitTestVisible = false }; // as far as the outline
+            backing.SetResourceReference(Border.BackgroundProperty, "Skin.Background");
+            tile.Children.Insert(0, backing);
         }
     }
 
@@ -913,6 +919,8 @@ public partial class DashboardCanvas : UserControl
         Ghost.Height = bounds.Height;
         Ghost.Visibility = Visibility.Visible;
     }
+
+    private const string BackingName = "Backing";
 
     /// <summary>How far the new look's outline lies outside a tile (the margin of "NewEditChrome").</summary>
     private const double OutlineMargin = 5;

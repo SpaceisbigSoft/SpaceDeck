@@ -28,7 +28,7 @@ public partial class DashboardCanvas
     private DispatcherTimer? _noteTimer;
 
     /// <summary>What is going on with one reading, from the button going down until it is let go.</summary>
-    /// <param name="Watched">The cards that are there: when one of them changes by itself, nothing is where it was.</param>
+    /// <param name="Watched">The cards that are there: one of them can change by itself.</param>
     private sealed record ReadingAction(TileViewModel Tile, DeviceCardEntry Entry, IReadOnlyList<FrameworkElement> Drawn, DashboardDocumentViewModel Dashboard, IReadOnlyList<DevicesTile> Watched, ReadingDrag? Drag, ReadingResize? Resize)
     {
         public CardSize? Size { get; set; } = Entry.Item.Size;
@@ -235,9 +235,10 @@ public partial class DashboardCanvas
         return reading;
     }
 
+    /// <summary>A card looks for its rows again now and then, mostly with nothing new: the drag goes on while what is dragged is still there.</summary>
     private void OnCardChanged()
     {
-        if (_reading is { IsPreviewing: false })
+        if (_reading is { IsPreviewing: false } reading && !reading.Tile.Devices!.Entries.Any(e => e.Id == reading.Entry.Id))
         {
             CancelReading();
         }

@@ -737,6 +737,16 @@
         <DataTrigger Binding="{Binding IsRightHalf}" Value="True">
           <Setter TargetName="ToolRow" Property="Canvas.Right" Value="0" />
         </DataTrigger>
+        <!-- Below a device's card is mostly the title of another one: there they lie over its own last line, beside the corner. -->
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding IsTopRow}" Value="True" />
+            <Condition Binding="{Binding Type}" Value="Devices" />
+          </MultiDataTrigger.Conditions>
+          <Setter TargetName="ToolRow" Property="Canvas.Top" Value="-38" />
+          <Setter TargetName="ToolRow" Property="Canvas.Left" Value="5" />
+          <Setter TargetName="ToolRow" Property="MinWidth" Value="0" />
+        </MultiDataTrigger>
         <Trigger SourceName="Chrome" Property="IsMouseOver" Value="True">
           <Setter TargetName="Outline" Property="Stroke" Value="{DynamicResource Skin.Text}" />
         </Trigger>

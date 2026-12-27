@@ -662,8 +662,8 @@ public sealed partial class DevicesTileTests
     /// <summary>While editing nobody sees less of a card than before: what is cut off could neither be dragged nor dropped on.</summary>
     [Theory, Trait("Story", "devices")]
     [InlineData(1090, 1)]
-    [InlineData(960, 1, Skip = "fault: while editing in a narrow window cards are cut off, and the wheel doesn't scroll them")]
-    [InlineData(768, 1, Skip = "fault: while editing in a narrow window cards are cut off, and the wheel doesn't scroll them")]
+    [InlineData(960, 1)]
+    [InlineData(768, 1)]
     [InlineData(1440, 1.5)]
     public void Story5_InANarrowWindow_EveryReadingCanBeReached(double width, double scale) => WpfApp.Run(true, () =>
     {
@@ -765,7 +765,7 @@ public sealed partial class DevicesTileTests
     });
 
     /// <summary>To drag a core out one has to see it.</summary>
-    [Fact(Skip = "fault: cores opened while editing are cut off by the tile, and the wheel doesn't scroll them"), Trait("Story", "devices")]
+    [Fact, Trait("Story", "devices")]
     public void Story6_OpenedCores_CanBeReachedWhileEditing() => WpfApp.Run(true, () =>
     {
         using var pc = new Machine(null, ManyCores());
@@ -775,9 +775,12 @@ public sealed partial class DevicesTileTests
             Choose(DeviceCardMenu.Items(pc.Dashboard, tile, null), "Show 64 cores");
             var last = h.Handle(tile, Core(64));
             var handles = h.Canvas.HandlesOf(tile)!;
-            last.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -1200) { RoutedEvent = UIElement.PreviewMouseWheelEvent });
-            last.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -1200) { RoutedEvent = UIElement.MouseWheelEvent });
-            WpfApp.Settle();
+            for (var notch = 0; notch < 30; notch++)
+            {
+                last.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120) { RoutedEvent = UIElement.MouseWheelEvent });
+                WpfApp.Settle();
+            }
+
             var hidden = All<ReadingHandle>(handles).Count(x => x.Place.Top >= handles.Viewport.Bottom);
             Assert.True(hidden == 0, $"{hidden} of 64 cores are cut off and can't be scrolled to with the wheel");
         });

@@ -370,10 +370,14 @@ public sealed partial class DevicesTileTests
             Assert.IsType<ReadingHandle>(Hit(e.On(Cpu, "Temperature")));
             surface.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
             Assert.Equal(Visibility.Visible, e.Part<Border>("DropPlace").Visibility);
+            e.Canvas.UpdateLayout();
+            var backing = Assert.Single(All<Border>(e.Canvas), b => b.Name == "Backing");
+            Assert.Equal((pc.Tile(Cpu), surface.ActualWidth, surface.ActualHeight), (backing.DataContext, backing.ActualWidth, backing.ActualHeight)); // as far as its frame
             Assert.True(e.Canvas.ReadingKey(e.Handle(Cpu, "Load"), Key.Right, ModifierKeys.None)); // no reading moves meanwhile
             Assert.False(pc.Dashboard.HasUnsavedNudges);
             surface.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(surface)!, 0, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
             Assert.Equal(Visibility.Collapsed, e.Part<Border>("DropPlace").Visibility);
+            Assert.DoesNotContain(All<Border>(e.Canvas), b => b.Name == "Backing");
             Assert.Equal(saved, pc.Saved);
 
             DependencyObject? Hit(Point at)
@@ -398,6 +402,13 @@ public sealed partial class DevicesTileTests
         {
             e.Hold(e.Handle(Cpu, "Load"), e.On(Gpu, "Temperature"));
             pc.Read();
+            Assert.True(e.Canvas.IsReadingHeld);
+
+            // Nor is a card that looks for its rows again, also when it finds one more; the drop still goes where the mark is.
+            pc.Change(Chip + "/fan/system-fan-#3", 700);
+            pc.AMinuteLater();
+            pc.AMinuteLater();
+            Assert.Contains("System Fan #3", Labels(pc.Of(DeviceCards.BoardKey)));
             Assert.True(e.Canvas.IsReadingHeld);
             e.Canvas.DropReading();
             Assert.Contains(pc.Of(Gpu).Entries, x => x.Id.StartsWith(Cpu, StringComparison.Ordinal));
@@ -477,6 +488,25 @@ public sealed partial class DevicesTileTests
                 Assert.True(All<Button>(e.Canvas).Last(b => b.Content as string == "Remove tile" && b.DataContext == tile).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
                 Assert.Same(next, ((FrameworkElement)Keyboard.FocusedElement).DataContext);
             }
+        });
+    });
+
+    /// <summary>In the first row there is no room above a tile, and below is the next card's title.</summary>
+    [Fact]
+    public void TheButtonsOfTheChosenTile_CoverNoOtherCard() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        Edit(pc, e =>
+        {
+            var surface = All<Button>(e.Canvas).First(b => b.Name == "Surface" && b.DataContext == pc.Tile(Gpu));
+            surface.Focus();
+            e.Canvas.UpdateLayout();
+            var row = Assert.Single(All<Grid>(e.Canvas), g => g is { Name: "ToolRow", IsVisible: true });
+            var (tools, tile) = (new Rect(row.TranslatePoint(default, surface), row.RenderSize), new Rect(surface.RenderSize));
+            Assert.True(tile.Contains(tools), $"{tools} in {tile}");
+            Assert.True(tools.Right < tile.Right - 24 || tools.Bottom < tile.Bottom - 24, $"{tools} over the corner of {tile}");
+            var last = e.Canvas.HandlesOf(pc.Tile(Gpu))!.HandleOf(pc.Of(Gpu).Entries[^1].Id)!;
+            Assert.True(tools.Top >= last.TranslatePoint(new Point(0, last.ActualHeight), surface).Y - 1, $"{tools} over a reading");
         });
     });
 
