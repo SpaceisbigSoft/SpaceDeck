@@ -47,10 +47,10 @@ public sealed class DeviceTilesTests
         var doc = new DashboardDocument { Tiles = [all] };
         DeviceTiles.Replace(doc, all, shown, hidden);
 
-        Assert.Equal([Gpu, Cpu, "ssd/0"], doc.Tiles.Select(t => t.Hardware));
+        Assert.Equal([Gpu, "ssd/0", Cpu], doc.Tiles.Select(t => t.Hardware));
         Assert.All(doc.Tiles, t => Assert.Equal((WidgetType.Devices, 4, 0, null, "#112233", "#445566"), (t.Type, t.ColSpan, t.Row, t.RowOrder, t.KindColours!["Load"], t.OneColour)));
         Assert.Equal([0, 4, 8], doc.Tiles.Select(t => t.Col));
-        var cpu = doc.Tiles[1];
+        var cpu = doc.Tiles[2];
         Assert.Equal([$"{Cpu}/Load/CPU Total", "late/sensor"], cpu.HiddenRows!);
         Assert.Equal([$"{Cpu}/Power/CPU Cores"], cpu.Rows!);
         Assert.Equal("Mine", Assert.Single(cpu.Labels!).Value);
@@ -81,7 +81,7 @@ public sealed class DeviceTilesTests
     }
 
     [Theory]
-    [InlineData(0, 12, 30, 0)] // below everything there: room
+    [InlineData(0, 12, 40, 0)] // below everything there: room
     [InlineData(0, 12, 16, 20)] // the tile grew over it: below
     public void OtherTiles_StayWhereTheyAre(int col, int span, int otherRow, int expectedTop)
     {
