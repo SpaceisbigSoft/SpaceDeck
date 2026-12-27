@@ -190,6 +190,64 @@ public sealed class TimeSeries
         }
     }
 
+    /// <summary>
+    /// The samples from <paramref name="sinceUnixMs"/> on, thinned out for a small graph: one point for each
+    /// <paramref name="stepMs"/>, the mean of its readings (NaN when it has none), then the newest reading itself, so the line
+    /// ends at the printed value. The steps are fixed in time: a point stays where it is while the graph moves on. Looks only at
+    /// that part of the samples, however long the series is.
+    /// </summary>
+    /// <returns>How many points were written; at most as many as fit.</returns>
+    public int Thin(long sinceUnixMs, long stepMs, Span<long> times, Span<float> values)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(stepMs, 1);
+        var newest = _count - 1;
+        var first = _count;
+        while (first > 0 && TimeAt(first - 1) >= sinceUnixMs)
+        {
+            first--;
+        }
+
+        var points = 0;
+        for (var k = first; k <= newest && points < times.Length;)
+        {
+            var step = TimeAt(k) / stepMs;
+            var (start, sum, sumOfTimes, read, count) = (TimeAt(k), 0.0, 0L, 0, 0);
+            for (; k <= newest && TimeAt(k) / stepMs == step; k++)
+            {
+                var value = _values[IndexOf(k)];
+                if (k == newest && !float.IsNaN(value))
+                {
+                    break; // stands for itself
+                }
+
+                count++;
+                if (!float.IsNaN(value))
+                {
+                    (sum, sumOfTimes, read) = (sum + value, sumOfTimes + TimeAt(k) - start, read + 1);
+                }
+            }
+
+            if (count > 0)
+            {
+                (times[points], values[points]) = read == 0 ? (start, float.NaN) : (start + (sumOfTimes / read), (float)(sum / read));
+                points++;
+            }
+
+            if (k == newest && points < times.Length)
+            {
+                (times[points], values[points]) = (TimeAt(k), _values[IndexOf(k)]);
+                points++;
+                break;
+            }
+        }
+
+        return points;
+    }
+
+    private int IndexOf(int k) => (_head - _count + k + _times.Length) % _times.Length;
+
+    private long TimeAt(int k) => _times[IndexOf(k)];
+
     /// <summary>Min and max of real (non-NaN) values newer than <paramref name="sinceUnixMs"/>; NaN when none.</summary>
     public (float Min, float Max) Range(long sinceUnixMs)
     {
