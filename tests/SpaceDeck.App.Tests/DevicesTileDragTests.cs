@@ -22,6 +22,7 @@ public sealed partial class DevicesTileTests
 
         public ReadingHandle Handle(TileViewModel tile, string label)
         {
+            WpfApp.Settle();
             canvas.UpdateLayout();
             return All<ReadingHandle>(canvas.HandlesOf(tile)!).Single(h => h.Entry.Label == label);
         }
@@ -106,7 +107,7 @@ public sealed partial class DevicesTileTests
     public void WithinACard_OneStep_AndUndoTakesItBack() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(IntelPc());
-        var start = pc.Saved;
+        var (start, steps) = (pc.Saved, pc.Dashboards.UndoText);
         Edit(pc, e =>
         {
             var before = Labels(pc.Of(Cpu));
@@ -122,13 +123,13 @@ public sealed partial class DevicesTileTests
             pc.Dashboards.UndoCommand.Execute(null);
             Assert.Equal(before, Labels(pc.Of(Cpu)));
             Assert.Equal(start, pc.Saved);
-            Assert.False(pc.Dashboards.UndoCommand.CanExecute(null));
+            Assert.Equal(steps, pc.Dashboards.UndoText);
             pc.Dashboards.RedoCommand.Execute(null);
             Assert.Equal(after, Labels(pc.Of(Cpu)));
 
             // A heading the same way, and only itself.
             var board = Labels(pc.Of(DeviceCards.BoardKey));
-            e.Drag(e.Handle(DeviceCards.BoardKey, "Voltages"), e.On(DeviceCards.BoardKey, board[0], 0.5, 0.2));
+            e.Drag(e.Handle(DeviceCards.BoardKey, "Voltages"), e.On(e.Canvas.HandlesOf(pc.Tile(DeviceCards.BoardKey))!.HandleOf("#system")!, 0.5, 0.2));
             Assert.Equal(["Voltages", .. board.Where(l => l != "Voltages")], Labels(pc.Of(DeviceCards.BoardKey)));
         });
     });
@@ -141,7 +142,7 @@ public sealed partial class DevicesTileTests
         Edit(pc, e =>
         {
             var gpu = Labels(pc.Of(Gpu));
-            e.Hold(e.Handle(Cooler, "Lian Li GA II LCD Coolant"), e.On(Gpu, gpu[0], 0.2, 0.2));
+            e.Hold(e.Handle(Cooler, pc.Of(Cooler).Entries.Single(x => x.Id.Contains("coolant", StringComparison.Ordinal)).Label), e.On(Gpu, gpu[0], 0.2, 0.2));
             Assert.Equal((Visibility.Visible, Visibility.Visible), (e.Part<Border>("ReadingCard").Visibility, e.Part<Border>("ReadingMark").Visibility));
             e.Canvas.DropReading();
             WpfApp.Settle();
@@ -169,7 +170,7 @@ public sealed partial class DevicesTileTests
     public void OntoTheFreeDashboard_ItIsATile_AndOnItsCardAgain() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(IntelPc());
-        var start = pc.Saved;
+        var (start, steps) = (pc.Saved, pc.Dashboards.UndoText);
         Edit(pc, e =>
         {
             var (count, row) = (pc.Dashboard.Tiles.Count, e.BottomRow + 1);
@@ -201,7 +202,7 @@ public sealed partial class DevicesTileTests
             }
 
             Assert.Equal(start, pc.Saved);
-            Assert.False(pc.Dashboards.UndoCommand.CanExecute(null));
+            Assert.Equal(steps, pc.Dashboards.UndoText);
         });
     });
 
@@ -209,7 +210,7 @@ public sealed partial class DevicesTileTests
     public void TheCorner_ResizesInSteps_LiveAndAsOneStep() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(IntelPc());
-        var start = pc.Saved;
+        var (start, steps) = (pc.Saved, pc.Dashboards.UndoText);
         Edit(pc, e =>
         {
             var tile = pc.Tile(Cpu);
@@ -223,14 +224,17 @@ public sealed partial class DevicesTileTests
             Assert.Equal("Load: 50 % wide, large", e.Part<TextBlock>("ReadingNoteText").Text);
             Assert.Equal(start, pc.Saved);
             Assert.True(tile.RowSpan > rows);
+            Assert.DoesNotContain(pc.Dashboard.Tiles, t => t != tile && t.Cells.Overlaps(tile.Cells)); // what is below has given way already
+            var shown = pc.Dashboard.Tiles.Select(t => t.Cells).ToList();
             e.Canvas.DropReading();
             WpfApp.Settle();
+            Assert.Equal(shown, pc.Dashboard.Tiles.Select(t => t.Cells));
             Assert.Equal("6x2", Assert.Single(tile.Spec.ReadingSizes!).Value);
             Assert.True(tile.Spec.RowSpan > rows);
             Assert.Equal("Undo: resize Load", pc.Dashboards.UndoText);
             pc.Dashboards.UndoCommand.Execute(null);
             Assert.Equal(start, pc.Saved);
-            Assert.False(pc.Dashboards.UndoCommand.CanExecute(null));
+            Assert.Equal(steps, pc.Dashboards.UndoText);
 
             // A corner that comes back, or was only touched, is no change.
             handle = e.Handle(Cpu, "Load");
@@ -257,13 +261,14 @@ public sealed partial class DevicesTileTests
         using var pc = new Pc(IntelPc());
         Edit(pc, e =>
         {
-            pc.Dashboard.CommitLayout(pc.Tile(Cpu), pc.Tile(Cpu).Cells with { RowSpan = pc.Tile(Cpu).RowSpan + 1 });
+            string Places() => string.Join(' ', pc.Dashboard.Tiles.Select(t => t.Cells));
+            pc.Dashboard.CommitLayout(pc.Tile(Cpu), pc.Tile(Cpu).Cells with { Row = 3 });
             foreach (var onGrip in (bool[])[false, true])
             {
                 e.Canvas.DataContext = pc.Dashboard;
                 pc.Dashboards.IsEditing = true;
                 WpfApp.Settle();
-                var (saved, rows, labels) = (pc.Saved, pc.Tile(Cpu).RowSpan, Labels(pc.Of(Cpu)));
+                var (saved, places, labels) = (pc.Saved, Places(), Labels(pc.Of(Cpu)));
                 var handle = e.Handle(Cpu, "Load");
                 var drawn = e.Canvas.HandlesOf(pc.Tile(Cpu))!.Items!.ElementOf(handle.Entry.Id)!;
                 e.Hold(handle, onGrip ? e.On(handle, 1, 1) + new Vector(60, 80) : e.On(Gpu, "Temperature"), onGrip);
@@ -285,7 +290,7 @@ public sealed partial class DevicesTileTests
                         break;
                     case "undo":
                         pc.Dashboards.UndoCommand.Execute(null);
-                        (saved, rows) = (pc.Saved, pc.Tile(Cpu).RowSpan);
+                        (saved, places) = (pc.Saved, Places());
                         break;
                     case "done":
                         pc.Dashboards.IsEditing = false;
@@ -298,7 +303,7 @@ public sealed partial class DevicesTileTests
                 Assert.False(e.Canvas.IsReadingHeld);
                 e.Canvas.DropReading(); // the button comes up later
                 WpfApp.Settle();
-                Assert.Equal((saved, rows), (pc.Saved, pc.Tile(Cpu).RowSpan));
+                Assert.Equal((saved, places), (pc.Saved, Places()));
                 Assert.Equal(labels, Labels(pc.Of(Cpu)));
                 Assert.Null(pc.Reading(Cpu, "Load").Item.Size);
                 Assert.Equal(1, drawn.Opacity);
@@ -307,6 +312,37 @@ public sealed partial class DevicesTileTests
                 {
                     pc.Dashboards.RedoCommand.Execute(null);
                 }
+            }
+        });
+    });
+
+    /// <summary>The whole tile is still dragged by its title, and Escape lets go of it too.</summary>
+    [Fact]
+    public void Escape_EndsTheDragOfATileToo() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        Edit(pc, e =>
+        {
+            var saved = pc.Saved;
+            var surface = All<Button>(e.Canvas).First(b => b.Name == "Surface" && b.DataContext == pc.Tile(Cpu));
+            var title = e.On(Cpu, "Temperature", 0.5, 0) - new Vector(0, 20);
+            Assert.Same(surface, Hit(title));
+            Assert.IsType<ReadingHandle>(Hit(e.On(Cpu, "Temperature")));
+            surface.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+            Assert.Equal(Visibility.Visible, e.Part<Border>("DropPlace").Visibility);
+            surface.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(surface)!, 0, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            Assert.Equal(Visibility.Collapsed, e.Part<Border>("DropPlace").Visibility);
+            Assert.Equal(saved, pc.Saved);
+
+            DependencyObject? Hit(Point at)
+            {
+                var hit = e.Canvas.InputHitTest(e.Grid.TranslatePoint(at, e.Canvas)) as DependencyObject;
+                while (hit is not null and not Button and not ReadingHandle)
+                {
+                    hit = System.Windows.Media.VisualTreeHelper.GetParent(hit);
+                }
+
+                return hit;
             }
         });
     });

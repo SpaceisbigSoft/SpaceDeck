@@ -55,6 +55,7 @@ public partial class DashboardCanvas
         }
 
         HideNote();
+        dashboard.SaveNudges(); // what the arrow keys did is a step of its own
         var (drag, resize) = onGrip
             ? ((ReadingDrag?)null, new ReadingResize(cell, items.Plan.Units, items.ActualWidth, ReadingBox.SkinScale, at))
             : (new ReadingDrag(tile.Id, handle.Entry.Id, handle.IsHeading, at, _scale, devices.Entries.Count == 1 ? tile.Cells : null), null);
@@ -170,7 +171,7 @@ public partial class DashboardCanvas
         HideNote();
         if (reading.Resize is not null && reading.Dashboard.Tiles.Contains(reading.Tile))
         {
-            DashboardDocumentViewModel.EndPreview(reading.Tile);
+            reading.Dashboard.EndPreview(reading.Tile);
         }
 
         // The handle that has it is told that it lost it, which does nothing any more.

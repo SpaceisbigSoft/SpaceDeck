@@ -9,7 +9,7 @@ public sealed partial class DevicesTileTests
     [Fact]
     public void ACard_IsAsHighAsTheRulesSay() => WpfApp.Run(true, () =>
     {
-        foreach (var (look, item) in new[] { (ReadingBoxLook.Core, CardFlow.SmallHeight), (ReadingBoxLook.Normal, CardFlow.NormalHeight), (ReadingBoxLook.Wide, CardFlow.BesideHeight) })
+        foreach (var (look, item) in new[] { (ReadingBoxLook.Core, CardFlow.SmallHeight), (ReadingBoxLook.Normal, CardFlow.NormalHeight), (ReadingBoxLook.Wide, CardFlow.BesideHeight), (ReadingBoxLook.Large, CardFlow.LargeHeight) })
         {
             Assert.Equal(item, ReadingBox.HeightOf(look));
         }
@@ -21,9 +21,9 @@ public sealed partial class DevicesTileTests
             Assert.NotEmpty(frames);
             foreach (var frame in frames)
             {
-                var card = ((ViewModels.TileViewModel)frame.DataContext).Devices!.Card!;
-                var height = DeviceTiles.HeadHeight + CardFlow.Place(CardFlow.Items(card, new TileSpec()), CardFlow.UnitsFor(frame.ActualWidth)).Height + DeviceTiles.FootHeight;
-                Assert.Equal(height, frame.ActualHeight, 3.0); // the headings' font
+                var tile = (ViewModels.TileViewModel)frame.DataContext;
+                var height = DeviceTiles.HeadHeight + CardFlow.Place(CardFlow.Items(tile.Devices!.Card!, tile.Spec), CardFlow.UnitsFor(frame.ActualWidth)).Height + DeviceTiles.FootHeight;
+                Assert.Equal(height, frame.DesiredSize.Height, 3.0); // the headings' font; the tile itself ends on a row of the grid
             }
         });
     });
