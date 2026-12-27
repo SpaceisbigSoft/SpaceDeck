@@ -1,0 +1,153 @@
+using System.Windows;
+using SpaceDeck.App.Views;
+using SpaceDeck.Core.Dashboards;
+
+namespace SpaceDeck.App.Tests;
+
+/// <summary>Where a dragged reading goes, and which size a dragged corner gives. Without any window.</summary>
+public sealed class ReadingDragTests
+{
+    private const double Pitch = 86;
+    private const double Row = 48;
+
+    /// <summary>Two cards side by side, a clock beside them. The first card: a wide one, a heading, two small ones and a gap.</summary>
+    private static ReadingScene Scene() => new(new Rect(0, 0, 12 * Pitch, 20 * Row),
+        [
+            new CardSpot("one", new Rect(0, 0, 332, 372),
+            [
+                new("wide", new Rect(0, 46, 332, 92), IsHeading: false, IsWide: true),
+                new("#cores", new Rect(0, 138, 332, 43), IsHeading: true, IsWide: true),
+                new("a", new Rect(0, 181, 74, 66), IsHeading: false, IsWide: false),
+                new("b", new Rect(86, 181, 74, 128), IsHeading: false, IsWide: false),
+            ]),
+            new CardSpot("two", new Rect(344, 0, 332, 180), [new("c", new Rect(344, 46, 332, 92), IsHeading: false, IsWide: true)]),
+        ],
+        [new(0, 0, 4, 8), new(4, 0, 4, 4), new(8, 0, 4, 4)], Pitch, Row);
+
+    private static ReadingDrop Drop(string id, double x, double y, CellRect? alone = null, string tile = "one")
+    {
+        var drag = new ReadingDrag(tile, id, id[0] == '#', new Point(-500, -500), 1, alone);
+        Assert.True(drag.Move(new Point(x, y), Scene));
+        return drag.Drop;
+    }
+
+    [Theory]
+    [InlineData(1, 4, false)]
+    [InlineData(1, 5, true)]
+    [InlineData(0.5, 9, false)] // drawn at half the size the pointer has to go as far
+    [InlineData(0.5, 10, true)]
+    public void AClick_IsNoDrag(double scale, double moved, bool isDrag)
+    {
+        var drag = new ReadingDrag("one", "a", false, new Point(10, 190), scale);
+        Assert.Equal(isDrag, drag.Move(new Point(10 + moved, 190), Scene));
+        Assert.Equal(isDrag, drag.IsStarted);
+        drag.Move(new Point(100, 300), Scene);
+        Assert.True(drag.Move(new Point(10, 190), Scene)); // back where it was: still a drag, that changes nothing
+        Assert.Equal(ReadingDrop.None, drag.Drop);
+    }
+
+    [Theory]
+    [InlineData("a", 20, 60, "wide")] // upper half of a wide one: above it
+    [InlineData("a", 300, 130, "#cores")] // lower half: below it
+    [InlineData("wide", 20, 190, "a")] // left half
+    [InlineData("wide", 70, 190, "b")] // right half
+    [InlineData("wide", 82, 190, "b")] // between two: the nearer one
+    [InlineData("wide", 70, 300, "b")] // below a low one, in its line
+    [InlineData("a", 150, 190, null)] // behind the last one
+    [InlineData("a", 250, 200, null)] // the free room of the line
+    [InlineData("a", 100, 360, null)] // the free room below
+    [InlineData("#cores", 100, 60, "wide")]
+    [InlineData("#cores", 100, 360, null)]
+    public void OnItsCard_ItGoesBeforeOrBehindWhatIsThere(string id, double x, double y, string? before)
+    {
+        var drop = Drop(id, x, y);
+        Assert.Equal(("one", before), (drop.TileId, drop.BeforeId));
+        Assert.Null(drop.Cells);
+        Assert.False(drop.Mark.IsEmpty);
+    }
+
+    [Theory]
+    [InlineData("a", 30, 190)] // on itself
+    [InlineData("a", 90, 190)] // before the one that follows it
+    [InlineData("b", 70, 190)] // behind the one before it
+    [InlineData("b", 100, 360)] // the last one to the end
+    [InlineData("a", 700, 40)] // another kind of tile
+    [InlineData("a", -5, 40)] // beside the dashboard
+    [InlineData("#cores", 500, 60)] // a heading on another card
+    [InlineData("#cores", 500, 500)] // or without a card
+    public void NothingChanges(string id, double x, double y) => Assert.Equal(ReadingDrop.None, Drop(id, x, y));
+
+    [Fact]
+    public void OnAnotherCard_ItGoesThere()
+    {
+        Assert.Equal(("two", "c"), (Drop("a", 400, 50).TileId, Drop("a", 400, 50).BeforeId));
+        Assert.Equal(("two", null), (Drop("a", 400, 170).TileId, Drop("a", 400, 170).BeforeId));
+    }
+
+    [Fact]
+    public void OnTheFreeDashboard_ItGetsATile()
+    {
+        var drop = Drop("a", (6 * Pitch) + 3, (10 * Row) + 3);
+        Assert.Null(drop.TileId);
+        Assert.Equal((new CellRect(5, 10, 4, 4), (6, 10)), (drop.Cells!.Value, drop.Pointer));
+
+        // The only one of its card takes the tile along, as large as that is, and the tile isn't in its own way.
+        var own = new CellRect(4, 0, 4, 4);
+        Assert.Equal(new CellRect(3, 6, 4, 4), Drop("c", (4 * Pitch) + 3, (6 * Row) + 3, own, "two").Cells);
+    }
+
+    // ── Sizes. ──
+
+    private static ReadingResize Resize(int cellUnits, CardItemLook look, CardSize? own = null, int units = 12, double width = 332, double scale = 1) =>
+        new(new CardCell(new CardItem("a", Size: own), 0, cellUnits, 0, 0, 0, look), units, width, scale, new Point(100, 100));
+
+    [Fact]
+    public void TheCorner_GoesInSteps_FromTheSizeThatIsShown()
+    {
+        const double unit = (332 + 12) / 12.0;
+        var resize = Resize(4, CardItemLook.Normal);
+        CardSize? At(double units, double height) => resize.At(new Point(100 + (units * unit), 100 + height));
+        Assert.Null(At(0, 0)); // automatic stays automatic
+        Assert.Null(At(0.4, 20));
+        Assert.Equal(new CardSize(6, 1), At(1.2, 0));
+        Assert.Equal(new CardSize(3, 0), At(-1, -40));
+        Assert.Equal(new CardSize(8, 2), At(4, 50));
+        Assert.Equal(new CardSize(12, 1), At(30, 0));
+        Assert.Equal(new CardSize(3, 0), At(-30, -500));
+
+        // Drawn beside its graph a reading is lower than a normal one: touching the corner doesn't make it small.
+        Assert.Null(Resize(12, CardItemLook.Beside).At(new Point(100, 100)));
+        Assert.Equal(new CardSize(6, 2), Resize(6, CardItemLook.Large, new(6, 2)).At(new Point(100, 100)));
+
+        // Twice the text, twice the way.
+        Assert.Null(Resize(4, CardItemLook.Normal, scale: 2).At(new Point(100, 165)));
+        Assert.Equal(new CardSize(4, 2), Resize(4, CardItemLook.Normal, scale: 2).At(new Point(100, 180)));
+    }
+
+    [Fact]
+    public void TheArrows_GoOneStep()
+    {
+        Assert.Equal(new CardSize(6, 1), Resize(4, CardItemLook.Normal).Step(1, 0));
+        Assert.Equal(new CardSize(3, 1), Resize(4, CardItemLook.Normal).Step(-1, 0));
+        Assert.Equal(new CardSize(4, 2), Resize(4, CardItemLook.Normal).Step(0, 1));
+        Assert.Null(Resize(12, CardItemLook.Beside).Step(1, 0));
+        Assert.Equal(new CardSize(3, 0), Resize(3, CardItemLook.Small, new(3, 0)).Step(-1, -1));
+    }
+
+    /// <summary>On a narrow card a line has fewer units: every step changes what is seen, and the whole line stays the whole line on a wider card.</summary>
+    [Fact]
+    public void ANarrowCard_HasFewerWidths()
+    {
+        Assert.Equal(new CardSize(12, 1), Resize(6, CardItemLook.Normal, units: 8, width: 240).Step(1, 0));
+        Assert.Equal(new CardSize(6, 1), Resize(8, CardItemLook.Beside, new(12, 1), units: 8, width: 240).Step(-1, 0));
+        Assert.Equal(new CardSize(12, 1), Resize(4, CardItemLook.Normal, units: 8, width: 240).At(new Point(400, 100)));
+    }
+
+    [Fact]
+    public void ASize_InWords()
+    {
+        Assert.Equal("Load: 50 % wide, large", Resize(4, CardItemLook.Normal).Describe("Load", new(6, 2)));
+        Assert.Equal("Load: 33 % wide, normal", Resize(4, CardItemLook.Normal).Describe("Load", null));
+        Assert.Equal("Load: 100 % wide, small", Resize(4, CardItemLook.Normal, units: 8).Describe("Load", new(12, 0)));
+    }
+}

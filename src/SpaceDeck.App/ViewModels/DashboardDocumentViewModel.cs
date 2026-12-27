@@ -648,11 +648,14 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             SaveNudges(); // another tile, or a new size after a move: a step of its own
         }
 
-        if (Place(tile, target) is not { } done)
+        if (Place(tile, target) is { } done)
         {
-            return;
+            SaveSoon(done);
         }
+    }
 
+    private void SaveSoon((string Step, string RepeatKey) done)
+    {
         _nudged = done;
         if (_nudgeTimer is null)
         {
