@@ -20,6 +20,8 @@ public sealed class ReadingHandles : Panel
 
     public ReadingHandles()
     {
+        // The handles' own numbers count within their card only: Tab goes through one card after the other.
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Local);
         Loaded += (_, _) =>
         {
             LayoutUpdated -= OnLayoutUpdated;

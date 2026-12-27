@@ -417,6 +417,7 @@ public sealed partial class DevicesTileTests
             Assert.DoesNotContain("resize", UIElementAutomationPeer.CreatePeerForElement(e.Handle(DeviceCards.BoardKey, "Voltages")).GetHelpText(), StringComparison.Ordinal);
             var tabs = All<ReadingHandle>(e.Canvas.HandlesOf(pc.Tile(Cpu))!).OrderBy(h => h.TabIndex).Select(h => h.Entry.Label);
             Assert.Equal(Labels(pc.Of(Cpu)), tabs);
+            Assert.Equal(KeyboardNavigationMode.Local, KeyboardNavigation.GetTabNavigation(e.Canvas.HandlesOf(pc.Tile(Cpu))!)); // not through all cards at once
         });
     });
 
