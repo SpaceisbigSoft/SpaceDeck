@@ -68,6 +68,13 @@ public enum WidgetType
 
     /// <summary>What is wrong right now, with its button; one calm sentence when nothing is (0.3.0).</summary>
     ActiveWarnings,
+
+    /// <summary>
+    /// A card per device with its readings (found automatically, <see cref="DeviceCards"/>; 0.3.1). <see cref="TileSpec.HiddenRows"/>
+    /// has the device keys and sensor ids switched off, <see cref="TileSpec.Rows"/> the sensor ids switched on beyond the defaults,
+    /// <see cref="TileSpec.RowOrder"/> the device keys in order and <see cref="TileSpec.Labels"/> the user's headings by device key.
+    /// </summary>
+    Devices,
 }
 
 /// <summary>One dashboard: a name and its tiles. Saved as one JSON file.</summary>
@@ -368,6 +375,15 @@ public sealed class TileSpec
     /// <summary>An <see cref="WidgetType.Image"/> tile's opacity, 0.05–1; null = 1.</summary>
     public double? Opacity { get; set; }
 
+    /// <summary>
+    /// On a <see cref="WidgetType.Devices"/> tile: the user's colour per kind of reading, <see cref="ReadingColour"/> name →
+    /// "#rrggbb"; kinds not named have their default (<see cref="ReadingColours"/>). Null = all defaults.
+    /// </summary>
+    public Dictionary<string, string>? KindColours { get; set; }
+
+    /// <summary>On a <see cref="WidgetType.Devices"/> tile: one colour ("#rrggbb") for all kinds of reading; null = by kind.</summary>
+    public string? OneColour { get; set; }
+
     public TileSpec Clone() => new()
     {
         Type = Type,
@@ -413,6 +429,8 @@ public sealed class TileSpec
         Media = Media,
         Fit = Fit,
         Opacity = Opacity,
+        KindColours = KindColours is null ? null : new Dictionary<string, string>(KindColours, StringComparer.Ordinal),
+        OneColour = OneColour,
         OtherKeys = OtherKeys,
     };
 
@@ -435,6 +453,7 @@ public sealed class TileSpec
         WidgetType.Image => (1, 1),
         WidgetType.ClosestToLimit => (4, 2),
         WidgetType.ActiveWarnings => (3, 2),
+        WidgetType.Devices => (3, 6),
         _ => (1, 1),
     };
 
@@ -458,6 +477,7 @@ public sealed class TileSpec
         WidgetType.Image => (4, 4),
         WidgetType.ClosestToLimit => (7, 2),
         WidgetType.ActiveWarnings => (5, 2),
+        WidgetType.Devices => (GridLayout.Columns, 16),
         _ => (3, 3),
     };
 
@@ -468,7 +488,7 @@ public sealed class TileSpec
     /// <summary>Widgets that need no sensor at all.</summary>
     public static bool NeedsNoSensor(WidgetType type) =>
         type is WidgetType.Label or WidgetType.FanProfiles or WidgetType.CoreMap or WidgetType.Clock or WidgetType.Uptime or WidgetType.Throughput
-            or WidgetType.Section or WidgetType.Image or WidgetType.ClosestToLimit or WidgetType.ActiveWarnings;
+            or WidgetType.Section or WidgetType.Image or WidgetType.ClosestToLimit or WidgetType.ActiveWarnings or WidgetType.Devices;
 
     /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
     [JsonExtensionData]
