@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
+using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -12,7 +13,6 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Formatting;
-using SpaceDeck.Core.History;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
 
@@ -87,8 +87,11 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         public const double Fill = 0.12;
         public const double LimitLine = 0.65;
 
-        /// <summary>About this many points in a graph.</summary>
-        public const int Points = 50;
+        /// <summary>The graph has about this many steps, most with one point; a short peak in one has its own.</summary>
+        public const int Steps = 50;
+
+        /// <summary>Readings closer together than this share of the graph's height are drawn as their mean: it keeps the line calm.</summary>
+        public const double Calm = 0.08;
     }
 
     /// <summary>A long number is written smaller, down to this share, before it is cut off.</summary>
@@ -107,7 +110,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
 
     public static readonly DependencyProperty LookProperty = DependencyProperty.Register(
         nameof(Look), typeof(ReadingBoxLook), typeof(ReadingBox),
-        new FrameworkPropertyMetadata(ReadingBoxLook.Normal, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(ReadingBoxLook.Normal, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender, OnLookChanged));
 
     /// <summary>A click, Enter or Space: show the reading large. Bubbles, so the card can listen once for all its boxes.</summary>
     public static readonly RoutedEvent OpenedEvent = EventManager.RegisterRoutedEvent(
@@ -135,9 +138,19 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
     [ThreadStatic]
     private static Dictionary<(string HardwareId, SensorKind Kind), CoreScale>? _coreScales;
 
-    private sealed class CoreScale
+    /// <summary>The scales whose cores need another range than before: worked out once each, when all readings of an update are in.</summary>
+    [ThreadStatic]
+    private static HashSet<CoreScale>? _changedScales;
+
+    [ThreadStatic]
+    private static bool _isScheduled;
+
+    private sealed class CoreScale((string HardwareId, SensorKind Kind) key)
     {
-        public Dictionary<ReadingBox, (double Min, double Max)> Needs { get; } = [];
+        public (string HardwareId, SensorKind Kind) Key => key;
+
+        /// <summary>Its cores, and what each needs; null while one has no points.</summary>
+        public Dictionary<ReadingBox, (double Min, double Max)?> Needs { get; } = [];
 
         public (double Low, double High)? Range { get; set; }
     }
@@ -145,10 +158,12 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
     private readonly DrawingVisual _words = new();
     private readonly DrawingVisual _number = new();
     private readonly DrawingVisual _graph = new();
-    private readonly long[] _times = new long[Sizes.Points + 6];
-    private readonly float[] _values = new float[Sizes.Points + 6];
+    private readonly long[] _times = new long[Sizes.Steps * 4];
+    private readonly float[] _values = new float[Sizes.Steps * 4];
 
     private SensorItem? _heard;
+    private CoreScale? _scale;
+    private ToolTip? _tip;
     private TimeSeries? _heardHistory;
     private bool _isWaiting;
     private bool _isBehind;
@@ -185,6 +200,11 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
             if (e.NewValue is true && _isBehind)
             {
                 InvalidateVisual();
+            }
+
+            if (_scale is not null)
+            {
+                ScaleChanged(_scale); // only the cores that are seen count
             }
         };
     }
@@ -296,6 +316,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         DrawWords();
         DrawNumber();
         TakePoints();
+        UpdateTip();
         DrawGraph();
         if (Look == ReadingBoxLook.Core && _heard is not null)
         {
@@ -320,7 +341,8 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
     protected override void OnMouseEnter(MouseEventArgs e)
     {
         base.OnMouseEnter(e);
-        ToolTip = Sensor is { } sensor ? TipOf(sensor, Label) : null;
+        ToolTip = _tip = new ToolTip();
+        UpdateTip();
         DrawWords(); // the name is underlined: it can be clicked
     }
 
@@ -328,7 +350,17 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
     {
         base.OnMouseLeave(e);
         _isPressed = false;
+        _tip = null;
         DrawWords();
+    }
+
+    /// <summary>While the pointer is on the box: the tooltip says what the box shows, also when it is open already.</summary>
+    private void UpdateTip()
+    {
+        if (_tip is not null)
+        {
+            _tip.Content = Sensor is { } sensor ? TipOf(sensor, Label) : null;
+        }
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
@@ -393,6 +425,16 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         }
     }
 
+    private static void OnLookChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var box = (ReadingBox)d;
+        box._range = null;
+        if (box._heard is not null)
+        {
+            box.ShareScale(true);
+        }
+    }
+
     private void Open() => RaiseEvent(new RoutedEventArgs(OpenedEvent, this));
 
     private void Listen(bool on)
@@ -428,21 +470,44 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
     /// <summary>Joins or leaves the scale of its processor's cores.</summary>
     private void ShareScale(bool on)
     {
-        if (_heard is null || (on && Look != ReadingBoxLook.Core))
+        if (_scale is { } old)
         {
-            return;
+            _scale = null;
+            old.Needs.Remove(this);
+            ScaleChanged(old);
+            if (old.Needs.Count == 0)
+            {
+                _coreScales?.Remove(old.Key);
+            }
         }
 
-        _coreScales ??= [];
-        var key = (_heard.HardwareId, _heard.Kind);
-        if (on)
+        if (on && _heard is not null && Look == ReadingBoxLook.Core)
         {
-            _coreScales.TryAdd(key, new CoreScale());
+            _coreScales ??= [];
+            var key = (_heard.HardwareId, _heard.Kind);
+            if (!_coreScales.TryGetValue(key, out _scale))
+            {
+                _coreScales[key] = _scale = new CoreScale(key);
+            }
+
+            _scale.Needs[this] = null;
         }
-        else if (_coreScales.TryGetValue(key, out var scale) && scale.Needs.Remove(this) && scale.Needs.Count == 0)
+    }
+
+    /// <summary>What a core's graph needs of the scale; null = nothing, it has no points.</summary>
+    private void Need((double Min, double Max)? need)
+    {
+        if (_scale is not null && _scale.Needs[this] != need)
         {
-            _coreScales.Remove(key);
+            _scale.Needs[this] = need;
+            (_changedScales ??= []).Add(_scale);
         }
+    }
+
+    private void ScaleChanged(CoreScale scale)
+    {
+        (_changedScales ??= []).Add(scale);
+        Schedule();
     }
 
     private void OnReading(object? sender, PropertyChangedEventArgs e) => Wait();
@@ -470,16 +535,22 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         }
 
         _isWaiting = true;
-        _waiting ??= [];
-        _waiting.Add(this);
-        if (_waiting.Count == 1)
+        (_waiting ??= []).Add(this);
+        Schedule();
+    }
+
+    private void Schedule()
+    {
+        if (!_isScheduled)
         {
+            _isScheduled = true;
             Dispatcher.BeginInvoke(DispatcherPriority.Render, DrawWaiting);
         }
     }
 
     private static void DrawWaiting()
     {
+        _isScheduled = false;
         var boxes = _waiting ?? [];
         _waiting = null;
         foreach (var box in boxes)
@@ -491,14 +562,43 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
             }
         }
 
-        // The graphs last: the scale of the cores goes by all of them.
-        foreach (var box in boxes)
+        // The graphs last: the scale of the cores goes by all of them, and another one is for all of them.
+        var graphs = boxes.ToHashSet();
+        var scales = _changedScales ?? [];
+        _changedScales = null;
+        foreach (var scale in scales.Where(SetRange))
+        {
+            graphs.UnionWith(scale.Needs.Keys);
+        }
+
+        foreach (var box in graphs)
         {
             if (box._drawnUnit > 0 && !box._isBehind)
             {
                 box.DrawGraph();
             }
         }
+    }
+
+    /// <summary>The range that all cores of a scale fit in; false when it stays.</summary>
+    private static bool SetRange(CoreScale scale)
+    {
+        var (min, max, span) = (double.MaxValue, double.MinValue, default(SparklineSpan));
+        foreach (var (box, need) in scale.Needs)
+        {
+            if (need is { } its && box.IsVisible && box.Sensor is { } sensor)
+            {
+                (min, max, span) = (Math.Min(min, its.Min), Math.Max(max, its.Max), sensor.SparklineSpan);
+            }
+        }
+
+        var before = scale.Range;
+        if (min <= max)
+        {
+            scale.Range = SparklineScale.Steady(before, min, max, span);
+        }
+
+        return scale.Range != before;
     }
 
     /// <summary>Draws again what changed since the last time.</summary>
@@ -527,6 +627,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
             DrawNumber();
         }
 
+        UpdateTip();
         TakePoints();
     }
 
@@ -738,43 +839,39 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         dc.Pop();
     }
 
-    /// <summary>The points of the graph, and the scale they need.</summary>
+    /// <summary>The points of the graph, and the scale they need: every reading in it, also the shortest peak and the newest.</summary>
     private void TakePoints()
     {
         _points = 0;
-        if (Sensor is not { } sensor)
-        {
-            return;
-        }
-
-        var history = sensor.History;
-        var last = history.LastTime;
         const long Window = HistoryMinutes * 60_000L;
-        var step = Math.Max(1, (Math.Min(Window, last - history.FirstTime) + (Sizes.Points * 1000L) - 1) / Sizes.Points / 1000) * 1000; // whole seconds, rounded up: more points have no room
-        var count = history.Thin(last - Window, step, _times, _values);
-        var (min, max) = SparklineScale.RangeOf(_values.AsSpan(0, count));
-        if (float.IsNaN(min))
+        var history = Sensor?.History;
+        var last = history?.LastTime ?? 0;
+        var (min, max) = history?.Range(last - Window) ?? (float.NaN, float.NaN);
+        if (Sensor is not { } sensor || history is null || float.IsNaN(min))
         {
+            Need(null);
             return;
         }
 
-        _points = count;
         var need = (Min: (double)min, Max: (double)max);
         if (_shown.Limit is { } limit)
         {
             need = (Math.Min(need.Min, limit), Math.Max(need.Max, limit)); // the reading is past it, so this is hardly ever new
         }
 
-        if (Look == ReadingBoxLook.Core && _heard is not null && _coreScales?.GetValueOrDefault((sensor.HardwareId, sensor.Kind)) is { } shared)
-        {
-            shared.Needs[this] = need;
-            shared.Range = SparklineScale.Steady(shared.Range, shared.Needs.Values.Min(n => n.Min), shared.Needs.Values.Max(n => n.Max), sensor.SparklineSpan);
-            _range = null;
-        }
-        else
+        Need(need);
+        if (_scale is null)
         {
             _range = SparklineScale.Steady(_range, need.Min, need.Max, sensor.SparklineSpan);
         }
+        else if (_scale.Range is null)
+        {
+            SetRange(_scale); // the first of them; the others follow with the next batch
+        }
+
+        var step = Math.Max(1, (Math.Min(Window, last - history.FirstTime) + (Sizes.Steps * 1000L) - 1) / Sizes.Steps / 1000) * 1000; // whole seconds, rounded up: more points have no room
+        var calm = (_scale is null ? _range : _scale.Range) is var (low, high) ? (high - low) * Sizes.Calm : 0;
+        _points = history.Thin(last - Window, step, (float)calm, _times, _values);
     }
 
     /// <summary>The ends of the graph as drawn, in the sensor's base unit; null without one.</summary>
@@ -786,7 +883,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         var history = sensor.History;
         var (count, last) = (_points, history.LastTime);
         var since = Math.Max(last - (HistoryMinutes * 60_000L), history.FirstTime);
-        _drawnRange = _range ?? _coreScales?.GetValueOrDefault((sensor.HardwareId, sensor.Kind))?.Range;
+        _drawnRange = _scale is null ? _range : _scale.Range;
         if (count < 2 || last - since < 2000 || _drawnRange is not var (low, high))
         {
             return;
@@ -797,8 +894,6 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         double Y(double value) => area.Bottom - (Math.Clamp((value - low) / (high - low), 0, 1) * area.Height);
 
         var (brush, fill, line, limit) = _inks ??= MakeInks();
-        var times = new ArraySegment<long>(_times, 0, count);
-        var usualStep = HistoryGaps.UsualStep(times);
         var geometry = new StreamGeometry();
         using (var context = geometry.Open())
         {
@@ -806,19 +901,19 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
             var isOpen = false;
             for (var i = 0; i < count; i++)
             {
-                if (isOpen && (float.IsNaN(_values[i]) || HistoryGaps.IsBefore(times, i, usualStep)))
-                {
-                    context.LineTo(new Point(end.X, area.Bottom), isStroked: false, isSmoothJoin: false);
-                    isOpen = false;
-                }
-
                 if (float.IsNaN(_values[i]))
                 {
+                    if (isOpen)
+                    {
+                        context.LineTo(new Point(end.X, area.Bottom), isStroked: false, isSmoothJoin: false);
+                        isOpen = false;
+                    }
+
                     continue;
                 }
 
                 // A flat stretch needs only its two ends.
-                if (isOpen && i + 1 < count && _values[i] == _values[i - 1] && _values[i] == _values[i + 1] && !HistoryGaps.IsBefore(times, i + 1, usualStep))
+                if (isOpen && i + 1 < count && _values[i] == _values[i - 1] && _values[i] == _values[i + 1])
                 {
                     continue;
                 }
@@ -942,7 +1037,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
                 SensorWords.WithoutUnit(sensor.Kind, ReadingText.WidestTile(sensor.Kind, null, null, sensor.Min, sensor.Max, DecimalsOf(sensor), sensor.HasNominal, sensor.Display.TemperatureUnit)));
         }
 
-        /// <summary>Which limit is passed, in words: "Warns at 85 °C", then without the unit, then only the state.</summary>
+        /// <summary>Which limit is passed, in words: "Warns below 11.40 V", then shorter: "Below 11.4". The bare state only where not even that fits.</summary>
         private static (double? Limit, string[] Words) LimitOf(SensorItem sensor, AlertRule? rule, AlertLevel level)
         {
             var state = level.ToString();
@@ -957,7 +1052,9 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
 
             var text = Write(sensor, (float)limit);
             var words = level == AlertLevel.Critical ? (isLow ? "Critical below" : "Critical from") : isLow ? "Warns below" : "Warns at"; // as beside the bars
-            return (limit, [$"{words} {text}", $"{words} {SensorWords.WithoutUnit(sensor.Kind, text)}", state]);
+            var number = SensorWords.WithoutUnit(sensor.Kind, text);
+            var brief = $"{(isLow ? "Below" : "From")} {(number.Contains('.', StringComparison.Ordinal) ? number.TrimEnd('0').TrimEnd('.') : number)}";
+            return (limit, [$"{words} {text}", $"{words} {number}", brief + text[number.Length..], brief, state]);
         }
 
         /// <summary>As on the other tiles; a liquid's temperature with its tenths, which is all it ever changes by.</summary>

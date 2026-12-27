@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
@@ -42,25 +43,24 @@ public sealed partial class ReadingChoiceGroup : ObservableObject
 {
     private bool _isBusy;
 
-    internal ReadingChoiceGroup(string name, IReadOnlyList<ReadingChoice> rows)
-    {
-        Name = name;
-        Rows = rows;
-        foreach (var row in rows)
-        {
-            row.PropertyChanged += (_, e) =>
-            {
-                if (e.PropertyName == nameof(ReadingChoice.IsShown) && !_isBusy)
-                {
-                    OnPropertyChanged(nameof(All));
-                }
-            };
-        }
-    }
+    internal ReadingChoiceGroup(string name) => Name = name;
 
     public string Name { get; }
 
-    public IReadOnlyList<ReadingChoice> Rows { get; }
+    public ObservableCollection<ReadingChoice> Rows { get; } = [];
+
+    internal void Insert(int index, ReadingChoice row)
+    {
+        Rows.Insert(Math.Min(index, Rows.Count), row);
+        row.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ReadingChoice.IsShown) && !_isBusy)
+            {
+                OnPropertyChanged(nameof(All));
+            }
+        };
+        OnPropertyChanged(nameof(All));
+    }
 
     public string Spoken => $"All of {Name}";
 
@@ -96,10 +96,12 @@ public sealed partial class ChooseReadingsViewModel : ObservableObject, IDisposa
     ];
 
     private readonly SensorStore _store;
-    private readonly DeviceCard _card;
-    private readonly IReadOnlyList<ReadingChoice> _rows;
-    private readonly HashSet<string> _before;
-    private readonly HashSet<string> _standard;
+    private readonly TileSpec _spec;
+    private readonly Dictionary<string, ReadingChoice> _rows = new(StringComparer.Ordinal);
+    private DeviceCard _card;
+    private HashSet<string> _before; // what the card shows as it is saved
+    private HashSet<string> _standard;
+    private int _delivered;
 
     [ObservableProperty]
     private string _summary = "";
@@ -115,62 +117,84 @@ public sealed partial class ChooseReadingsViewModel : ObservableObject, IDisposa
         ArgumentNullException.ThrowIfNull(spec);
         _store = store;
         _card = card;
+        _spec = spec;
         Heading = $"Rows of “{card.Title}”";
-        _before = [.. card.Groups.SelectMany(g => g.SensorIds)];
-
+        _before = ShownOf(card);
         _standard = [.. card.StandardSensorIds];
+        AddRows(card, all);
+        _delivered = Delivered();
+        store.CatalogApplied += FindSensors;
+        store.ValuesApplied += OnValues;
+        Refresh();
+    }
 
+    private static HashSet<string> ShownOf(DeviceCard card) => [.. card.Groups.SelectMany(g => g.SensorIds)];
+
+    /// <summary>Adds the readings of the card that have no row yet, each in its place.</summary>
+    private void AddRows(DeviceCard card, IReadOnlyList<SensorItem> all)
+    {
         // The entry of each core, also of those switched off now: the card as it is when nobody chose.
-        var plain = DeviceCards.Build(DeviceReadings.Of(store), new TileSpec { Type = WidgetType.Devices }).FirstOrDefault(c => c.Key == card.Key) ?? card;
+        var plain = DeviceCards.Build(DeviceReadings.Of(_store), new TileSpec { Type = WidgetType.Devices }).FirstOrDefault(c => c.Key == card.Key) ?? card;
         var cores = plain.Groups.Where(g => g.Style == CardGroupStyle.Cores).SelectMany(g => g.SensorIds).Where(_standard.Contains).ToHashSet(StringComparer.Ordinal);
         var known = all.DistinctBy(s => s.Id).ToDictionary(s => s.Id, StringComparer.Ordinal);
         var sensors = card.AllSensorIds.Concat(_before).Distinct(StringComparer.Ordinal).Select(known.GetValueOrDefault).OfType<SensorItem>().ToList();
-        ReadingChoice Row(SensorItem s, string group) => new(s, card.Labels.GetValueOrDefault(s.Id) ?? s.ListName, group, _before.Contains(s.Id));
-        List<ReadingChoiceGroup> groups = [];
-        foreach (var (kind, name) in Kinds)
-        {
-            var rows = sensors.Where(s => !cores.Contains(s.Id) && ReadingColours.Of(s.Kind) == kind).OrderBy(s => s.IsAdvanced).Select(s => Row(s, name)).ToList();
-            if (rows.Count > 0)
-            {
-                groups.Add(new ReadingChoiceGroup(name, rows));
-            }
-        }
-
+        List<(string Name, List<SensorItem> Sensors)> groups =
+        [
+            .. Kinds.Select(k => (k.Name, sensors.Where(s => !cores.Contains(s.Id) && ReadingColours.Of(s.Kind) == k.Kind).OrderBy(s => s.IsAdvanced).ToList())).Where(g => g.Item2.Count > 0),
+        ];
         if (cores.Count > 0)
         {
-            groups.Insert(Math.Min(1, groups.Count), new ReadingChoiceGroup("Cores", [.. sensors.Where(s => cores.Contains(s.Id)).Select(s => Row(s, "Cores"))]));
+            groups.Insert(Math.Min(1, groups.Count), ("Cores", [.. sensors.Where(s => cores.Contains(s.Id))]));
         }
 
-        Groups = groups;
-        _rows = [.. groups.SelectMany(g => g.Rows)];
-        foreach (var row in _rows)
+        for (var g = 0; g < groups.Count; g++)
         {
-            row.PropertyChanged += (_, e) =>
+            for (var r = 0; r < groups[g].Sensors.Count; r++)
             {
-                if (e.PropertyName == nameof(ReadingChoice.IsShown))
+                if (!_rows.ContainsKey(groups[g].Sensors[r].Id))
                 {
-                    Refresh();
+                    AddRow(groups[g].Sensors[r], card, groups[g].Name, g, r);
                 }
-            };
+            }
+        }
+    }
+
+    private void AddRow(SensorItem sensor, DeviceCard card, string groupName, int groupIndex, int index)
+    {
+        var group = Groups.FirstOrDefault(g => g.Name == groupName);
+        if (group is null)
+        {
+            Groups.Insert(Math.Min(groupIndex, Groups.Count), group = new ReadingChoiceGroup(groupName));
         }
 
-        store.CatalogApplied += FindSensors;
-        Refresh();
+        var row = _rows[sensor.Id] = new ReadingChoice(sensor, card.Labels.GetValueOrDefault(sensor.Id) ?? sensor.ListName, groupName, _before.Contains(sensor.Id));
+        group.Insert(index, row);
+        row.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ReadingChoice.IsShown))
+            {
+                Refresh();
+            }
+        };
     }
 
     public string Heading { get; }
 
-    public IReadOnlyList<ReadingChoiceGroup> Groups { get; }
+    public ObservableCollection<ReadingChoiceGroup> Groups { get; } = [];
 
-    public void Dispose() => _store.CatalogApplied -= FindSensors;
+    public void Dispose()
+    {
+        _store.CatalogApplied -= FindSensors;
+        _store.ValuesApplied -= OnValues;
+    }
 
     /// <summary>Writes the choice into the tile. What it says about other devices, and about readings that aren't here now, stays.</summary>
     public void ApplyTo(TileSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        if (_rows.Any(r => r.IsShown != _before.Contains(r.Id)))
+        if (_rows.Values.Any(r => r.IsShown != _before.Contains(r.Id)))
         {
-            DeviceCards.Choose(spec, _card, _rows.Where(r => r.IsShown).Select(r => r.Id));
+            DeviceCards.Choose(spec, _card, _rows.Values.Where(r => r.IsShown).Select(r => r.Id));
         }
     }
 
@@ -182,7 +206,7 @@ public sealed partial class ChooseReadingsViewModel : ObservableObject, IDisposa
 
     private void Show(Func<string, bool> isShown)
     {
-        foreach (var row in _rows)
+        foreach (var row in _rows.Values)
         {
             row.IsShown = isShown(row.Id);
         }
@@ -190,19 +214,49 @@ public sealed partial class ChooseReadingsViewModel : ObservableObject, IDisposa
 
     private void Refresh()
     {
-        var shown = _rows.Count(r => r.IsShown);
-        CanApply = shown > 0;
+        // One that isn't there now keeps its tick, but doesn't fill the card. With the whole device gone, the ticks are all there is.
+        var shown = _rows.Values.Count(r => r.IsShown);
+        CanApply = shown > 0 && (_rows.Values.Any(r => r.IsShown && !r.IsGone) || _rows.Values.All(r => r.IsGone));
         Summary = _rows.Count == 0 ? "This device has no readings at the moment."
             : shown == 0 ? "Select at least one. To hide the whole device, use its menu on the dashboard."
+            : !CanApply ? "What is selected isn’t found at the moment. Select at least one other."
             : $"{shown} of {_rows.Count} selected";
     }
 
-    /// <summary>A new sensor list: the same readings have new objects, and some may be gone.</summary>
+    /// <summary>A new sensor list: the same readings have new objects, some may be gone, others new.</summary>
     private void FindSensors()
     {
-        foreach (var row in _rows)
+        _delivered = Delivered();
+        foreach (var row in _rows.Values)
         {
             row.Sensor = _store.SensorsById.GetValueOrDefault(row.Id);
         }
+
+        if (DeviceCards.Build(DeviceReadings.Of(_store), _spec).FirstOrDefault(c => c.Key == _card.Key) is { } card)
+        {
+            // What the card shows by itself can change with it. A tick that wasn't touched follows; one that was stays.
+            var untouched = _rows.Values.Where(r => r.IsShown == _before.Contains(r.Id)).ToList();
+            var gone = _card.AllSensorIds.Except(card.AllSensorIds).ToHashSet(StringComparer.Ordinal);
+            _before = [.. ShownOf(card), .. _before.Where(gone.Contains)];
+            _standard = [.. card.StandardSensorIds, .. _standard.Where(gone.Contains)];
+            untouched.ForEach(r => r.IsShown = _before.Contains(r.Id));
+            AddRows(card, _store.Sensors);
+
+            // Those that are gone stay its readings, so that what was chosen for them is saved too.
+            _card = card with { AllSensorIds = [.. card.AllSensorIds, .. gone], StandardSensorIds = [.. _standard] };
+        }
+
+        Refresh();
     }
+
+    /// <summary>A sensor in the list counts once it has given a reading.</summary>
+    private void OnValues(long timestampUnixMs)
+    {
+        if (Delivered() != _delivered)
+        {
+            FindSensors();
+        }
+    }
+
+    private int Delivered() => _store.Sensors.Count(s => s.HasDelivered);
 }

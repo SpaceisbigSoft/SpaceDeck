@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
@@ -11,6 +12,7 @@ using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
 using Pc = SpaceDeck.App.Tests.SectionLookTests.Pc;
 
 namespace SpaceDeck.App.Tests;
@@ -110,6 +112,60 @@ public sealed class DeviceWindowsTests
     });
 
     [Fact]
+    public void TheRows_GetASensorThatIsFoundLater() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        Catalog(pc, 2, S("CPU Package", SensorKind.Temperature), S("CPU Total", SensorKind.Load));
+        pc.Store.Sensors.ToList().ForEach(s => s.Update(50, 40, 60, 1_000));
+        var spec = new TileSpec { Type = WidgetType.Devices };
+        using var model = new ChooseReadingsViewModel(pc.Store, CpuCard(pc, spec), pc.Store.Sensors, spec);
+        var load = Row(model, Pc.Id(Cpu, "CPU Total", SensorKind.Load));
+        load.IsShown = false;
+        Assert.DoesNotContain(model.Groups, g => g.Name == "Power");
+
+        Catalog(pc, 3, S("CPU Package", SensorKind.Temperature), S("CPU Total", SensorKind.Load), S("CPU Package", SensorKind.Power), S("Something new", SensorKind.Power));
+        var late = Pc.Id(Cpu, "Something new", SensorKind.Power);
+        var id = Pc.Id(Cpu, "CPU Package", SensorKind.Power);
+        Assert.DoesNotContain(model.Groups.SelectMany(g => g.Rows), r => r.Id == late); // it has given no reading yet
+        float?[] values = [50, 5, 90, 7];
+        pc.Store.OnValues(new ValuesMessage(3, 0, 3_000, values, values, values));
+        WpfApp.Settle();
+        var power = Row(model, id);
+        Assert.Equal(["Temperatures", "Load and use", "Power"], model.Groups.Select(g => g.Name));
+        Assert.True(power.IsShown); // the card shows it by itself
+        Assert.False(Row(model, late).IsShown);
+        Assert.Equal("2 of 4 selected", model.Summary);
+        Assert.False(load.IsShown); // what was chosen before stays
+        Assert.Same(load, Row(model, load.Id));
+        model.ApplyTo(spec);
+        Assert.Equal([load.Id], spec.HiddenRows!);
+        Assert.Null(spec.Rows);
+        power.IsShown = false;
+        model.ApplyTo(spec);
+        Assert.Equal([load.Id, id], spec.HiddenRows!.Order(StringComparer.Ordinal).OrderBy(i => i != load.Id));
+    });
+
+    [Fact]
+    public void ChoosingRows_NeedsOneThatIsThere() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var spec = new TileSpec { Type = WidgetType.Devices };
+        using var model = new ChooseReadingsViewModel(pc.Store, CpuCard(pc, spec), pc.Store.Sensors, spec);
+        foreach (var group in model.Groups)
+        {
+            group.All = false;
+        }
+
+        Row(model, Pc.Id(Cpu, "CPU Total", SensorKind.Load)).IsShown = true;
+        Assert.True(model.CanApply);
+        Catalog(pc, 2, S("CPU Package", SensorKind.Temperature));
+        Assert.False(model.CanApply);
+        Assert.StartsWith("What is selected", model.Summary, StringComparison.Ordinal);
+        Catalog(pc, 3, S("CPU Total", SensorKind.Load));
+        Assert.True(model.CanApply);
+    });
+
+    [Fact]
     public void Colors_AreInTheTileAtOnce_AndCancelPutsThemBack() => WpfApp.Run(true, () =>
     {
         var spec = new TileSpec { Type = WidgetType.Devices, KindColours = new() { ["Later"] = "#123456", ["Fan"] = "#010203" } };
@@ -189,6 +245,14 @@ public sealed class DeviceWindowsTests
             Assert.Same(SkinManager.Brush("Skin.Critical"), window.FindResource("Skin.Series.0"));
             Assert.Equal(97, model.Lines[0].Line.Highest!.Value.High);
             Assert.Equal("Critical", model.StateText);
+            var number = Assert.Single(All<TextBlock>(window), t => t.Inlines.OfType<Run>().Any(r => r.Text == "97"));
+            Assert.All(number.Inlines.OfType<Run>(), r => Assert.Same(SkinManager.Brush("Skin.Critical"), r.Foreground));
+            sensor.Update(70, 60, 97, sensor.History.LastTime + 1000);
+            WpfApp.Settle();
+            Assert.Equal([SkinManager.Brush("Skin.Text"), SkinManager.Brush("Skin.TextMuted")], number.Inlines.OfType<Run>().Select(r => r.Foreground));
+            Assert.False(model.Lines[0].IsStopped);
+            sensor.History.HasEnded = true; // the readings of every sensor stopped
+            Assert.True(model.Lines[0].IsStopped);
             Button(window, "Limits…").Command.Execute(null);
             Assert.Same(sensor, asked);
             Assert.True(Button(window, "Open in History").IsVisible);
