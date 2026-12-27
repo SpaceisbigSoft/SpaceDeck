@@ -94,6 +94,41 @@ public sealed class DialogService
     /// <summary>"Choose rows…" of a section tile. True for Done; the model has the result.</summary>
     public bool ChooseRows(ChooseRowsViewModel model) => new ChooseRowsWindow(model) { Owner = Owner }.ShowDialog() == true;
 
+    /// <summary>"Choose rows…" of one device on a Devices tile. True for Done; the choice is then in <paramref name="spec"/>.</summary>
+    /// <param name="all">The sensors there are; only the card's are offered.</param>
+    public bool ChooseReadings(DeviceCard card, IReadOnlyList<SensorItem> all, TileSpec spec)
+    {
+        using var model = new ChooseReadingsViewModel(_store, card, all, spec);
+        return new ChooseReadingsWindow(model) { Owner = Owner }.ShowDialog() == true;
+    }
+
+    /// <summary>"Colors…" of a Devices tile. The tile follows while the window is open; false = cancelled, and <paramref name="spec"/> is as before.</summary>
+    /// <param name="preview">Runs after every change of the colours in <paramref name="spec"/>, also when they go back.</param>
+    public bool ChooseReadingColours(TileSpec spec, Action preview)
+    {
+        var model = new ReadingColoursViewModel(spec, preview);
+        if (new ReadingColoursWindow(model) { Owner = Owner }.ShowDialog() == true)
+        {
+            return true;
+        }
+
+        model.Cancel();
+        return false;
+    }
+
+    /// <summary>One reading with a large graph.</summary>
+    /// <param name="ink">The colour of its kind on the dashboard.</param>
+    public void ShowReading(SensorItem sensor, System.Windows.Media.Brush ink)
+    {
+        using var model = new ReadingDetailViewModel(_store, sensor, ink) { EditLimits = LimitsOf, OpenHistory = HistoryOf };
+        new ReadingDetailWindow(model) { Owner = Owner }.ShowDialog();
+    }
+
+    /// <summary>Opens one sensor's limits, and its graph on the History page. Set at the start; null = no button for it.</summary>
+    internal Action<SensorItem>? LimitsOf { get; set; }
+
+    internal Action<SensorItem>? HistoryOf { get; set; }
+
     /// <summary>The "Build sidebar" checklist. Returns the layout and whether it replaces <paramref name="existing"/>; null if cancelled.</summary>
     /// <param name="existing">The sidebar dashboard to update, or null for a new one.</param>
     /// <param name="monitors">The monitors to choose from, and the sidebar's now.</param>

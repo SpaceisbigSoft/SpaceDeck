@@ -1,0 +1,4 @@
+<Window x:Class="SpaceDeck.App.Views.ChooseReadingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Choose rows" Width="540" Height="400" ShowInTaskbar="False" />

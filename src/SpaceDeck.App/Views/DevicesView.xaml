@@ -1,0 +1,105 @@
+<UserControl x:Class="SpaceDeck.App.Views.DevicesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+             xmlns:t="clr-namespace:SpaceDeck.App.Themes"
+             xmlns:v="clr-namespace:SpaceDeck.App.Views"
+             x:Name="Root" Focusable="False">
+  <!--
+    A card for every device (DataContext: TileViewModel; the cards are DevicesTile's): a line, the heading, the readings in
+    groups, and "Choose rows…". No boxes in any skin. On a dashboard the tile is as high as its cards and the page scrolls;
+    where it can't grow (editing, the classic look) it scrolls inside. One Tab stop per card for its readings: the arrows
+    move among them.
+  -->
+  <UserControl.Resources>
+    <t:VisibleWhenConverter x:Key="VisibleWhen" />
+
+    <Style x:Key="Devices.Text" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{DynamicResource Skin.Font.Body}" />
+      <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Body}" />
+      <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
+    <Style x:Key="Devices.Heading" TargetType="TextBlock" BasedOn="{StaticResource Devices.Text}">
+      <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Heading}" />
+      <Setter Property="FontWeight" Value="{DynamicResource Skin.Weight.Strong}" />
+    </Style>
+
+    <Style x:Key="Devices.Small" TargetType="TextBlock" BasedOn="{StaticResource Devices.Text}">
+      <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Small}" />
+      <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
+    </Style>
+
+    <DataTemplate x:Key="Devices.Group">
+      <StackPanel>
+        <TextBlock Text="{Binding Heading, Mode=OneTime}" Style="{StaticResource Devices.Text}" FontWeight="{DynamicResource Skin.Weight.Strong}" Margin="0,16,0,8"
+                   Visibility="{Binding Heading, Converter={StaticResource VisibleWhen}, Mode=OneTime}" AutomationProperties.HeadingLevel="Level3" />
+        <c:ReadingRowsPanel Group="{Binding Mode=OneTime}" Inks="{Binding DataContext.Devices.Inks, ElementName=Root}" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate x:Key="Devices.Card">
+      <c:DeviceCardFrame AutomationProperties.Name="{Binding FullName}" ContextMenuOpening="Card_ContextMenuOpening">
+        <StackPanel Background="Transparent">
+          <Rectangle Height="2" Fill="{DynamicResource Skin.Text}" SnapsToDevicePixels="True" />
+          <DockPanel MinHeight="44">
+            <Button x:Name="MenuButton" DockPanel.Dock="Right" Content="&#xE712;" FontFamily="{DynamicResource IconFont}" Style="{DynamicResource Ui.Button.Quiet.Small}"
+                    Margin="8,0,-8,0" VerticalAlignment="Center" Click="Menu_Click" ToolTip="Move, rename or hide this device"
+                    AutomationProperties.Name="{Binding MenuName}" />
+            <DockPanel LastChildFill="False" VerticalAlignment="Center">
+              <TextBlock DockPanel.Dock="Left" Text="{Binding Title}" ToolTip="{Binding Title}" Style="{StaticResource Devices.Heading}" AutomationProperties.HeadingLevel="Level2" />
+              <TextBlock DockPanel.Dock="Left" Text="{Binding KindText}" Style="{StaticResource Devices.Small}" Margin="9,0,0,1" VerticalAlignment="Bottom" />
+            </DockPanel>
+          </DockPanel>
+          <ItemsControl ItemsSource="{Binding Groups}" ItemTemplate="{StaticResource Devices.Group}" Focusable="False"
+                        KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained" />
+          <DockPanel MinHeight="34">
+            <Button DockPanel.Dock="Left" Style="{DynamicResource Ui.Button.Quiet.Small}" Margin="-8,0,0,0" VerticalAlignment="Center" Click="Choose_Click"
+                    AutomationProperties.Name="{Binding ChooseName}">
+              <StackPanel Orientation="Horizontal">
+                <!-- A list with check marks. -->
+                <Path Data="M 0,2.5 L 1.8,4.3 L 4.8,0.8 M 7.5,2.5 H 14 M 0,7.5 L 1.8,9.3 L 4.8,5.8 M 7.5,7.5 H 14 M 0,12.5 L 1.8,14.3 L 4.8,10.8 M 7.5,12.5 H 14"
+                      Stroke="{DynamicResource Skin.TextMuted}" StrokeThickness="1.1" VerticalAlignment="Center" Margin="0,0,7,0" />
+                <TextBlock Text="Choose rows…" VerticalAlignment="Center" FontSize="{DynamicResource Skin.Size.Small}" />
+              </StackPanel>
+            </Button>
+            <TextBlock Text="{Binding HiddenText}" Style="{StaticResource Devices.Small}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0" />
+          </DockPanel>
+        </StackPanel>
+      </c:DeviceCardFrame>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+    <StackPanel>
+      <StackPanel.Style>
+        <Style TargetType="StackPanel">
+          <Style.Triggers>
+            <!-- The scroll bar lies on the content. -->
+            <DataTrigger Binding="{Binding ComputedVerticalScrollBarVisibility, ElementName=Scroller}" Value="Visible">
+              <Setter Property="Margin" Value="0,0,14,0" />
+            </DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </StackPanel.Style>
+      <TextBlock Text="{Binding Spec.Title, Mode=OneWay}" Style="{StaticResource Devices.Heading}" Margin="0,0,0,12"
+                 Visibility="{Binding Spec.Title, Converter={StaticResource VisibleWhen}, Mode=OneWay}" />
+      <TextBlock Text="{Binding Devices.EmptyText}" Style="{StaticResource Devices.Text}" TextWrapping="Wrap" c:LiveRegion.Says="Polite"
+                 Visibility="{Binding Devices.EmptyText, Converter={StaticResource VisibleWhen}}" />
+      <ItemsControl x:Name="CardList" ItemsSource="{Binding Devices.Cards}" ItemTemplate="{StaticResource Devices.Card}" Focusable="False">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <c:CardColumnsPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+      </ItemsControl>
+      <WrapPanel Margin="0,16,0,0" Visibility="{Binding Devices.HiddenText, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Text="{Binding Devices.HiddenText}" Style="{StaticResource Devices.Small}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <Button x:Name="ShowHidden" Content="Show hidden device…" Style="{DynamicResource Ui.Button.Quiet.Small}" Click="ShowHidden_Click" />
+      </WrapPanel>
+      <TextBlock Text="{Binding Devices.SwitchedOffText}" Style="{StaticResource Devices.Small}" TextWrapping="Wrap" Margin="0,16,0,4"
+                 Visibility="{Binding Devices.SwitchedOffText, Converter={StaticResource VisibleWhen}}" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

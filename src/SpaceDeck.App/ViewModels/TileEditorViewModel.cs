@@ -199,6 +199,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     /// <summary>The same kinds in the words the rest of the new look uses.</summary>
     private static readonly IReadOnlyList<WidgetChoice> NewWidgets =
     [
+        new(WidgetType.Devices, "All devices", "A card for every part of the PC. New parts appear by themselves."),
         new(WidgetType.BigNumber, "Big number", "One reading, large, with its scale, peak and low."),
         new(WidgetType.Gauge, "Gauge", "A ring with the reading in the middle."),
         new(WidgetType.Bar, "Bar", "One reading with a bar, in a small tile."),
@@ -579,6 +580,14 @@ public sealed partial class TileEditorViewModel : ObservableObject
             (spec.NearMaxWarn, spec.NearMaxCritical) = (_existing?.NearMaxWarn, _existing?.NearMaxCritical);
             Bars.ApplyTo(spec);
             SaveRows(spec);
+        }
+
+        if (spec.Type == WidgetType.Devices && _existing?.Type == WidgetType.Devices)
+        {
+            // Chosen on the cards themselves.
+            var saved = _existing.Clone();
+            (spec.HiddenRows, spec.Rows, spec.RowOrder, spec.Labels) = (saved.HiddenRows, saved.Rows, saved.RowOrder, saved.Labels);
+            (spec.KindColours, spec.OneColour) = (saved.KindColours, saved.OneColour);
         }
 
         if (spec.Type == WidgetType.Label && spec.Title is null && spec.Text is null)

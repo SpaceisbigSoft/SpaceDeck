@@ -15,6 +15,11 @@
   <t:VisibleWhenConverter x:Key="New.VisibleWhen" />
   <v:StretchedConverter x:Key="New.Stretched" />
 
+  <!-- A card for every device; also in the classic look, where a dashboard with it can come from the new one. -->
+  <DataTemplate x:Key="New.Tile.Devices">
+    <v:DevicesView />
+  </DataTemplate>
+
   <!-- ── Shared styles ── -->
   <Style x:Key="New.Frame" TargetType="Border">
     <Setter Property="Background" Value="{DynamicResource Skin.Card.Background}" />
