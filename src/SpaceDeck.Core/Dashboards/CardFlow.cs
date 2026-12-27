@@ -120,29 +120,51 @@ public static class CardFlow
                 items[KeyOf(group)] = new CardItem(KeyOf(group), heading, FoldedCount: isFolded ? group.SensorIds.Count : 0);
             }
 
-            foreach (var id in isFolded && isOpen?.Invoke(KeyOf(group)) != true ? [] : group.SensorIds)
+            foreach (var id in group.SensorIds)
             {
                 items[id] = new CardItem(id, IsCore: group.Style == CardGroupStyle.Cores, Size: SizeOf(spec, id));
             }
         }
 
-        return [.. Order(card, spec).Select(items.GetValueOrDefault).OfType<CardItem>()];
+        // A closed group hides what stands under its heading: a core that was dragged somewhere else is seen.
+        var result = new List<CardItem>();
+        IReadOnlyList<string> closed = [];
+        foreach (var item in Order(card, spec).Select(id => items[id]))
+        {
+            if (item.IsHeading)
+            {
+                closed = item.FoldedCount > 0 && isOpen?.Invoke(item.Id) != true ? card.Groups.First(g => g.Heading is not null && KeyOf(g) == item.Id).SensorIds : [];
+            }
+            else if (closed.Contains(item.Id))
+            {
+                continue;
+            }
+            else
+            {
+                closed = [];
+            }
+
+            result.Add(item);
+        }
+
+        return result;
     }
 
     /// <summary>The order with one item in front of another; one that isn't in it (from another card) comes in.</summary>
-    /// <param name="beforeId">Null = at the end.</param>
-    public static IReadOnlyList<string> Move(IReadOnlyList<string> order, string id, string? beforeId)
+    /// <param name="targetId">Null, or one that isn't there = at the end.</param>
+    /// <param name="after">Behind the target instead.</param>
+    public static IReadOnlyList<string> Move(IReadOnlyList<string> order, string id, string? targetId, bool after = false)
     {
         ArgumentNullException.ThrowIfNull(order);
         ArgumentNullException.ThrowIfNull(id);
-        if (id == beforeId)
+        if (id == targetId)
         {
             return order;
         }
 
         var result = order.Where(o => o != id).ToList();
-        var at = beforeId is null ? -1 : result.IndexOf(beforeId);
-        result.Insert(at < 0 ? result.Count : at, id);
+        var at = targetId is null ? -1 : result.IndexOf(targetId);
+        result.Insert(at < 0 ? result.Count : after ? at + 1 : at, id);
         return result;
     }
 

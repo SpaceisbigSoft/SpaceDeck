@@ -185,6 +185,8 @@ public sealed partial class DashboardViewModel : ObservableObject
                 {
                     Complete(dashboard); // sensors may have arrived meanwhile
                 }
+
+                _devicesLookedMs = null;
             }
         }
 
@@ -489,6 +491,7 @@ public sealed partial class DashboardViewModel : ObservableObject
                 _services.Dialogs.ReturnDashboardWindow(dashboard, reopenWindows);
             }
 
+            _devicesLookedMs = null; // it may be from before a device came
             OnPropertyChanged(nameof(IsWaiting));
             return true;
         }
@@ -599,8 +602,37 @@ public sealed partial class DashboardViewModel : ObservableObject
     /// <summary>With an embedded controller: how many of the motherboard's sensors had given a reading when its sections were made; null = not looked at any more.</summary>
     private int? _boardReadings;
 
+    /// <summary>When the devices were last compared with the dashboards; null = look with the next readings.</summary>
+    private long? _devicesLookedMs;
+
+    /// <summary>For tests.</summary>
+    internal Func<long> ClockMs { get; set; } = () => Environment.TickCount64;
+
+    /// <summary>
+    /// A tile for each new device on a dashboard made as "All devices", and for each device in place of the first version's one tile
+    /// for all. Not in the first half minute, when some are still to come, nor while somebody is about to change something; else
+    /// once a minute, as a device counts only when it has given a reading.
+    /// </summary>
+    private void TakeDevices()
+    {
+        if (_services.Store.IsSettling || IsEditing || _busy || ClockMs() - _devicesLookedMs < 60_000 || System.Windows.Interop.ComponentDispatcher.IsThreadModal
+            || !Dashboards.Any(d => d.AwaitsDevices) || Dashboards.Any(d => d.HasUnsavedNudges))
+        {
+            return;
+        }
+
+        _devicesLookedMs = ClockMs();
+        var sensors = DeviceReadings.Of(_services.Store);
+        var cards = DeviceCards.Build(sensors, new TileSpec { Type = WidgetType.Devices });
+        foreach (var dashboard in Dashboards.Where(d => d.AwaitsDevices))
+        {
+            dashboard.TakeDevices(sensors, cards);
+        }
+    }
+
     private void OnValuesApplied()
     {
+        TakeDevices();
         if (_boardReadings is { } before && !IsEditing)
         {
             RefreshBoard(before);
@@ -675,6 +707,7 @@ public sealed partial class DashboardViewModel : ObservableObject
 
     private void OnCatalogApplied()
     {
+        _devicesLookedMs = null;
         _boardReadings = _services.Store.Sensors.Any(s => s.HardwareKind == HardwareKind.EmbeddedController) ? BoardReadings() : null;
         if (Dashboards.Count == 0 && _services.Store.Sensors.Count > 0)
         {
@@ -805,6 +838,12 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         doc.Name = UniqueName(doc.Name);
         doc.MoveGroups = doc.Screen is null ? MovesNewDashboards : null;
+        if (!_services.Store.IsSettling && doc.Tiles.Find(DeviceTiles.IsForAll) is { } all
+            && DeviceCards.Split(DeviceReadings.Of(_services.Store), all) is { Shown.Count: > 0 } devices)
+        {
+            DeviceTiles.Replace(doc, all, devices.Shown, devices.Hidden); // else once all are there
+        }
+
         AsStep($"add dashboard {doc.Name}", () => Selected = Add(doc));
         if (doc.Tiles.Count == 0)
         {

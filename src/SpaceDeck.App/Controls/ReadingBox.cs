@@ -29,6 +29,9 @@ public enum ReadingBoxLook
 
     /// <summary>Compact, for a processor's cores: name, value and a small graph.</summary>
     Core,
+
+    /// <summary>As <see cref="Normal"/> with a high graph.</summary>
+    Large,
 }
 
 /// <summary>
@@ -49,6 +52,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         public const double NormalHeight = 128;
         public const double WideHeight = 92;
         public const double CoreHeight = 66;
+        public const double LargeHeight = 200;
 
         public const double Name = 13;
         public const double Value = 25;
@@ -261,8 +265,12 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
     {
         ReadingBoxLook.Core => Sizes.CoreHeight,
         ReadingBoxLook.Wide => Sizes.WideHeight,
+        ReadingBoxLook.Large => Sizes.LargeHeight,
         _ => Sizes.NormalHeight,
     });
+
+    /// <summary>What a large box has more than a normal one: all of it goes to the graph.</summary>
+    private double MoreGraph => Look == ReadingBoxLook.Large ? Sizes.LargeHeight - Sizes.NormalHeight : 0;
 
     /// <summary>The whole reading as a sentence, for screen readers.</summary>
     internal static string Describe(SensorItem sensor, string? label, string? device = null)
@@ -699,7 +707,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
 
         if (!isCore)
         {
-            var foot = (Look == ReadingBoxLook.Wide ? Sizes.WideSmallTop : Sizes.SmallTop) * scale;
+            var foot = (Look == ReadingBoxLook.Wide ? Sizes.WideSmallTop : Sizes.SmallTop + MoreGraph) * scale;
             if (isPast)
             {
                 DrawLimit(dc, foot, width, scale);
@@ -836,7 +844,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         {
             ReadingBoxLook.Core => (0, Sizes.CoreGraphTop * scale, Sizes.CoreGraph * scale),
             ReadingBoxLook.Wide => (TextWidth + (Sizes.WideGap * scale), (HeightOf(Look, scale) - (Sizes.WideGraph * scale)) / 2, Sizes.WideGraph * scale),
-            _ => (0, Sizes.GraphTop * scale, Sizes.Graph * scale),
+            _ => (0, Sizes.GraphTop * scale, (Sizes.Graph + MoreGraph) * scale),
         };
         var width = ActualWidth - left;
         if (width < 12 || _drawnUnit <= 0)
