@@ -40,6 +40,7 @@ public static class LayoutStepNames
                 WidgetType.Image => "picture",
                 WidgetType.ClosestToLimit => "closest to limit",
                 WidgetType.ActiveWarnings => "warnings",
+                WidgetType.Devices => "devices",
                 WidgetType.Label or WidgetType.Text => "text",
                 WidgetType.Section => "section",
                 _ => "tile",

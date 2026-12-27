@@ -1,4 +1,8 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.Core.Dashboards;
 
@@ -25,22 +29,571 @@ public enum CardGroupStyle
 }
 
 /// <param name="Heading">The small heading above it; null = none.</param>
-public sealed record CardGroup(string? Heading, CardGroupStyle Style, IReadOnlyList<string> SensorIds);
+public sealed record CardGroup(string? Heading, CardGroupStyle Style, IReadOnlyList<string> SensorIds)
+{
+    /// <summary>Very many cores: the group starts closed, behind "Show 96 cores".</summary>
+    public bool StartsFolded { get; init; }
+}
 
 /// <summary>One device's card on a <see cref="WidgetType.Devices"/> tile.</summary>
 /// <param name="Key">The hardware's id, or <see cref="DeviceCards.BoardKey"/> or <see cref="DeviceCards.MemoryKey"/> where several devices share a card.</param>
-/// <param name="AllSensorIds">Every reading that can be chosen for it, also those not shown.</param>
-/// <param name="HiddenCount">Usable readings that aren't shown.</param>
-public sealed record DeviceCard(string Key, string Title, string KindText, IReadOnlyList<CardGroup> Groups, IReadOnlyList<string> AllSensorIds, int HiddenCount);
+/// <param name="KindText">"Processor"; empty when the title says it.</param>
+/// <param name="AllSensorIds">Every reading that can be chosen for it, also advanced ones and those not shown.</param>
+/// <param name="HiddenCount">Usable readings that aren't shown: without the advanced ones and headers with no fan on them.</param>
+public sealed record DeviceCard(string Key, string Title, string KindText, IReadOnlyList<CardGroup> Groups, IReadOnlyList<string> AllSensorIds, int HiddenCount)
+{
+    /// <summary>The readings it has when nobody chose ("Standard selection").</summary>
+    public IReadOnlyList<string> StandardSensorIds { get; init; } = [];
 
-/// <summary>Which cards a <see cref="WidgetType.Devices"/> tile has, and which readings are on them. Pure.</summary>
-public static class DeviceCards
+    /// <summary>What each of <see cref="AllSensorIds"/> is called on the card: "Temperature", "P-core 1"; no two are the same.</summary>
+    public IReadOnlyDictionary<string, string> Labels { get; init; } = new Dictionary<string, string>();
+}
+
+/// <summary>
+/// Which cards a <see cref="WidgetType.Devices"/> tile has, and which readings are on them. Pure; nothing about the devices found
+/// is saved, only what the user changed.
+/// </summary>
+public static partial class DeviceCards
 {
     public const string BoardKey = "board";
     public const string MemoryKey = "memory";
 
-    public static IReadOnlyList<DeviceCard> Build(IReadOnlyList<CardSensor> sensors, TileSpec spec) => [];
+    /// <summary>The hardware id of the user's calculated sensors.</summary>
+    private const string CalculatedId = "calc";
 
-    /// <summary>"P-core 1", "E-core 9" or "Core 1" for a core's reading; null for any other.</summary>
-    public static string? ShortCoreName(string originalName) => null;
+    /// <summary>A card without groups of its own starts with this many readings at most; the cores come on top.</summary>
+    private const int MostReadings = 12;
+
+    /// <summary>With more cores the group starts folded.</summary>
+    private const int MostOpenCores = 32;
+    private const int MostBoardTemperatures = 6;
+    private const int MostBoardRails = 6;
+
+    /// <summary>More chiplets than this (Threadripper) are one reading, the hottest.</summary>
+    private const int MostChiplets = 4;
+
+    /// <summary>A core's readings, best first: AMD's processors have no temperature per core.</summary>
+    private static readonly SensorKind[] CoreKinds = [SensorKind.Temperature, SensorKind.Load, SensorKind.Clock];
+
+    private static readonly string[] BoardVcoreNames = ["Vcore", "CPU Vcore", "CPU Core"];
+    private static readonly string[] CpuVcoreNames = ["CPU Core", "Core (SVI2 TFN)", "VDDCR"];
+
+    /// <summary>The cards in their order, without the devices switched off.</summary>
+    public static IReadOnlyList<DeviceCard> Build(IReadOnlyList<CardSensor> sensors, TileSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        return [.. All(sensors, spec).Where(c => spec.HiddenRows?.Contains(c.Key) != true)];
+    }
+
+    /// <summary>The devices switched off that are there now, for showing them again.</summary>
+    public static IReadOnlyList<DeviceCard> Hidden(IReadOnlyList<CardSensor> sensors, TileSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        return [.. All(sensors, spec).Where(c => spec.HiddenRows?.Contains(c.Key) == true)];
+    }
+
+    /// <summary>
+    /// Saves which of a card's readings are shown: only what differs from the standard selection, so a later reading of the device
+    /// (a fan that turns for the first time) still appears by itself. Other cards' choices, and those for sensors that aren't there now, stay.
+    /// </summary>
+    public static void Choose(TileSpec spec, DeviceCard card, IEnumerable<string> shownIds)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        ArgumentNullException.ThrowIfNull(card);
+        ArgumentNullException.ThrowIfNull(shownIds);
+        var shown = shownIds.ToHashSet(StringComparer.Ordinal);
+        var all = card.AllSensorIds.ToHashSet(StringComparer.Ordinal);
+        var standard = card.StandardSensorIds.ToHashSet(StringComparer.Ordinal);
+        List<string> rows = [.. (spec.Rows ?? []).Where(id => !all.Contains(id)), .. card.AllSensorIds.Where(id => shown.Contains(id) && !standard.Contains(id))];
+        List<string> hidden = [.. (spec.HiddenRows ?? []).Where(id => !all.Contains(id)), .. card.StandardSensorIds.Where(id => !shown.Contains(id))];
+        spec.Rows = rows.Count > 0 ? rows : null;
+        spec.HiddenRows = hidden.Count > 0 ? hidden : null;
+    }
+
+    /// <summary>
+    /// "P-core 1", "E-core 9" or "Core 1" for a core's reading, "Core 1, thread 2" for a further thread's; null for any other. The
+    /// loads of an Intel processor with two kinds of core only have an overall number: <see cref="DeviceCard.Labels"/> knows the kind.
+    /// </summary>
+    public static string? ShortCoreName(string originalName)
+    {
+        ArgumentNullException.ThrowIfNull(originalName);
+        return CoreName().Match(originalName) is { Success: true } match
+            ? CoreText(match.Groups["type"].Value.ToUpperInvariant(), Number(match, "core"), Number(match, "thread")) : null;
+    }
+
+    // ── The devices. ──
+
+    private static List<DeviceCard> All(IReadOnlyList<CardSensor> sensors, TileSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(sensors);
+        var ticked = (spec.Rows ?? []).ToHashSet(StringComparer.Ordinal);
+        var off = (spec.HiddenRows ?? []).ToHashSet(StringComparer.Ordinal);
+
+        // What the user hid everywhere, or never gave a reading (an input without a probe), isn't there.
+        var there = sensors.Where(s => !s.IsHidden && (s.HasDelivered || ticked.Contains(s.Id))).DistinctBy(s => s.Id, StringComparer.Ordinal).ToList();
+        IEnumerable<List<CardSensor>> Each(params HardwareKind[] kinds) =>
+            there.Where(s => kinds.Contains(s.HardwareKind) && s.HardwareId != CalculatedId).GroupBy(s => s.HardwareId, StringComparer.Ordinal).Select(g => g.ToList());
+
+        var cards = new List<DeviceCard>();
+        void Add(string key, string title, string kindText, List<CardSensor> device, List<CardSensor> standard, Func<CardSensor, int>? groupOf = null, string?[]? headings = null)
+        {
+            if (device.Count > 0)
+            {
+                cards.Add(Card(key, title, kindText, device, standard, ticked, off, groupOf, headings));
+            }
+        }
+
+        // What the board's chip reads under the same name stays the chip's, also when the user hid it: not the same thing twice.
+        var ofTheChip = sensors.Where(s => s.HardwareKind == HardwareKind.SuperIo && s.HasDelivered).Select(s => (s.Kind, s.OriginalName)).ToHashSet();
+        var board = there.Where(s => s.HardwareKind is HardwareKind.Motherboard or HardwareKind.SuperIo
+            || (s.HardwareKind == HardwareKind.EmbeddedController && !ofTheChip.Contains((s.Kind, s.OriginalName)))).ToList();
+        var boardVcore = Pick(board.Where(s => s.HardwareKind == HardwareKind.SuperIo), SensorKind.Voltage, BoardVcoreNames);
+
+        foreach (var cpu in Each(HardwareKind.Cpu))
+        {
+            Add(cpu[0].HardwareId, DisplayNames.Short(cpu[0].HardwareName), "Processor", cpu, Processor(cpu, sensors, boardVcore is null));
+        }
+
+        foreach (var gpu in GpuOrder.MainFirst(there.Where(s => s.HardwareKind == HardwareKind.Gpu), s => new GpuSensor(s.HardwareId, s.HardwareName, s.Kind, s.OriginalName)))
+        {
+            Add(gpu[0].HardwareId, DisplayNames.Short(gpu[0].HardwareName), GpuNames.IsIntegrated(gpu[0].HardwareName) ? "Integrated graphics" : "Graphics card", gpu, Graphics(gpu));
+        }
+
+        if (board.Count > 0)
+        {
+            var name = sensors.Select(s => s.BoardName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n))
+                ?? sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Motherboard)?.HardwareName;
+            var standard = Board(board, boardVcore);
+            var hasPump = standard.Exists(IsPump) || board.Exists(s => ticked.Contains(s.Id) && IsPump(s));
+            Add(BoardKey, name ?? "Motherboard", name is null ? "" : "Motherboard", board, standard,
+                s => s.Kind switch
+                {
+                    SensorKind.Temperature => 0,
+                    SensorKind.Voltage => 1,
+                    SensorKind.Fan or SensorKind.Control => 2,
+                    _ => 3,
+                },
+                ["System", "Voltages", hasPump ? "Fans and pump" : "Fans", "Other"]);
+        }
+
+        foreach (var cooler in Each(HardwareKind.Cooler))
+        {
+            Add(cooler[0].HardwareId, cooler[0].HardwareName, "Liquid cooler", cooler, Everything(cooler, byKind: true));
+        }
+
+        var memory = there.Where(s => s.HardwareKind == HardwareKind.Memory && !s.HardwareName.Contains("Virtual", StringComparison.OrdinalIgnoreCase)).ToList();
+        var sticks = memory.GroupBy(s => s.HardwareId, StringComparer.Ordinal).Count(g => !g.Any(s => s.Kind == SensorKind.Load || IsUsedMemory(s)));
+        Add(MemoryKey, "Memory", sticks == 0 ? "" : string.Create(CultureInfo.InvariantCulture, $"{sticks} stick{(sticks == 1 ? "" : "s")}"), memory, Memory(memory));
+
+        foreach (var psu in Each(HardwareKind.Psu))
+        {
+            Add(psu[0].HardwareId, psu[0].HardwareName, "Power supply", psu, Everything(psu, byKind: true));
+        }
+
+        foreach (var drive in Each(HardwareKind.Storage))
+        {
+            Add(drive[0].HardwareId, drive[0].HardwareName, "Drive", drive, Drive(drive));
+        }
+
+        foreach (var adapter in Each(HardwareKind.Network).Where(a => !AdapterNames.IsVirtual(a[0].HardwareName) && a.Exists(s => s.Kind == SensorKind.Throughput)))
+        {
+            Add(adapter[0].HardwareId, adapter[0].HardwareName, "Network", adapter, Adapter(adapter));
+        }
+
+        foreach (var battery in Each(HardwareKind.Battery))
+        {
+            Add(battery[0].HardwareId, battery[0].HardwareName, "Battery", battery, Battery(battery));
+        }
+
+        foreach (var other in Each(HardwareKind.Other))
+        {
+            Add(other[0].HardwareId, other[0].HardwareName, "Device", other, Everything(other, byKind: false));
+        }
+
+        var calculated = there.Where(s => s.HardwareId == CalculatedId).ToList();
+        Add(CalculatedId, "Calculated", "", calculated, Everything(calculated, byKind: false));
+
+        return [.. SectionRowOrder.Sort(Named(cards, spec), c => c.Key, _ => false, spec.RowOrder)];
+    }
+
+    /// <summary>The user's headings; two devices of one name (two equal drives) are numbered.</summary>
+    private static List<DeviceCard> Named(List<DeviceCard> cards, TileSpec spec)
+    {
+        var numbers = cards.GroupBy(c => c.Title, StringComparer.Ordinal).Where(g => g.Count() > 1)
+            .SelectMany(g => g.Select((c, i) => (c.Key, Number: i + 1))).ToDictionary(x => x.Key, x => x.Number, StringComparer.Ordinal);
+        return [.. cards.Select(c => spec.Labels is { } labels && labels.TryGetValue(c.Key, out var own) && !string.IsNullOrWhiteSpace(own) ? c with { Title = own.Trim() }
+            : numbers.TryGetValue(c.Key, out var n) ? c with { Title = string.Create(CultureInfo.InvariantCulture, $"{c.Title} #{n}") } : c)];
+    }
+
+    private static DeviceCard Card(string key, string title, string kindText, List<CardSensor> device, List<CardSensor> standard,
+        HashSet<string> ticked, HashSet<string> off, Func<CardSensor, int>? groupOf, string?[]? headings)
+    {
+        var cores = Cores(device);
+        var standardIds = standard.Select(s => s.Id).ToList();
+        var shown = standard.Concat(device.Where(s => ticked.Contains(s.Id) && !standardIds.Contains(s.Id))).Where(s => !off.Contains(s.Id)).ToList();
+
+        var groups = shown.Where(s => !cores.ContainsKey(s.Id)).GroupBy(s => groupOf?.Invoke(s) ?? 0).OrderBy(g => g.Key)
+            .Select(g => new CardGroup(headings?[g.Key], CardGroupStyle.Readings, [.. g.Select(s => s.Id)])).ToList();
+
+        // The entry of each core, then what else was chosen of the cores, by kind.
+        var ofCores = shown.Where(s => cores.ContainsKey(s.Id)).ToList();
+        var entry = standard.Where(s => cores.ContainsKey(s.Id)).GroupBy(s => s.Kind).OrderByDescending(g => g.Count()).Select(g => (SensorKind?)g.Key).FirstOrDefault();
+        bool IsEntry(CardSensor s) => s.Kind == entry || standardIds.Contains(s.Id);
+        foreach (var group in ofCores.GroupBy(s => IsEntry(s) ? null : (SensorKind?)s.Kind).OrderBy(g => g.Key is null ? 0 : 1).ThenBy(g => g.Key))
+        {
+            groups.Add(new CardGroup(CoresHeading(group.Key), CardGroupStyle.Cores,
+                [.. group.OrderBy(s => cores[s.Id].Order).ThenBy(s => cores[s.Id].Thread).Select(s => s.Id)]) { StartsFolded = group.Count() > MostOpenCores });
+        }
+
+        var shownIds = shown.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+        return new DeviceCard(key, title, kindText, groups, [.. device.Select(s => s.Id)], device.Count(s => IsUsable(s) && !shownIds.Contains(s.Id)))
+        {
+            StandardSensorIds = standardIds,
+            Labels = LabelsOf(device, standardIds.ToHashSet(StringComparer.Ordinal), cores),
+        };
+    }
+
+    private static string CoresHeading(SensorKind? kind) => kind switch
+    {
+        null => "Cores",
+        SensorKind.Temperature => "Core temperatures",
+        SensorKind.Load => "Core loads",
+        SensorKind.Clock => "Core clocks",
+        SensorKind.Voltage => "Core voltages",
+        SensorKind.Power => "Core power",
+        SensorKind.Factor => "Core multipliers",
+        _ => "Other core readings",
+    };
+
+    // ── Which readings a card starts with. ──
+
+    /// <param name="all">All sensors, also hidden ones: a core whose reading the user hid gets no other in its place.</param>
+    private static List<CardSensor> Processor(List<CardSensor> cpu, IReadOnlyList<CardSensor> all, bool withVcore)
+    {
+        var chiplets = cpu.Where(s => s.Kind == SensorKind.Temperature && ChipletName().IsMatch(s.OriginalName)).ToList();
+        List<CardSensor?> main =
+        [
+            CpuTemperature(cpu),
+            Pick(cpu, SensorKind.Load, "CPU Total"),
+            CpuPower(cpu),
+            Pick(cpu, SensorKind.Temperature, "Core Max"),
+            .. chiplets.Count is >= 2 and <= MostChiplets ? chiplets : [],
+            chiplets.Count > MostChiplets ? Pick(cpu, SensorKind.Temperature, "CCDs Max (Tdie)") : null,
+            Pick(cpu, SensorKind.Clock, "Cores (Average)"),
+            withVcore ? Pick(cpu, SensorKind.Voltage, CpuVcoreNames) : null,
+        ];
+
+        // Every core, by its best reading. Of its threads' loads the first: the app shows the busiest thread's in its place.
+        var withHidden = all.Where(s => s.HardwareId == cpu[0].HardwareId && s.HasDelivered && !s.IsAdvanced).DistinctBy(s => s.Id, StringComparer.Ordinal).ToList();
+        var cores = Cores(withHidden);
+        var entries = withHidden.Where(s => cores.TryGetValue(s.Id, out var core) && core.IsCertain && CoreKinds.Contains(s.Kind))
+            .GroupBy(s => cores[s.Id].Order).OrderBy(g => g.Key)
+            .Select(g => g.OrderBy(s => Array.IndexOf(CoreKinds, s.Kind)).ThenBy(s => cores[s.Id].Thread).First())
+            .Where(s => !s.IsHidden);
+        return [.. main.OfType<CardSensor>().Distinct(), .. entries];
+    }
+
+    private static CardSensor? CpuTemperature(List<CardSensor> cpu) =>
+        Pick(cpu, SensorKind.Temperature, [.. CoolerScreenLayout.CpuTemperatureNames])
+        ?? cpu.Find(s => IsMeasured(s) && s.Kind == SensorKind.Temperature && !CpuTemperatures.IsOtherPart(s.OriginalName) && !CoreName().IsMatch(s.OriginalName));
+
+    private static CardSensor? CpuPower(List<CardSensor> cpu) => Pick(cpu, SensorKind.Power, "CPU Package", "Package");
+
+    private static List<CardSensor> Graphics(List<CardSensor> gpu)
+    {
+        var fans = gpu.Where(s => s.Kind == SensorKind.Fan).ToList();
+        return Few(
+        [
+            GpuTemperature(gpu),
+            Pick(gpu, SensorKind.Temperature, "GPU Hot Spot"),
+            Pick(gpu, SensorKind.Temperature, "GPU Memory Junction", "GPU Memory"),
+            GpuLoad(gpu),
+            GpuMemory(gpu),
+            GpuPower(gpu),
+            Pick(gpu, SensorKind.Clock, "GPU Core"),
+            .. fans.Count > 0 ? fans : gpu.Where(s => s.Kind == SensorKind.Control),
+        ]);
+    }
+
+    private static CardSensor? GpuTemperature(List<CardSensor> gpu) => Pick(gpu, SensorKind.Temperature, [.. CoolerScreenLayout.GpuTemperatureNames]);
+
+    private static CardSensor? GpuLoad(List<CardSensor> gpu) => Pick(gpu, SensorKind.Load, "GPU Core", "D3D 3D");
+
+    private static CardSensor? GpuPower(List<CardSensor> gpu) => Pick(gpu, SensorKind.Power, [.. GpuNames.PowerOrCoreNames]);
+
+    /// <summary>In percent where the card says so (on AMD's cards that name is another reading, <see cref="GpuNames.ReadingName"/>), else how much.</summary>
+    private static CardSensor? GpuMemory(List<CardSensor> gpu) =>
+        Pick(gpu.Where(s => GpuNames.ReadingName(s.Id, s.Kind, s.OriginalName) == s.OriginalName), SensorKind.Load, "GPU Memory")
+        ?? Pick(gpu, SensorKind.SmallData, "GPU Memory Used", "D3D Dedicated Memory Used");
+
+    private static List<CardSensor> Board(List<CardSensor> board, CardSensor? vcore)
+    {
+        var usable = board.Where(IsMeasured).ToList();
+
+        // Of a board nobody named the inputs of, the first few are better than none.
+        var temperatures = usable.Where(s => s.Kind == SensorKind.Temperature).ToList();
+        var named = temperatures.Where(s => s.Name != s.OriginalName || !UnnamedInput().IsMatch(s.OriginalName)).ToList();
+
+        // A second chip measures the same rails again.
+        var rails = usable.Where(s => s is { Kind: SensorKind.Voltage, NominalValue: not null } && s != vcore).DistinctBy(s => s.OriginalName, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(s => s.NominalValue).ThenBy(s => s.OriginalName.StartsWith('+') ? 0 : 1).ToList();
+        return
+        [
+            .. (named.Count > 0 ? named : temperatures).Take(MostBoardTemperatures),
+            .. rails.Where(s => !VoltageRails.IsBattery(s.NominalValue!.Value)).Take(MostBoardRails),
+            .. vcore is null ? [] : new[] { vcore },
+            .. rails.Where(s => VoltageRails.IsBattery(s.NominalValue!.Value)).Take(1),
+            .. usable.Where(s => s is { Kind: SensorKind.Fan, HasTurned: not false }).OrderBy(s => IsPump(s) ? 0 : 1).Take(MostReadings),
+        ];
+    }
+
+    private static List<CardSensor> Memory(List<CardSensor> memory) => Few(
+    [
+        memory.Find(s => s.Kind == SensorKind.Load) ?? memory.Find(IsUsedMemory),
+        .. memory.Where(s => s.Kind == SensorKind.Temperature && IsMeasured(s)).GroupBy(s => s.HardwareId, StringComparer.Ordinal).Select(g => g.MinBy(s => s.OriginalName.Length)),
+    ]);
+
+    private static List<CardSensor> Drive(List<CardSensor> drive) => Few(
+    [
+        Pick(drive, SensorKind.Temperature, "Composite Temperature", "Temperature") ?? drive.Find(s => s.Kind == SensorKind.Temperature && IsMeasured(s)),
+        drive.Find(s => s.Kind == SensorKind.Load && Has(s, "Used")),
+        drive.Find(s => s.Kind == SensorKind.Throughput && Has(s, "Read")),
+        drive.Find(s => s.Kind == SensorKind.Throughput && Has(s, "Write")),
+    ]);
+
+    private static List<CardSensor> Adapter(List<CardSensor> adapter) => Few(
+    [
+        adapter.Find(s => s.Kind == SensorKind.Throughput && Has(s, "Download")),
+        adapter.Find(s => s.Kind == SensorKind.Throughput && Has(s, "Upload")),
+    ]);
+
+    private static List<CardSensor> Battery(List<CardSensor> battery) => Few(
+    [
+        battery.Find(s => s.Kind == SensorKind.Level && Has(s, "Charge")),
+        battery.Find(s => s.Kind == SensorKind.Power),
+        battery.Find(s => s.Kind == SensorKind.TimeSpan),
+        battery.Find(s => s.Kind == SensorKind.Level && Has(s, "Degradation")),
+    ]);
+
+    /// <summary>All there is, up to <see cref="MostReadings"/>; without the duty of a fan whose speed is there, and without running times.</summary>
+    /// <param name="byKind">Temperatures, fans and power before the rest; false = as the device lists them.</param>
+    private static List<CardSensor> Everything(List<CardSensor> device, bool byKind)
+    {
+        var fans = device.Where(s => s.Kind == SensorKind.Fan).Select(s => s.OriginalName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var usable = device.Where(s => IsMeasured(s) && !(byKind && s.Kind == SensorKind.TimeSpan) && !(s.Kind == SensorKind.Control && fans.Contains(s.OriginalName)));
+        return [.. (byKind ? usable.OrderBy(Rank) : usable).Take(MostReadings)];
+
+        static int Rank(CardSensor s) => s.Kind switch
+        {
+            SensorKind.Temperature => 0,
+            SensorKind.Fan => 1,
+            SensorKind.Power => 2,
+            SensorKind.Load or SensorKind.Level => 3,
+            SensorKind.Voltage => 4,
+            _ => 5,
+        };
+    }
+
+    // ── What they are called on the card, where the device's name stands above. ──
+
+    private static Dictionary<string, string> LabelsOf(List<CardSensor> device, HashSet<string> standard, Dictionary<string, Core> cores)
+    {
+        var temperature = device[0].HardwareKind switch { HardwareKind.Cpu => CpuTemperature(device), HardwareKind.Gpu => GpuTemperature(device), _ => null };
+        var power = device[0].HardwareKind switch { HardwareKind.Cpu => CpuPower(device), HardwareKind.Gpu => GpuPower(device), _ => null };
+        var gpuMemory = device[0].HardwareKind == HardwareKind.Gpu ? GpuMemory(device) : null;
+        var gpuLoad = device[0].HardwareKind == HardwareKind.Gpu ? GpuLoad(device) : null;
+        var oneFan = device.Count(s => s.Kind == SensorKind.Fan) == 1;
+
+        string Short(CardSensor s)
+        {
+            if (s.Name != s.OriginalName)
+            {
+                return s.Name; // the user's, or a stick's by its slot
+            }
+
+            if (cores.TryGetValue(s.Id, out var core))
+            {
+                return CoreText(core.Type, core.Number, core.Thread) + (standard.Contains(s.Id) ? "" : KindWord(s.Kind));
+            }
+
+            var name = GpuNames.ReadingName(s.Id, s.Kind, s.OriginalName);
+            return s.HardwareKind switch
+            {
+                _ when s == temperature => "Temperature",
+                _ when s == power => name == GpuNames.CorePower ? "Core power" : "Power",
+                HardwareKind.Cpu => (name, s.Kind) switch
+                {
+                    ("CPU Total", _) => "Load",
+                    ("CPU Core Max", _) => "Busiest thread",
+                    ("Core Max", _) => "Hottest core",
+                    ("Core Average", _) => "Average core",
+                    ("CCDs Max (Tdie)", _) => "Hottest CCD",
+                    ("Cores (Average)", _) => "Average clock",
+                    (_, SensorKind.Voltage) when CpuVcoreNames.Contains(name) => "Core voltage",
+                    _ when ChipletName().Match(name) is { Success: true } chiplet => $"CCD {chiplet.Groups[1].Value}",
+                    _ => name,
+                },
+                HardwareKind.Gpu => (name, s.Kind) switch
+                {
+                    _ when s == gpuMemory => "Memory used",
+                    _ when s == gpuLoad => "Load",
+                    (GpuNames.MemoryActivity, _) => "Memory activity",
+                    ("GPU Core", SensorKind.Clock) => "Core clock",
+                    ("GPU Core", SensorKind.Voltage) => "Core voltage",
+                    ("GPU Hot Spot", _) => "Hot spot",
+                    ("GPU Memory Junction", _) => "Memory junction",
+                    ("GPU Memory", SensorKind.Temperature) => "Memory chips",
+                    ("GPU Memory", SensorKind.Clock) => "Memory clock",
+                    ("GPU Memory Used", _) => "VRAM used",
+                    (_, SensorKind.Fan) when oneFan => "Fan",
+                    _ => name.StartsWith("GPU ", StringComparison.Ordinal) && name.Length > 4 ? char.ToUpperInvariant(name[4]) + name[5..] : name,
+                },
+                HardwareKind.Memory => (name, s.Kind) switch
+                {
+                    ("Memory", SensorKind.Load) => "Used",
+                    ("Memory Used", _) => "Memory used",
+                    ("Memory Available", _) => "Available",
+                    _ => name,
+                },
+                HardwareKind.Storage => name switch
+                {
+                    "Composite Temperature" => "Temperature",
+                    "Used Space" => "Used space",
+                    "Read Rate" => "Read",
+                    "Write Rate" => "Write",
+                    _ => name,
+                },
+                HardwareKind.Network => name switch
+                {
+                    "Download Speed" => "Download",
+                    "Upload Speed" => "Upload",
+                    _ => name,
+                },
+                HardwareKind.Battery => name switch
+                {
+                    "Charge Level" => "Charge",
+                    "Degradation Level" => "Wear",
+                    "Remaining Time (Estimated)" => "Time left",
+                    _ => name,
+                },
+                HardwareKind.Cooler => StatusNames.InList(OfCooler(s), s.Kind, s.HardwareKind),
+                _ => StatusNames.InList(name, s.Kind, s.HardwareKind),
+            };
+        }
+
+        // The readings of the standard selection first, so that ticking others never changes their names.
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var chips = device.Select(s => s.HardwareId).Distinct(StringComparer.Ordinal).Skip(1).Any();
+        var kinds = device.Select(s => (Label: Short(s), s.Kind)).Distinct().ToLookup(x => x.Label, x => x.Kind, StringComparer.OrdinalIgnoreCase);
+        foreach (var s in device.OrderBy(s => standard.Contains(s.Id) ? 0 : 1))
+        {
+            // A name twice: say which kind of reading, or which of the board's chips.
+            var label = Short(s);
+            string[] names = kinds[label].Skip(1).Any() ? [label, label + KindWord(s.Kind)] : [label];
+            string[] choices = [.. names, .. chips ? names.Select(n => $"{n} ({s.HardwareName})") : []];
+            var free = choices.FirstOrDefault(c => !taken.Contains(c));
+            for (var n = 2; free is null; n++)
+            {
+                var numbered = string.Create(CultureInfo.InvariantCulture, $"{label} ({n})");
+                free = taken.Contains(numbered) ? null : numbered;
+            }
+
+            taken.Add(free);
+            result[s.Id] = free;
+        }
+
+        return result;
+    }
+
+    /// <summary>FanControl names a cooler's readings with the device: "Lian Li GA II LCD Pump RPM" is its "Pump".</summary>
+    private static string OfCooler(CardSensor s)
+    {
+        var name = s.OriginalName;
+        name = name.StartsWith(s.HardwareName + " ", StringComparison.OrdinalIgnoreCase) ? name[(s.HardwareName.Length + 1)..] : name;
+        return s.Kind == SensorKind.Fan && name.EndsWith(" RPM", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+    }
+
+    private static string KindWord(SensorKind kind) => kind switch
+    {
+        SensorKind.Fan => " speed",
+        SensorKind.Control => " duty",
+        SensorKind.Data or SensorKind.SmallData => " size",
+        SensorKind.Throughput => " rate",
+        SensorKind.TimeSpan => " time",
+        SensorKind.Factor => " multiplier",
+        SensorKind.TemperatureDifference => " difference",
+        SensorKind.Other => "",
+        _ => " " + kind.ToString().ToLowerInvariant(),
+    };
+
+    // ── The cores. ──
+
+    /// <param name="Order">P-cores first, then E-cores.</param>
+    /// <param name="IsCertain">False for a load whose number is past the last core.</param>
+    private readonly record struct Core(string Type, int Number, int Thread, int Order, bool IsCertain);
+
+    /// <summary>
+    /// The core of each per-core reading. With both kinds of core, Intel's clocks and temperatures say which ("P-Core #1",
+    /// "E-Core #1") while the loads count all cores through, P-cores first. Without the driver there are only loads, and nothing
+    /// says which kind a core is: they are "Core 1" to "Core 24".
+    /// </summary>
+    private static Dictionary<string, Core> Cores(List<CardSensor> device)
+    {
+        var parsed = device.Where(s => s.HardwareKind == HardwareKind.Cpu).Select(s => (s.Id, Match: CoreName().Match(s.OriginalName))).Where(x => x.Match.Success)
+            .Select(x => (x.Id, Type: x.Match.Groups["type"].Value.ToUpperInvariant(), Number: Number(x.Match, "core"), Thread: Number(x.Match, "thread"))).ToList();
+        var plain = parsed.Where(x => x.Type.Length == 0).ToList();
+        List<(string Type, int Number)> typed = [.. parsed.Where(x => x.Type.Length > 0).Select(x => (x.Type, x.Number)).Distinct()
+            .OrderBy(c => c.Type switch { "P" => 0, "E" => 1, _ => 2 }).ThenBy(c => c.Number)];
+        if (typed.Count > 0)
+        {
+            return parsed.ToDictionary(x => x.Id, x =>
+            {
+                var place = x.Type.Length > 0 ? typed.IndexOf((x.Type, x.Number)) : x.Number - 1;
+                return place >= 0 && place < typed.Count
+                    ? new Core(typed[place].Type, typed[place].Number, x.Thread, place, true)
+                    : new Core("", x.Number, x.Thread, x.Number, false);
+            }, StringComparer.Ordinal);
+        }
+
+        return plain.ToDictionary(x => x.Id, x => new Core("", x.Number, x.Thread, x.Number, true), StringComparer.Ordinal);
+    }
+
+    private static string CoreText(string type, int number, int thread) =>
+        string.Create(CultureInfo.InvariantCulture, $"{(type.Length == 0 ? "Core" : type + "-core")} {number}{(thread > 1 ? $", thread {thread}" : "")}");
+
+    private static int Number(Match match, string group) =>
+        match.Groups[group] is { Success: true } g ? int.Parse(g.ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture) : 0;
+
+    // ── Finding a reading. ──
+
+    /// <summary>The first name there is, in the order of the names; also an advanced one, as it was asked for by name.</summary>
+    private static CardSensor? Pick(IEnumerable<CardSensor> sensors, SensorKind kind, params string[] names)
+    {
+        var all = sensors.Where(s => s.Kind == kind).ToList();
+        return names.Select(n => all.Find(s => s.OriginalName.Equals(n, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(s => s is not null);
+    }
+
+    private static List<CardSensor> Few(IEnumerable<CardSensor?> sensors) => [.. sensors.OfType<CardSensor>().Distinct().Take(MostReadings)];
+
+    private static bool IsMeasured(CardSensor s) => !s.IsAdvanced && (s.Kind != SensorKind.Temperature || TemperatureNames.IsRealTemperature(s.OriginalName));
+
+    private static bool IsUsable(CardSensor s) => !s.IsAdvanced && s.HasDelivered
+        && !(s is { Kind: SensorKind.Fan, HasTurned: false } && s.HardwareKind is HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController);
+
+    private static bool IsPump(CardSensor s) => s.Kind == SensorKind.Fan && PumpNames.IsPump(s.OriginalName, s.Name);
+
+    private static bool IsUsedMemory(CardSensor s) => s.Kind == SensorKind.Data && Has(s, "Used");
+
+    private static bool Has(CardSensor s, string text) => s.OriginalName.Contains(text, StringComparison.OrdinalIgnoreCase);
+
+    [GeneratedRegex(@"^(?:CPU )?(?:(?<type>[PE])-)?Core #(?<core>[0-9]{1,5})(?: Thread #(?<thread>[0-9]{1,5}))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex CoreName();
+
+    [GeneratedRegex(@"^CCD([0-9]{1,2}) \(Tdie\)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ChipletName();
+
+    /// <summary>"Temperature #3": the chip's input, of which nobody knows what it measures.</summary>
+    [GeneratedRegex(@"^Temperature #[0-9]{1,2}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex UnnamedInput();
 }
