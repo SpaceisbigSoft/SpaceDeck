@@ -6,7 +6,8 @@ namespace SpaceDeck.App.Views;
 
 /// <summary>A reading or heading as it lies on the dashboard while the layout is edited.</summary>
 /// <param name="IsWide">It has its line for itself: another one goes above or below it, not beside it.</param>
-internal sealed record ReadingSpot(string Id, Rect Bounds, bool IsHeading, bool IsWide);
+/// <param name="HiddenId">Of a closed heading: the first reading behind it.</param>
+internal sealed record ReadingSpot(string Id, Rect Bounds, bool IsHeading, bool IsWide, string? HiddenId = null);
 
 /// <summary>A device's card with what is on it, in its order.</summary>
 internal sealed record CardSpot(string TileId, Rect Bounds, IReadOnlyList<ReadingSpot> Items);
@@ -101,6 +102,8 @@ internal sealed class ReadingDrag(string tileId, IReadOnlyList<string> ids, Poin
             return ReadingDrop.None; // it stands there now
         }
 
+        // Right below a closed heading is in front of what it hides. A section can't go there: it would take that over.
+        before = place > 0 && items[place - 1].HiddenId is { } hidden && !CardFlow.IsHeading(ids[0]) ? hidden : before;
         return new ReadingDrop(card.TileId, before, MarkAt(card, on ?? items.LastOrDefault(), isAfter));
     }
 

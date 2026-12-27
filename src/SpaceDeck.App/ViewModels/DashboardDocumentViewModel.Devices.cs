@@ -323,12 +323,17 @@ public sealed partial class DashboardDocumentViewModel
         }
 
         SyncSpecs();
+        var before = CellRect.Of(now.Spec);
         if (!change(now.Spec))
         {
             return false;
         }
 
-        Settle(Document.Tiles, now.Spec);
+        if (CellRect.Of(now.Spec) != before)
+        {
+            Settle(Document.Tiles, now.Spec); // another name or order moves no tiles
+        }
+
         Show(step, now);
         return true;
     }
@@ -367,8 +372,8 @@ public sealed partial class DashboardDocumentViewModel
     /// <param name="cards">All devices with their standard selection.</param>
     internal void TakeDevices(IReadOnlyList<CardSensor> sensors, IReadOnlyList<DeviceCard> cards)
     {
-        var known = Document.DeviceKeys?.Count;
         SyncSpecs();
+        var before = DashboardRepository.Serialize(Document);
         foreach (var all in Document.Tiles.Where(CoreTiles.IsForAll).ToList())
         {
             var (shown, hidden) = DeviceCards.Split(sensors, all);
@@ -379,13 +384,13 @@ public sealed partial class DashboardDocumentViewModel
         }
 
         var moved = CoreTiles.FollowDevices(Document, cards);
-        foreach (var tile in CoreTiles.Missing(Document, cards))
+        foreach (var tile in CoreTiles.Missing(Document, cards, spec => DeviceCards.CardFor(sensors, spec)))
         {
             Document.Tiles.Add(tile);
             GridLayout.ResolveCollisions(Document.Tiles, tile);
         }
 
-        if (moved.Count == 0 && Document.DeviceKeys?.Count == known && Document.Tiles.SequenceEqual(Tiles.Select(t => t.Spec)))
+        if (DashboardRepository.Serialize(Document) == before)
         {
             return;
         }
@@ -404,6 +409,7 @@ public sealed partial class DashboardDocumentViewModel
             }
 
             Tiles[i].LoadPosition();
+            Tiles[i].Devices?.Refresh();
         }
 
         OnPropertyChanged(nameof(IsEmpty));

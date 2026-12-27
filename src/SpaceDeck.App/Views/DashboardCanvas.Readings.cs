@@ -262,7 +262,7 @@ public partial class DashboardCanvas
                 var places = handles.TransformToVisual(_panel);
                 var bounds = places.TransformBounds(handles.Viewport);
                 cards.Add(new CardSpot(tile.Id, Rect.Union(bounds, _panel!.CellBounds(tile.Cells)), [.. items.Plan.Cells.Select(c => new ReadingSpot(
-                    c.Item.Id, items.TransformToVisual(_panel).TransformBounds(items.BoundsOf(c)), c.Item.IsHeading, c.Item.IsHeading || c.Units >= items.Plan.Units))]));
+                    c.Item.Id, items.TransformToVisual(_panel).TransformBounds(items.BoundsOf(c)), c.Item.IsHeading, c.Item.IsHeading || c.Units >= items.Plan.Units, tile.Devices.HiddenBelow(c.Item)))]));
             }
 
             others.Add(tile.Cells);
@@ -407,7 +407,8 @@ public partial class DashboardCanvas
             to = Math.Clamp(to, 0, rest.Count);
             if (to != at)
             {
-                dashboard.NudgeItem(tile, entry.Id, to < rest.Count ? rest[to].Item.Id : null);
+                var hidden = to > 0 && !handle.IsHeading ? tile.Devices?.HiddenBelow(rest[to - 1].Item) : null;
+                dashboard.NudgeItem(tile, entry.Id, hidden ?? (to < rest.Count ? rest[to].Item.Id : null));
             }
 
             text = $"{entry.Label}: {to + 1} of {cells.Count}";

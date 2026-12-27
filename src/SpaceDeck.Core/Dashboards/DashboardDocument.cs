@@ -333,7 +333,7 @@ public sealed class TileSpec
 
     /// <summary>
     /// For a tile with several sensors, as <see cref="HardwareName"/>: sensor id → the name of its processor or graphics card
-    /// when it was chosen. Null in older files, and without such a sensor.
+    /// when it was chosen. Null in older files, and without such a sensor. On a <see cref="WidgetType.Devices"/> tile of its readings of other devices.
     /// </summary>
     public Dictionary<string, string>? SensorDevices { get; set; }
 

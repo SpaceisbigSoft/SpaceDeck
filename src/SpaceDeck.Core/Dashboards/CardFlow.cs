@@ -89,6 +89,17 @@ public static class CardFlow
         return "#" + group.Key;
     }
 
+    /// <summary>The key it has on another device's card.</summary>
+    public static string KeyOf(CardGroup group, DeviceCard home)
+    {
+        ArgumentNullException.ThrowIfNull(home);
+        return $"{KeyOf(group)}@{home.Key}";
+    }
+
+    /// <summary>What a heading of this device is called on that card.</summary>
+    internal static string KeyOn(string key, string homeKey, string? cardKey) =>
+        (key.IndexOf('@', StringComparison.Ordinal) is > 0 and var at ? key[..at] : key) + (homeKey == cardKey ? "" : "@" + homeKey);
+
     /// <summary>
     /// The ids and heading keys of a card in the user's order (<see cref="TileSpec.RowOrder"/>). What it doesn't have (a new
     /// fan) stands after the one it usually follows. A heading that came from another card is in it too; one with nothing below it isn't.

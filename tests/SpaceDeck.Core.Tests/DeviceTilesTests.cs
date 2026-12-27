@@ -79,8 +79,14 @@ public sealed class DeviceTilesTests
         Assert.All(doc.Tiles, t => Assert.Null(t.Rows ?? t.HiddenRows)); // on no other card
         doc = DashboardRepository.Deserialize(DashboardRepository.ForFile(doc))!;
 
-        var tile = Assert.Single(DeviceTiles.Missing(doc, Cards(Pc(drives: 3)))); // the third was hidden
-        Assert.Equal(("ssd/1", "Games", "#445566", late, "ssd/1/Temperature/Second"), (tile.Hardware, tile.Labels!["ssd/1"], tile.OneColour, Assert.Single(tile.HiddenRows!), Assert.Single(tile.Rows!)));
+        doc.Tiles.ForEach(t => t.OneColour = "#112233"); // changed since
+        List<CardSensor> now = [.. Pc(drives: 3), .. Enumerable.Range(1, 9).Select(n => S("ssd/1", HardwareKind.Storage, SensorKind.Power, $"P{n}"))];
+        doc.LateDevices!.Rows!.AddRange(Enumerable.Range(1, 9).Select(n => $"ssd/1/Power/P{n}"));
+        var tile = Assert.Single(DeviceTiles.Missing(doc, Cards(now), t => DeviceCards.CardFor(now, t))); // the third was hidden
+        Assert.Equal(DeviceTiles.RowsFor(DeviceCards.CardFor(now, tile)!, tile, 332), tile.RowSpan);
+        Assert.True(tile.RowSpan >= 11, $"{tile.RowSpan}");
+        tile.Rows!.RemoveRange(1, 9);
+        Assert.Equal(("ssd/1", "Games", "#112233", late, "ssd/1/Temperature/Second"), (tile.Hardware, tile.Labels!["ssd/1"], tile.OneColour, Assert.Single(tile.HiddenRows!), Assert.Single(tile.Rows!)));
         var cpu = doc.Tiles.Single(t => t.Hardware == Cpu);
         Assert.Equal((cpu.Col, cpu.Row + cpu.RowSpan), (tile.Col, tile.Row));
     }
@@ -115,6 +121,58 @@ public sealed class DeviceTilesTests
         Assert.Equal(("ssd/0", New), (added.Hardware, added.HardwareName));
         Assert.Empty(DeviceTiles.FollowDevices(doc, Cards(pc)));
         Assert.Empty(DeviceTiles.Missing(doc, Cards(pc))); // it was removed
+    }
+
+    /// <summary>Drive 0 is taken out and 1 becomes 0, while a third card has a reading of each, with a size: nothing can be told apart there.</summary>
+    [Fact]
+    public void WhenReadingsWouldMix_NothingMoves()
+    {
+        List<CardSensor> Drives(params string[] names) => [.. Pc(drives: 0), .. names.Select((n, i) => Named($"ssd/{i}", n))];
+        var doc = DashboardStarters.Create(DashboardStarter.AllDevices, [], devices: Cards(Drives(New, Old))).Document;
+        var cpu = doc.Tiles.Single(t => t.Hardware == Cpu);
+        foreach (var n in new[] { 0, 1 })
+        {
+            CardMoves.MoveTo(Drives(New, Old), doc.Tiles.Single(t => t.Hardware == $"ssd/{n}"), cpu, $"ssd/{n}/Temperature/1", null);
+            CardFlow.Resize(cpu, $"ssd/{n}/Temperature/1", new CardSize(6, 1));
+        }
+
+        Assert.Empty(DeviceTiles.FollowDevices(doc, Cards(Drives(Old))));
+        Assert.Equal(2, cpu.ReadingSizes!.Count);
+        Assert.Empty(DeviceCards.CardFor(Drives(Old), cpu)!.GuestIds);
+        Assert.NotEmpty(DeviceTiles.Missing(doc, Cards(Drives(Old))));
+
+        // Both there and only changed about: that is clear.
+        Assert.Equal(3, DeviceTiles.FollowDevices(doc, Cards(Drives(Old, New))).Count(t => t.HardwareName is New or Old || t == cpu));
+        Assert.Equal(2, DeviceCards.CardFor(Drives(Old, New), cpu)!.GuestIds.Count);
+    }
+
+    [Fact]
+    public void TwoEqualDrives_DontBothBecomeTheOneThatIsLeft()
+    {
+        List<CardSensor> two = [.. Pc(drives: 0), Named("ssd/1", Old), Named("ssd/2", Old)];
+        var doc = DashboardStarters.Create(DashboardStarter.AllDevices, [], devices: Cards(two)).Document;
+        Assert.Empty(DeviceTiles.FollowDevices(doc, Cards([.. Pc(drives: 0), Named("ssd/0", Old)])));
+        Assert.Equal(["ssd/1", "ssd/2"], doc.Tiles.Select(t => t.Hardware!).Where(h => h.StartsWith("ssd", StringComparison.Ordinal)).Order());
+    }
+
+    /// <summary>The board's second chip gives its first reading after the change: what was chosen for it is taken over once.</summary>
+    [Fact]
+    public void ALateSecondChip_FindsWhatWasChosen_Once()
+    {
+        CardSensor Of(string chip, HardwareKind kind, string name, bool there = true) => new($"{chip}/Temperature/{name}", chip, chip, kind, SensorKind.Temperature, name, name, HasDelivered: there);
+        List<CardSensor> Board(bool there) => [.. Pc(drives: 0), Of("chip/0", HardwareKind.SuperIo, "System"), Of("ec/0", HardwareKind.EmbeddedController, "VRM", there), Of("ec/0", HardwareKind.EmbeddedController, "T_Sensor", there)];
+        var all = All();
+        all.HiddenRows = ["ec/0/Temperature/VRM"];
+        var (shown, hidden) = DeviceCards.Split(Board(false), all);
+        var doc = new DashboardDocument { Tiles = [all] };
+        DeviceTiles.Replace(doc, all, shown, hidden);
+        var board = doc.Tiles.Single(t => t.Hardware == DeviceCards.BoardKey);
+        Assert.Null(board.HiddenRows);
+        DeviceTiles.Missing(doc, Cards(Board(true)));
+        Assert.Equal(["ec/0/Temperature/VRM"], board.HiddenRows!);
+        board.HiddenRows = null; // the user's
+        DeviceTiles.Missing(doc, Cards(Board(true)));
+        Assert.Null(board.HiddenRows);
     }
 
     [Fact]

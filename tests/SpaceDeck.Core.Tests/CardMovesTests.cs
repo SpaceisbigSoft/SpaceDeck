@@ -84,7 +84,7 @@ public sealed class CardMovesTests
         var (boardStart, cpuStart) = (On(board), On(cpu));
         CardMoves.Resize(Pc(), board, "chip/Pump Fan", new CardSize(8, 1));
         Assert.True(CardMoves.MoveTo(Pc(), board, cpu, "#fans", "#cores"));
-        Assert.Equal([Package, Load, "#fans", "chip/Pump Fan", "chip/System Fan #1", .. cpuStart[2..]], On(cpu));
+        Assert.Equal([Package, Load, "#fans@board", "chip/Pump Fan", "chip/System Fan #1", .. cpuStart[2..]], On(cpu));
         Assert.Equal(["#system", "chip/System", "#voltages", "chip/+12V"], On(board));
         var card = DeviceCards.CardFor(Pc(), cpu)!;
         Assert.Equal("Fans and pump", CardFlow.Items(card, cpu)[2].Heading);
@@ -92,12 +92,13 @@ public sealed class CardMovesTests
         Assert.Equal(new CardSize(8, 1), CardFlow.SizeOf(cpu, "chip/Pump Fan"));
         Assert.Equal((Needed(board), Needed(cpu)), (board.RowSpan, cpu.RowSpan));
 
-        Assert.True(CardMoves.MoveTo(Pc(), cpu, board, "#fans", null));
+        Assert.True(CardMoves.MoveTo(Pc(), cpu, board, "#fans@board", null));
         Assert.Equal(boardStart, On(board));
         Assert.Equal(cpuStart, On(cpu));
         Assert.Equal((null, null, null), (cpu.Rows, cpu.HiddenRows, cpu.RowOrder));
         Assert.Null(board.HiddenRows);
-        Assert.False(CardMoves.MoveTo(Pc(), cpu, board, "#fans", null)); // it isn't there
+        Assert.Null(cpu.SensorDevices);
+        Assert.False(CardMoves.MoveTo(Pc(), cpu, board, "#fans@board", null)); // it isn't there
     }
 
     [Fact]
@@ -116,6 +117,38 @@ public sealed class CardMovesTests
         var plan = CardFlow.Place(CardFlow.Items(DeviceCards.CardFor(Pc(), cores)!, cores));
         Assert.Equal((8, 2), (plan.Cells.Count(c => c.Look == CardItemLook.Small), plan.Cells[^1].Line + 1));
         Assert.Equal(Needed(cores), cores.RowSpan);
+    }
+
+    /// <summary>Two processors: the cores of one on the other's card keep a heading of their own, and find their way back.</summary>
+    [Fact]
+    public void TwoSectionsOfTheSameKind_StayTwo()
+    {
+        List<CardSensor> pc = [.. Pc(), .. Pc().Where(s => s.HardwareId == Cpu).Select(s => s with { Id = "b" + s.Id, HardwareId = "bcpu", HardwareName = "Intel Xeon 1234" })];
+        var (one, two) = (new TileSpec { Type = WidgetType.Devices, Hardware = Cpu }, new TileSpec { Type = WidgetType.Devices, Hardware = "bcpu" });
+        string[] Headings(TileSpec tile) => [.. CardFlow.Items(DeviceCards.CardFor(pc, tile)!, tile).Where(i => i.IsHeading).Select(i => i.Id)];
+        foreach (var before in new[] { null, "#cores" })
+        {
+            Assert.True(CardMoves.MoveTo(pc, one, two, "#cores", before));
+            Assert.Equal(new[] { "#cores", "#cores@cpu" }.Order(), Headings(two).Order());
+            Assert.Equal(before is null ? "#cores" : "#cores@cpu", Headings(two)[0]);
+            Assert.Equal(9, CardFlow.Section(CardFlow.Order(DeviceCards.CardFor(pc, two)!, two), "#cores@cpu").Count);
+            Assert.True(CardMoves.MoveTo(pc, two, one, "#cores@cpu", null));
+            Assert.Equal(["#cores"], Headings(one));
+            Assert.Equal(["#cores"], Headings(two));
+        }
+    }
+
+    /// <summary>Another drive has the id now: the card shows none of it, and keeps the place for the old one.</summary>
+    [Fact]
+    public void AGuest_IsNotReplacedByAnotherDevicesReading()
+    {
+        var (cpu, drive) = (Tile(Cpu), Tile(Drive));
+        CardMoves.MoveTo(Pc(), drive, cpu, Warm, null);
+        List<CardSensor> swapped = [.. Pc().Select(s => s.HardwareId == Drive ? s with { HardwareName = "WD Black SN850X" } : s)];
+        Assert.DoesNotContain(Warm, DeviceCards.CardFor(swapped, cpu)!.AllSensorIds);
+        Assert.Contains(Warm, On(cpu)); // it is back
+        cpu.HiddenRows = [.. On(cpu).Where(i => i[0] != '#' && i != Warm)];
+        Assert.False(CardMoves.IsEmpty(swapped, cpu));
     }
 
     /// <summary>A Threadripper's cores are closed: what stands behind them must not open them.</summary>
@@ -179,6 +212,19 @@ public sealed class CardMovesTests
         CardMoves.GiveBack(Pc(), doc, board);
         Assert.Equal(before, On(cpu));
         Assert.Equal((rows, Package), (cpu.RowSpan, Assert.Single(cpu.HiddenRows!)));
+
+        // Also while the device is gone, one that isn't in the standard selection.
+        its = CardMoves.TakeOut(Pc(), cpu, power)!;
+        CardMoves.GiveBack([.. Pc().Where(s => s.HardwareId != Cpu)], doc, its);
+        Assert.Equal(before, On(cpu));
+
+        // A copy that has it switched off doesn't count as showing it.
+        CardMoves.MoveTo(Pc(), cpu, board, Load, null);
+        var copy = board.Clone();
+        copy.HiddenRows = [Load];
+        doc.Tiles.Add(copy);
+        CardMoves.GiveBack(Pc(), doc, board);
+        Assert.Equal(before, On(cpu));
 
         // A second tile of the same device had nothing from the first.
         var second = Tile(Cpu);
