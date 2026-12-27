@@ -635,6 +635,12 @@ internal sealed class Job
         var dashboards = parts.Resolve<DashboardViewModel>();
         var document = DefaultDashboard.CreateStarter(DashboardStarter.AllDevices, parts.Store.Sensors).Document;
         document.Id = "devices";
+        Guard("a tile for each device", () => // as DashboardViewModel.AddStarter does it
+        {
+            var all = document.Tiles[0];
+            var devices = DeviceCards.Split(CardSensors(parts.Store), all);
+            DeviceTiles.Replace(document, all, devices.Shown, devices.Hidden);
+        });
         DashboardDocumentViewModel? made = null;
         Guard("adding the Devices dashboard", () => made = dashboards.AddDashboard(document));
         if (made is null)
@@ -743,17 +749,18 @@ internal sealed class Job
         Take(main, "1356-devices-edit-memory-on-top", 1356, 985, () => { }, isWhole: true);
     }
 
-        /// <summary>The windows that open from the Devices dashboard: rows of the biggest cards, the colors, and one reading by itself.</summary>
+        /// <summary>The app's own sensors for the cards; internal there.</summary>
+    private static IReadOnlyList<CardSensor> CardSensors(SensorStore store) =>
+        (IReadOnlyList<CardSensor>)typeof(SensorStore).Assembly.GetType("SpaceDeck.App.Services.DeviceReadings", throwOnError: true)!
+            .GetMethod("Of", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!.Invoke(null, [store])!;
+
+    /// <summary>The windows that open from the Devices dashboard: rows of the biggest cards, the colors, and one reading by itself.</summary>
     private void DeviceWindows(Parts parts)
     {
         var store = parts.Store;
         var spec = new TileSpec { Type = WidgetType.Devices };
         IReadOnlyList<DeviceCard> cards = [];
-        Guard("the device cards", () =>
-        {
-            var of = typeof(SensorStore).Assembly.GetType("SpaceDeck.App.Services.DeviceReadings", throwOnError: true)!.GetMethod("Of", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!; // internal
-            cards = DeviceCards.Build((IReadOnlyList<CardSensor>)of.Invoke(null, [store])!, spec);
-        });
+        Guard("the device cards", () => cards = DeviceCards.Build(CardSensors(store), spec));
         foreach (var (name, hardware) in new[] { ("processor", MadeUpPc.Cpu), ("graphics-card", MadeUpPc.Gpu), ("motherboard", MadeUpPc.Chip) })
         {
             TakeOwn("dialog-choose-readings-" + name, null, null, () =>
@@ -763,6 +770,7 @@ internal sealed class Job
             });
         }
 
+        TakeOwn("dialog-tile-add-device", null, null, () => new TileEditorWindow(new TileEditorViewModel(store, new TileSpec { Type = WidgetType.Devices, Hardware = MadeUpPc.Gpu })));
         TakeOwn("dialog-reading-colors", null, null, () => new ReadingColoursWindow(new ReadingColoursViewModel(spec.Clone(), () => { })));
         TakeOwn("dialog-reading-colors-one", null, null, () =>
         {
