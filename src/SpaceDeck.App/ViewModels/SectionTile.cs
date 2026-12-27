@@ -680,13 +680,7 @@ public static class Sections
         sensors.Where(s => s.HardwareKind == HardwareKind.Network)
             .GroupBy(s => s.HardwareId)
             .Select(g => g.ToList())
-            .Where(g => !IsVirtualAdapter(g[0].GroupName) && g.Any(s => s.Kind == SensorKind.Throughput));
-
-    private static readonly string[] VirtualAdapterWords =
-        ["vEthernet", "Loopback", "Bluetooth", "Teredo", "isatap", "Virtual", "VPN", "TAP-", "WAN Miniport", "Hyper-V"];
-
-    private static bool IsVirtualAdapter(string name) =>
-        VirtualAdapterWords.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
+            .Where(g => !AdapterNames.IsVirtual(g[0].GroupName) && g.Any(s => s.Kind == SensorKind.Throughput));
 
     private static readonly string[] ThresholdWords = ["Limit", "Threshold", "Low", "High", "Critical", "Resolution", "Max", "Min"];
 
