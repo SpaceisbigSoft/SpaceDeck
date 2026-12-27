@@ -122,6 +122,12 @@ public sealed class DashboardDocument
         var changed = false;
         foreach (var tile in Tiles)
         {
+            if (tile.Type == WidgetType.Devices)
+            {
+                // Its sensors are found, not chosen: what the user switched on or off goes with the sensor.
+                changed |= Replace(tile.Rows) | Replace(tile.HiddenRows);
+            }
+
             var index = tile.Sensors.IndexOf(oldId);
             if (index < 0)
             {
@@ -141,6 +147,23 @@ public sealed class DashboardDocument
         }
 
         return changed;
+
+        bool Replace(List<string>? ids)
+        {
+            var at = ids?.IndexOf(oldId) ?? -1;
+            if (at < 0)
+            {
+                return false;
+            }
+
+            ids![at] = newId;
+            if (ids.IndexOf(newId) != ids.LastIndexOf(newId))
+            {
+                ids.RemoveAt(at);
+            }
+
+            return true;
+        }
     }
 
     public static string NewId() => Guid.NewGuid().ToString("N")[..12];
