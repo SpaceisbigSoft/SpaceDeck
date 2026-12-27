@@ -48,6 +48,12 @@ public sealed record DeviceCard(string Key, string Title, string KindText, IRead
     /// <summary>The device's own name, whatever the user called it.</summary>
     public string Name { get; init; } = Title;
 
+    /// <summary>Readings of other devices that the user put on it, also those switched off there.</summary>
+    public IReadOnlyList<string> GuestIds { get; init; } = [];
+
+    /// <summary>The headings of all devices by their key ("#fans"): one that was dragged here with its readings has none of its own on this card.</summary>
+    public IReadOnlyDictionary<string, string> OtherHeadings { get; init; } = new Dictionary<string, string>();
+
     /// <summary>The readings it has when nobody chose ("Standard selection").</summary>
     public IReadOnlyList<string> StandardSensorIds { get; init; } = [];
 
@@ -115,7 +121,7 @@ public static partial class DeviceCards
     {
         ArgumentNullException.ThrowIfNull(spec);
         key ??= spec.Hardware;
-        var cards = All(sensors, spec);
+        var cards = All(sensors, spec.Only is null ? spec : new TileSpec { Rows = [.. spec.Only, .. spec.Rows ?? []], HiddenRows = spec.HiddenRows, Labels = spec.Labels });
         if (cards.Find(c => c.Key == key) is not { } card)
         {
             return null;
@@ -127,48 +133,58 @@ public static partial class DeviceCards
             .Select(id => (Id: id, Home: cards.Find(c => c.AllSensorIds.Contains(id)))).Where(g => g.Home is not null).ToList();
         if (spec.Only is { } only)
         {
-            // One reading by itself needs no heading, and a core isn't small there.
+            // It has no headings, and one core by itself isn't small.
             List<string> standard = [.. only.Where(own.Contains).Distinct(StringComparer.Ordinal)];
             var shown = standard.Union((spec.Rows ?? []).Where(own.Contains), StringComparer.Ordinal).Where(id => !off.Contains(id)).ToList();
             var before = card.Groups.SelectMany(g => g.SensorIds).ToHashSet(StringComparer.Ordinal);
+            var small = shown.Count == 1 ? [] : card.Groups.Where(g => g.Style == CardGroupStyle.Cores).SelectMany(g => g.SensorIds).Where(shown.Contains).ToHashSet(StringComparer.Ordinal);
             card = card with
             {
-                Groups = shown.Count == 0 ? [] : [new CardGroup(null, CardGroupStyle.Readings, shown)],
+                Groups = GroupsOf(shown, small.Contains),
                 StandardSensorIds = standard,
                 HiddenCount = Math.Max(0, card.HiddenCount + before.Count(id => !shown.Contains(id)) - shown.Count(id => !before.Contains(id))),
             };
         }
 
+        if (spec.Only is not null)
+        {
+            // Headed by its one reading or by what the user or its section calls it, the device small beside it.
+            var heading = card.Title != card.Name ? card.Title : guests.Count == 0 && card.Groups is [{ SensorIds: [var alone] }] ? card.Labels[alone] : null;
+            card = heading is null ? card : card with { Title = heading, KindText = card.Name };
+        }
+
+        var headings = cards.SelectMany(c => c.Groups).Where(g => g.Heading is not null).DistinctBy(CardFlow.KeyOf).ToDictionary(CardFlow.KeyOf, g => g.Heading!, StringComparer.Ordinal);
+        card = card with { OtherHeadings = headings };
         if (guests.Count == 0)
         {
-            // Headed by the reading, the device small beside it.
-            return spec.Only is null || card.Groups is not [{ SensorIds: [var alone] }] ? card
-                : card with { Title = card.Title == card.Name ? card.Labels[alone] : card.Title, KindText = card.Name };
+            return card;
         }
 
         var labels = new Dictionary<string, string>(card.Labels, StringComparer.Ordinal);
         var taken = labels.Values.ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var (id, home) in guests)
         {
-            var label = home!.Labels[id];
-            var named = $"{label}, {(home.Title == home.Name && ProcessorFamily().Match(home.Title) is { Success: true } family ? family.Value : home.Title)}";
-            labels[id] = taken.Add(named) ? named : $"{label}, {home.Title}";
+            var label = $"{home!.Labels[id]}, {ShortNameOf(home)}";
+            labels[id] = taken.Add(label) ? label : $"{home.Labels[id]}, {home.Title}";
         }
 
         // Before the first heading: below the last one they would seem to belong to it.
         List<string> added = [.. guests.Select(g => g.Id).Where(id => !off.Contains(id))];
         List<CardGroup> groups = [.. card.Groups];
-        if (added.Count > 0 && groups.Count > 0 && groups[0].Heading is null)
-        {
-            groups[0] = groups[0] with { SensorIds = [.. groups[0].SensorIds, .. added] };
-        }
-        else if (added.Count > 0)
-        {
-            groups.Insert(0, new CardGroup(null, CardGroupStyle.Readings, added));
-        }
-
-        return card with { Groups = groups, Labels = labels, AllSensorIds = [.. card.AllSensorIds, .. guests.Select(g => g.Id)] };
+        groups.InsertRange(groups.TakeWhile(g => g.Heading is null).Count(),
+            GroupsOf(added, id => guests.Find(g => g.Id == id).Home!.Groups.Any(g => g.Style == CardGroupStyle.Cores && g.SensorIds.Contains(id))));
+        List<string> ids = [.. guests.Select(g => g.Id)];
+        return card with { Groups = groups, Labels = labels, AllSensorIds = [.. card.AllSensorIds, .. ids], GuestIds = ids };
     }
+
+    private static List<CardGroup> GroupsOf(List<string> ids, Func<string, bool> isCore) =>
+        [.. ids.GroupBy(isCore).OrderBy(g => g.Key).Select(g => new CardGroup(null, g.Key ? CardGroupStyle.Cores : CardGroupStyle.Readings, [.. g]))];
+
+    /// <summary>Behind a reading on another device's card: "Core i9", "Motherboard", "RTX 3060 Ti", or the user's name for it.</summary>
+    private static string ShortNameOf(DeviceCard card) =>
+        card.Title != card.Name ? card.Title
+        : card.Key == BoardKey ? "Motherboard"
+        : card.Title.StartsWith("Core i", StringComparison.Ordinal) && card.Title.IndexOf('-', StringComparison.Ordinal) is > 0 and var dash ? card.Title[..dash] : card.Title;
 
     /// <summary>
     /// Saves which of a card's readings are shown: only what differs from the standard selection, so a later reading of the device
@@ -186,8 +202,9 @@ public static partial class DeviceCards
         var standard = card.StandardSensorIds.ToHashSet(StringComparer.Ordinal);
         var on = card.AllSensorIds.Where(id => shown.Contains(id) && !before.Contains(id)).ToHashSet(StringComparer.Ordinal);
         var off = before.Where(id => !shown.Contains(id)).ToHashSet(StringComparer.Ordinal);
-        List<string> rows = [.. (spec.Rows ?? []).Where(id => !off.Contains(id)).Union(card.AllSensorIds.Where(id => on.Contains(id) && !standard.Contains(id)))];
-        List<string> hidden = [.. (spec.HiddenRows ?? []).Where(id => !on.Contains(id)).Union(card.StandardSensorIds.Where(off.Contains))];
+        var guests = card.GuestIds.ToHashSet(StringComparer.Ordinal); // switched off they still live here, and can be switched on again
+        List<string> rows = [.. (spec.Rows ?? []).Where(id => !off.Contains(id) || guests.Contains(id)).Union(card.AllSensorIds.Where(id => on.Contains(id) && !standard.Contains(id)))];
+        List<string> hidden = [.. (spec.HiddenRows ?? []).Where(id => !on.Contains(id)).Union(card.StandardSensorIds.Concat(card.GuestIds).Where(off.Contains))];
         spec.Rows = rows.Count > 0 ? rows : null;
         spec.HiddenRows = hidden.Count > 0 ? hidden : null;
     }
@@ -682,10 +699,6 @@ public static partial class DeviceCards
 
     [GeneratedRegex(@"^(?:CPU )?(?:(?<type>[PE])-)?Core #(?<core>[0-9]{1,5})(?: Thread #(?<thread>[0-9]{1,5}))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CoreName();
-
-    /// <summary>"Core i9" of "Core i9-14900K": enough beside a reading's name.</summary>
-    [GeneratedRegex(@"^(?:Core (?:i|Ultra )[0-9]|Ryzen (?:AI )?[0-9])(?=[- ])", RegexOptions.CultureInvariant)]
-    private static partial Regex ProcessorFamily();
 
     [GeneratedRegex(@"^CCD([0-9]{1,2}) \(Tdie\)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ChipletName();

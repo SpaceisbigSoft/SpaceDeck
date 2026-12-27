@@ -124,6 +124,12 @@ public sealed class DashboardDocument
     /// </summary>
     public List<string>? DeviceKeys { get; set; }
 
+    /// <summary>
+    /// What the first version's one tile for all devices had saved for devices that weren't there when it was replaced: taken
+    /// over when they come (<see cref="DeviceTiles.Missing"/>). Null = nothing.
+    /// </summary>
+    public TileSpec? LateDevices { get; set; }
+
     /// <summary>Replaces a sensor id in every tile. Returns true if anything changed.</summary>
     public bool ReplaceSensor(string oldId, string newId)
     {
@@ -191,6 +197,7 @@ public sealed class DashboardDocument
         Screen = Screen?.Clone(),
         MoveGroups = MoveGroups,
         DeviceKeys = DeviceKeys?.ToList(),
+        LateDevices = LateDevices?.Clone(),
         UnreadTiles = UnreadTiles?.ToList(),
         OtherKeys = OtherKeys,
     };

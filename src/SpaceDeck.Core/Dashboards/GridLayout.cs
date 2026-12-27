@@ -81,6 +81,18 @@ public static class GridLayout
         }
     }
 
+    /// <summary>Every tile moves up as far as there is room, so no column has a hole: for a dashboard with a tile per device.</summary>
+    public static void CloseUp(IEnumerable<TileSpec> tiles)
+    {
+        ArgumentNullException.ThrowIfNull(tiles);
+        var placed = new List<TileSpec>();
+        foreach (var tile in tiles.OrderBy(t => t.Row).ThenBy(t => t.Col).ToList())
+        {
+            tile.Row = placed.Where(p => p.Col < tile.Col + tile.ColSpan && tile.Col < p.Col + p.ColSpan).Select(p => p.Row + p.RowSpan).DefaultIfEmpty(0).Max();
+            placed.Add(tile);
+        }
+    }
+
     /// <summary>The first free spot for a tile of this size, scanning rows top to bottom, columns left to right.</summary>
     public static (int Col, int Row) FindFreeSpot(IEnumerable<TileSpec> tiles, int colSpan, int rowSpan) =>
         FindFreeSpot(tiles, colSpan, rowSpan, Columns);
