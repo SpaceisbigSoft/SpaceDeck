@@ -276,7 +276,7 @@ public sealed class DashboardRepository
     /// Kinds of tile that came after 0.2.3. That version can't read a file with a kind it doesn't know: it leaves the
     /// dashboard out, or goes back to the copy from before the tile was added and writes that over the file. Add every new kind.
     /// </summary>
-    private static readonly HashSet<WidgetType> LaterKinds = [WidgetType.ClosestToLimit, WidgetType.ActiveWarnings];
+    private static readonly HashSet<WidgetType> LaterKinds = [WidgetType.ClosestToLimit, WidgetType.ActiveWarnings, WidgetType.Devices];
 
     /// <summary>Kinds of section that came after 0.2.3, which shows one it doesn't know as the processor. Add every new kind.</summary>
     private static readonly HashSet<string> LaterSections = new(["cooling", "voltages"], StringComparer.Ordinal);

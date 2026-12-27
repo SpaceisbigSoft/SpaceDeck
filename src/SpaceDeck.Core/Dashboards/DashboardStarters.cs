@@ -9,6 +9,9 @@ public enum DashboardStarter
     TallScreen,
     SquareScreen,
     Empty,
+
+    /// <summary>"All devices": one <see cref="WidgetType.Devices"/> tile over the whole width.</summary>
+    AllDevices,
 }
 
 /// <summary>What the starters need to know about a sensor (the app maps its live sensors to this).</summary>
@@ -55,6 +58,7 @@ public static class DashboardStarters
         DashboardStarter.WideScreen => "Wide small screen",
         DashboardStarter.TallScreen => "Tall small screen",
         DashboardStarter.SquareScreen => "Square cooler screen",
+        DashboardStarter.AllDevices => "Devices",
         _ => "Dashboard",
     };
 
@@ -85,6 +89,14 @@ public static class DashboardStarters
         var result = new StarterResult(doc, missing, noRoom);
         if (starter == DashboardStarter.Empty)
         {
+            return result;
+        }
+
+        if (starter == DashboardStarter.AllDevices)
+        {
+            var (columns, rows) = TileSpec.DefaultSize(WidgetType.Devices, 0);
+            doc.Screen = null; // it takes the height it needs, which no small screen has
+            doc.Tiles.Add(new TileSpec { Type = WidgetType.Devices, ColSpan = columns, RowSpan = rows });
             return result;
         }
 
