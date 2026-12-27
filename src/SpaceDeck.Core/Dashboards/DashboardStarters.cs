@@ -10,7 +10,7 @@ public enum DashboardStarter
     SquareScreen,
     Empty,
 
-    /// <summary>"All devices": one <see cref="WidgetType.Devices"/> tile over the whole width.</summary>
+    /// <summary>"All devices": a <see cref="WidgetType.Devices"/> tile for each.</summary>
     AllDevices,
 }
 
@@ -80,7 +80,8 @@ public static class DashboardStarters
     }
 
     /// <param name="screen">The screen to lay it out for; null = the one the starter is made for.</param>
-    public static StarterResult Create(DashboardStarter starter, IReadOnlyList<StarterSensor> sensors, DashboardScreen? screen = null)
+    /// <param name="devices">For <see cref="DashboardStarter.AllDevices"/>: the cards of all devices; null while they aren't all known. Then it is one tile, which is replaced later (<see cref="DeviceTiles.Replace"/>).</param>
+    public static StarterResult Create(DashboardStarter starter, IReadOnlyList<StarterSensor> sensors, DashboardScreen? screen = null, IReadOnlyList<DeviceCard>? devices = null)
     {
         ArgumentNullException.ThrowIfNull(sensors);
         var doc = new DashboardDocument { Name = NameOf(starter), Screen = screen?.Clone() ?? ScreenOf(starter) };
@@ -94,9 +95,14 @@ public static class DashboardStarters
 
         if (starter == DashboardStarter.AllDevices)
         {
-            var (columns, rows) = TileSpec.DefaultSize(WidgetType.Devices, 0);
             doc.Screen = null; // it takes the height it needs, which no small screen has
-            doc.Tiles.Add(new TileSpec { Type = WidgetType.Devices, ColSpan = columns, RowSpan = rows });
+            var all = new TileSpec { Type = WidgetType.Devices, ColSpan = GridLayout.Columns, RowSpan = 16 };
+            doc.Tiles.Add(all);
+            if (devices is { Count: > 0 })
+            {
+                DeviceTiles.Replace(doc, all, devices, []);
+            }
+
             return result;
         }
 

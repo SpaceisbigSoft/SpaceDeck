@@ -56,7 +56,14 @@ public static class CardOrder
             order.Insert(to, key);
         }
 
-        // After the one it stood behind.
+        return WithGone(order, saved);
+    }
+
+    /// <summary>The order with those of the saved one that aren't there now, each after the one it stood behind.</summary>
+    public static List<string> WithGone(IReadOnlyList<string> now, IReadOnlyList<string>? saved)
+    {
+        ArgumentNullException.ThrowIfNull(now);
+        var order = now.ToList();
         string? before = null;
         foreach (var id in saved ?? [])
         {

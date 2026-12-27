@@ -275,7 +275,7 @@ public sealed partial class ChooseReadingsViewModel : ObservableObject, IDisposa
             row.Sensor = _store.SensorsById.GetValueOrDefault(row.Id);
         }
 
-        if (DeviceCards.Build(DeviceReadings.Of(_store), _spec).FirstOrDefault(c => c.Key == _card.Key) is { } card)
+        if (DeviceCards.CardFor(DeviceReadings.Of(_store), _spec, _card.Key) is { } card)
         {
             Follow(_card = card, _store.Sensors);
         }

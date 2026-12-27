@@ -52,6 +52,7 @@ public static class AutomaticLayout
             Background = doc.Background,
             Screen = doc.Screen,
             MoveGroups = doc.MoveGroups,
+            DeviceKeys = doc.DeviceKeys,
             UnreadTiles = doc.UnreadTiles,
             OtherKeys = doc.OtherKeys,
         });
