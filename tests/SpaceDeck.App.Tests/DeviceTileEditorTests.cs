@@ -112,7 +112,7 @@ public sealed class DeviceTileEditorTests
 
     /// <summary>The owner's picture of 2026-12-26: "Drops here" ran through a fan's speed. Tiles are transparent.</summary>
     [Fact]
-    public void WhileATileIsDragged_NothingIsWrittenBehindIt() => WpfApp.Run(true, () =>
+    public void WhileATileIsDragged_NothingRunsThroughIt() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
         var document = new DashboardDocument { Name = "Test", Tiles = [new TileSpec { Type = WidgetType.BigNumber, ColSpan = 4, RowSpan = 4, Sensors = [Gpu + "/load/0"] }] };
@@ -126,6 +126,12 @@ public sealed class DeviceTileEditorTests
             var place = (Border)((FrameworkElement)view).FindName("DropPlace");
             Assert.Equal(Visibility.Visible, place.Visibility);
             Assert.Empty(All<TextBlock>((Canvas)place.Parent));
+
+            // The tiles below don't show through either, only while it is dragged.
+            var tile = (Panel)VisualTreeHelper.GetChild(All<ItemsControl>(view).First(i => i.Name == "TilesHost").ItemContainerGenerator.ContainerFromIndex(0), 0);
+            Assert.Equal(255, Assert.IsType<SolidColorBrush>(tile.Background).Color.A);
+            surface.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent });
+            Assert.Null(tile.Background);
         });
     });
 

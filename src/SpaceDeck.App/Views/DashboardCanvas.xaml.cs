@@ -761,6 +761,7 @@ public partial class DashboardCanvas : UserControl
         if (_container is not null)
         {
             Panel.SetZIndex(_container, 10);
+            SetBacking(_container, isOn: true);
         }
 
         ShowGhost(_target);
@@ -837,6 +838,7 @@ public partial class DashboardCanvas : UserControl
         if (_container is not null)
         {
             _container.ClearValue(RenderTransformProperty);
+            SetBacking(_container, isOn: false);
             Panel.SetZIndex(_container, SkinManager.NewLook && _container.IsKeyboardFocusWithin ? ChosenZIndex : 0);
             _container = null;
         }
@@ -859,6 +861,21 @@ public partial class DashboardCanvas : UserControl
         else
         {
             tile.LoadPosition(); // undo a live resize
+        }
+    }
+
+    /// <summary>New look: its tiles are transparent, so without a background the readings below ran through those of the dragged tile.</summary>
+    private static void SetBacking(FrameworkElement container, bool isOn)
+    {
+        if (VisualTreeHelper.GetChildrenCount(container) == 0 || VisualTreeHelper.GetChild(container, 0) is not Panel tile)
+        {
+            return;
+        }
+
+        tile.ClearValue(Panel.BackgroundProperty);
+        if (isOn && SkinManager.NewLook)
+        {
+            tile.SetResourceReference(Panel.BackgroundProperty, "Skin.Background");
         }
     }
 

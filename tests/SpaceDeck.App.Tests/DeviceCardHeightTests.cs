@@ -21,7 +21,7 @@ public sealed partial class DevicesTileTests
             Assert.NotEmpty(frames);
             foreach (var frame in frames)
             {
-                var card = ((ViewModels.DeviceCardItem)frame.DataContext).Card;
+                var card = ((ViewModels.TileViewModel)frame.DataContext).Devices!.Card!;
                 var height = DeviceTiles.HeadHeight + CardFlow.Place(CardFlow.Items(card, new TileSpec()), CardFlow.UnitsFor(frame.ActualWidth)).Height + DeviceTiles.FootHeight;
                 Assert.Equal(height, frame.ActualHeight, 3.0); // the headings' font
             }
