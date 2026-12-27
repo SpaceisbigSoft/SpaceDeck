@@ -588,14 +588,14 @@ public sealed class DeviceCardsTests
     }
 
     [Fact]
-    public void TheStarter_IsOneTileOverTheWholeWidth_WithNothingSavedOfTheDevices()
+    public void WithoutSensorsYet_TheStarterIsOneTileOverTheWholeWidth_WithNothingSavedOfTheDevices()
     {
         var doc = DashboardStarters.Create(DashboardStarter.AllDevices, [], new DashboardScreen()).Document;
         var tile = Assert.Single(doc.Tiles);
         Assert.Equal(("Devices", null), (doc.Name, doc.Screen));
         Assert.Equal((WidgetType.Devices, 0, 0, GridLayout.Columns), (tile.Type, tile.Col, tile.Row, tile.ColSpan));
         var json = DashboardRepository.Serialize(doc);
-        Assert.All(new[] { "hiddenRows", "rows\"", "rowOrder", "labels", "kindColours", "oneColour" }, key => Assert.DoesNotContain(key, json, StringComparison.Ordinal));
+        Assert.All(new[] { "hiddenRows", "rows\"", "rowOrder", "labels", "kindColours", "oneColour", "deviceKeys", "only", "readingSizes" }, key => Assert.DoesNotContain(key, json, StringComparison.Ordinal));
     }
 
     [Fact]

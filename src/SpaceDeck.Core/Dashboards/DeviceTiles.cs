@@ -98,6 +98,16 @@ public static class DeviceTiles
         return TileFor(card, doc.Tiles);
     }
 
+    /// <summary>A tile with one reading of a device, dragged out of its card: the caller gives it its place.</summary>
+    public static TileSpec TileWith(string sensorId, DeviceCard card, DashboardDocument doc)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        var tile = TileFor(card, doc);
+        tile.Only = [sensorId];
+        tile.RowSpan = RowsFor(card with { Groups = [new CardGroup(null, CardGroupStyle.Readings, [sensorId])] }, tile, CardWidth);
+        return tile;
+    }
+
     /// <summary>
     /// The tiles for devices that this dashboard hasn't had yet: only on one with <see cref="DashboardDocument.DeviceKeys"/>,
     /// where they are noted. The tiles still have to be added.
