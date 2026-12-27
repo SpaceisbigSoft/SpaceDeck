@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using SpaceDeck.App.Controls;
@@ -23,10 +24,10 @@ public partial class DevicesView : UserControl
         {
             var wasDragged = _pressedAt is { } place && place != WindowPlace;
             _pressedAt = null;
-            if (!wasDragged && Find<ReadingBox>(e.OriginalSource)?.Sensor is { } sensor && Tile is { } tile)
+            if (!wasDragged && Find<ReadingBox>(e.OriginalSource) is { } box && ReadingOf(box) is { } reading && Tile is { } tile)
             {
                 e.Handled = true;
-                Dashboard?.ShowReading(tile, sensor);
+                Dashboard?.ShowReading(tile, reading);
             }
         }));
     }
@@ -38,6 +39,18 @@ public partial class DevicesView : UserControl
     private DashboardCanvas? Canvas => Find<DashboardCanvas>(this);
 
     private DashboardDocumentViewModel? Dashboard => Canvas?.DataContext as DashboardDocumentViewModel;
+
+    private static DeviceCardReading? ReadingOf(ReadingBox box) => (VisualTreeHelper.GetParent(box) as ReadingRowsPanel)?.ReadingOf(box);
+
+    /// <summary>With nothing to scroll in the tile the wheel is the page's.</summary>
+    private void OnWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Scroller.ScrollableHeight <= 0.5 && VisualTreeHelper.GetParent(this) is UIElement parent)
+        {
+            e.Handled = true;
+            parent.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = MouseWheelEvent, Source = this });
+        }
+    }
 
     private static T? Find<T>(object? source) where T : DependencyObject
     {
@@ -69,7 +82,7 @@ public partial class DevicesView : UserControl
         }
 
         var menu = new ContextMenu { PlacementTarget = box ?? from, Placement = placement };
-        foreach (var item in DeviceCardMenu.Items(dashboard, tile, card, card.Groups.SelectMany(g => g.Readings).FirstOrDefault(r => box is not null && r.Sensor == box.Sensor), FocusCard))
+        foreach (var item in DeviceCardMenu.Items(dashboard, tile, card, box is null ? null : ReadingOf(box), FocusCard))
         {
             menu.Items.Add(item);
         }
@@ -130,7 +143,7 @@ internal static class DeviceCardMenu
         var at = devices.Cards.IndexOf(card);
         if (reading is not null)
         {
-            Add("Open graph", () => dashboard.ShowReading(tile, reading.Sensor));
+            Add("Open graph", () => dashboard.ShowReading(tile, reading));
             Add($"Hide “{reading.Label}”", () => dashboard.HideReading(tile, card, reading));
             items.Add(new Separator());
         }

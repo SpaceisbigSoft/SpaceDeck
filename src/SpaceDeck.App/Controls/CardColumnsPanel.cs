@@ -7,15 +7,26 @@ using SpaceDeck.Core.Dashboards;
 
 namespace SpaceDeck.App.Controls;
 
-/// <summary>Cards of different heights in columns, a short one followed directly by the next (<see cref="CardColumns"/>).</summary>
+/// <summary>Cards of different heights in columns, a short one followed directly by the next (<see cref="CardColumns"/>). They stand where they fit best, until the user has an order of his own.</summary>
 public sealed class CardColumnsPanel : Panel
 {
-    public const double ColumnGap = 26;
+    private const double ColumnGap = CardColumns.ColumnGap;
+    private const double CardGap = CardColumns.Gap;
 
-    /// <summary>Below a card, before the next one's line.</summary>
-    public const double CardGap = 24;
+    public static readonly DependencyProperty IsOrderedProperty = DependencyProperty.Register(
+        nameof(IsOrdered), typeof(bool), typeof(CardColumnsPanel), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsMeasure));
 
     private Rect[] _places = [];
+
+    /// <summary>The columns of the last layout and what they were made for: the same cards stay where they are.</summary>
+    private (object?[] Cards, double[] Heights, IReadOnlyList<IReadOnlyList<int>> Columns)? _balanced;
+
+    /// <summary>The user moved a card: each goes to the shortest column, in his order.</summary>
+    public bool IsOrdered
+    {
+        get => (bool)GetValue(IsOrderedProperty);
+        set => SetValue(IsOrderedProperty, value);
+    }
 
     /// <summary>The columns in use now.</summary>
     public int Columns { get; private set; } = 1;
@@ -37,7 +48,7 @@ public sealed class CardColumnsPanel : Panel
 
         _places = new Rect[count];
         var bottom = 0.0;
-        var flow = CardColumns.Flow([.. heights.Select(h => h + CardGap - CardColumns.Gap)], columns);
+        var flow = IsOrdered ? CardColumns.Flow(heights, columns) : Balance(heights, columns);
         for (var column = 0; column < flow.Count; column++)
         {
             var y = 0.0;
@@ -51,6 +62,20 @@ public sealed class CardColumnsPanel : Panel
         }
 
         return new Size(width, Math.Max(0, bottom));
+    }
+
+    private IReadOnlyList<IReadOnlyList<int>> Balance(double[] heights, int columns)
+    {
+        object?[] cards = [.. InternalChildren.OfType<FrameworkElement>().Select(c => c.DataContext)];
+        var current = _balanced is { } before && before.Columns.Count == columns && before.Cards.SequenceEqual(cards) ? _balanced : null;
+        if (current is { } same && same.Heights.SequenceEqual(heights))
+        {
+            return same.Columns;
+        }
+
+        var found = CardColumns.Balance(heights, columns, current?.Columns);
+        _balanced = (cards, heights, found);
+        return found;
     }
 
     protected override Size ArrangeOverride(Size finalSize)
@@ -103,6 +128,9 @@ public sealed class ReadingRowsPanel : Panel
         get => (ReadingInks?)GetValue(InksProperty);
         set => SetValue(InksProperty, value);
     }
+
+    /// <summary>What one of its boxes shows.</summary>
+    internal DeviceCardReading? ReadingOf(ReadingBox box) => Children.IndexOf(box) is >= 0 and var at && at < Group?.Readings.Count ? Group.Readings[at] : null;
 
     private bool IsCores => Group?.IsCores == true;
 

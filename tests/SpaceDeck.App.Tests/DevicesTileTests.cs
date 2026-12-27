@@ -225,10 +225,18 @@ public sealed class DevicesTileTests
 
         var fan = new Reading(Chip, "", HardwareKind.SuperIo, SensorKind.Fan, "System Fan #3", 0).Id;
         Assert.DoesNotContain(fan, pc.Devices.Shown.Select(s => s.Id));
-        var gpu = pc.Of(Gpu).Groups;
+        var now = Environment.TickCount64;
+        pc.Devices.ClockMs = () => now;
+        pc.Devices.Refresh();
+        var gpu = pc.Of(Gpu).Groups[0];
         pc.Change(fan, 700); // it turns for the first time
+        now += 59_000;
+        pc.Read();
+        Assert.DoesNotContain(fan, pc.Devices.Shown.Select(s => s.Id)); // looked for once a minute
+        now += 1_000;
+        pc.Read();
         Assert.Contains(fan, pc.Devices.Shown.Select(s => s.Id));
-        Assert.Same(gpu, pc.Of(Gpu).Groups); // a card that shows the same isn't drawn anew
+        Assert.Same(gpu, pc.Of(Gpu).Groups[0]); // a card that shows the same isn't drawn anew
 
         // During the start what comes later waits until it is over.
         var stick = IntelPc().Select(r => r.Device == Ram ? r with { Value = null } : r).ToArray();
@@ -391,7 +399,8 @@ public sealed class DevicesTileTests
     });
 
     [Theory]
-    [InlineData(1074, 3)]
+    [InlineData(1624, 4)]
+    [InlineData(1057, 3)]
     [InlineData(836, 2)]
     [InlineData(440, 1)]
     public void ThePage_IsAsHighAsTheCards_AndNothingIsCutOff(double width, int columns) => WpfApp.Run(true, () =>
@@ -501,10 +510,32 @@ public sealed class DevicesTileTests
             var panel = Assert.Single(All<ReadingRowsPanel>(view), p => p.Group == cores);
             Assert.Equal("Show 96 cores", cores.FoldText);
             Assert.False(panel.IsVisible || panel.ActualHeight > 0);
+
+            // The button is reached with Tab, between the readings and the cores.
+            var card = All<DeviceCardFrame>(view)[0];
+            var button = Assert.Single(All<Button>(card), b => b.Command == cores.FoldCommand);
+            var first = All<ReadingBox>(card)[0];
+            Assert.Equal(KeyboardNavigationMode.Continue, KeyboardNavigation.GetTabNavigation(Assert.Single(All<ItemsControl>(card))));
+            Assert.All(All<ReadingRowsPanel>(card), p => Assert.Equal(KeyboardNavigationMode.Once, KeyboardNavigation.GetTabNavigation(p)));
+            Assert.True(button.IsTabStop && first.Focusable);
+
             cores.FoldCommand.Execute(null);
             view.UpdateLayout();
             Assert.Equal("Hide cores", cores.FoldText);
             Assert.True(panel.ActualHeight > 1000);
+
+            // Another reading of the card goes: the cores stay open and are not drawn anew.
+            var other = pc.Of(Amd).Groups[0];
+            pc.Dashboard.HideReading(pc.Tile, pc.Of(Amd), pc.Of(Amd).Groups[0].Readings[0]);
+            Assert.Same(cores, Assert.Single(pc.Of(Amd).Groups));
+            Assert.False(cores.IsFolded);
+            Assert.DoesNotContain(other, pc.Of(Amd).Groups);
+
+            // One of the cores goes: another group, and still open.
+            pc.Dashboard.HideReading(pc.Tile, pc.Of(Amd), cores.Readings[5]);
+            Assert.NotSame(cores, Assert.Single(pc.Of(Amd).Groups));
+            Assert.Equal(95, pc.Of(Amd).Groups[0].Readings.Count);
+            Assert.False(pc.Of(Amd).Groups[0].IsFolded);
         });
     });
 
@@ -520,5 +551,124 @@ public sealed class DevicesTileTests
         pc.Find(IntelPc());
         Assert.NotEmpty(pc.Keys);
         Assert.Equal("", pc.Devices.EmptyText);
+    });
+
+    /// <summary>A menu stays open while the sensor list is made anew, and with it all tiles.</summary>
+    [Fact]
+    public void AMenuOfATileThatWasReplaced_ChangesTheOneThatIsShown() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        var old = pc.Tile;
+        var menu = DeviceCardMenu.Items(pc.Dashboard, old, pc.Of(Gpu), null);
+        pc.Find(IntelPc());
+        Assert.NotSame(old, pc.Tile);
+        Choose(menu, "Move up");
+        Assert.Equal(Gpu, pc.Keys[0]);
+        Choose(menu, "Hide this device");
+        Assert.DoesNotContain(Gpu, pc.Keys);
+        Assert.Contains(Gpu, pc.Saved, StringComparison.Ordinal);
+
+        pc.Dashboard.DeleteTileCommand.Execute(pc.Tile);
+        var gone = pc.Saved;
+        Choose(menu, "Move down"); // nothing left to change
+        Choose(menu, "Hide this device");
+        Assert.Equal(gone, pc.Saved);
+    });
+
+    [Fact]
+    public void Colors_AreTheSameOnASecondTile() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        pc.Tile.Spec.OneColour = "#70baff";
+        pc.Dashboard.DuplicateTileCommand.Execute(pc.Tile);
+        pc.Dashboard.Tiles[1].Spec.OneColour = null;
+        pc.Dashboard.DeviceDialogs = new((_, _, _) => false, (_, _) => true, (_, _) => { }, (_, _, _) => null);
+        pc.Dashboard.ChooseReadingColoursCommand.Execute(null);
+        Assert.All(pc.Dashboard.Tiles, t => Assert.Equal("#70baff", t.Spec.OneColour));
+        Assert.All(pc.Dashboard.Tiles, t => Assert.Empty(t.Devices!.Legend));
+
+        pc.Dashboard.Tiles[0].Spec.OneColour = "blue"; // a damaged file: each kind has its colour, and the legend says so
+        pc.Dashboard.Tiles[0].Devices!.RefreshInks();
+        Assert.NotEmpty(pc.Dashboard.Tiles[0].Devices!.Legend);
+    });
+
+    /// <summary>The tile is as high as its cards, so the wheel over it belongs to the page.</summary>
+    [Fact]
+    public void TheWheelOverACard_ScrollsThePage() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        WpfApp.Show(() => new DashboardCanvas { DataContext = pc.Dashboard }, 1090, 500, view =>
+        {
+            var page = (ScrollViewer)view.FindName("Scroller");
+            All<ReadingBox>(view)[0].RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+            view.UpdateLayout();
+            Assert.True(page.VerticalOffset > 0);
+        });
+    });
+
+    /// <summary>Until a card is moved they stand where they fit best; then in the user's order.</summary>
+    [Fact]
+    public void Columns_AreEven_UntilACardIsMoved() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(AmdPc());
+        WpfApp.Show(() => new DashboardCanvas { DataContext = pc.Dashboard }, 1090, 900, view =>
+        {
+            var panel = Assert.Single(All<CardColumnsPanel>(view));
+            Assert.False(panel.IsOrdered);
+            var before = panel.ActualHeight;
+            pc.Dashboard.MoveCard(pc.Tile, pc.Keys[1], 1);
+            WpfApp.Settle();
+            Assert.True(panel.IsOrdered);
+            Assert.True(before <= panel.ActualHeight);
+        });
+    });
+
+    private static Reading[] RadeonWithMemory(float used, float? total, string name = "AMD Radeon RX 9070 XT") =>
+    [
+        .. Card(Radeon, name, HardwareKind.Gpu, (SensorKind.Temperature, "GPU Core", 55), (SensorKind.SmallData, "GPU Memory Used", used)),
+        .. total is null ? [] : new[] { new Reading(Radeon, name, HardwareKind.Gpu, SensorKind.SmallData, "GPU Memory Total", total) },
+    ];
+
+    /// <summary>"80 %" like an NVIDIA card's, in the colour of a load, with the limits of the reading in MB.</summary>
+    [Fact]
+    public void ARadeonsMemory_IsAShareOfItsTotal() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(RadeonWithMemory(8000, 16000));
+        ReadingStates.Attach(pc.Store);
+        pc.Find(RadeonWithMemory(8000, 16000));
+        DeviceCardReading Memory() => pc.Of(Radeon).Groups.SelectMany(g => g.Readings).Single(r => r.Label == "Memory used");
+        var used = pc.Store.SensorsById[Memory().Id];
+        Assert.Equal((SensorKind.Load, 50f, SensorKind.SmallData), (Memory().Sensor.Kind, Memory().Sensor.Value, used.Kind));
+        Assert.Contains(used, pc.Devices.Shown); // the status line and the reset know this one
+        Assert.DoesNotContain(pc.Devices.Legend, l => l.Name.StartsWith("Data", StringComparison.Ordinal));
+        Assert.Equal(used.History.Count, Memory().Sensor.History.Count);
+        Assert.Equal((80d, 90d), (Memory().Sensor.Rule!.WarningAbove, Memory().Sensor.Rule!.CriticalAbove));
+
+        // Later readings, and earlier ones the service sends afterwards.
+        var first = used.History.FirstTime;
+        used.History.Backfill([first - 2000, first - 1000], [4000f, null]);
+        pc.Change(used.Id, 13600);
+        Assert.Equal((85f, ValueLevel.Warning), (Memory().Sensor.Value, Memory().Sensor.Level));
+        List<float> seen = [];
+        Memory().Sensor.History.ForEach((_, v) => seen.Add(v));
+        Assert.Equal((25f, true, 85f), (seen[0], float.IsNaN(seen[1]), seen[^1]));
+
+        var opened = new List<SensorItem>();
+        pc.Dashboard.DeviceDialogs = new((_, _, _) => false, (_, _) => false, (s, _) => opened.Add(s), (_, _, _) => null);
+        pc.Dashboard.ShowReading(pc.Tile, Memory());
+        Assert.Same(used, Assert.Single(opened));
+        pc.Change(used.Id, null);
+        Assert.Null(Memory().Sensor.Value);
+    });
+
+    [Theory]
+    [InlineData("AMD Radeon RX 9070 XT", null)]
+    [InlineData("AMD Radeon 890M", 512f)] // a part of the RAM, nearly always full
+    public void WithoutATotal_TheMemoryStaysInMB(string name, float? total) => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(RadeonWithMemory(400, total, name));
+        ReadingStates.Attach(pc.Store);
+        pc.Find(RadeonWithMemory(400, total, name));
+        Assert.Contains(pc.Of(Radeon).Groups.SelectMany(g => g.Readings), r => r.Label == "Memory used" && r.Sensor.Kind == SensorKind.SmallData && r.Sensor.Value == 400);
     });
 }

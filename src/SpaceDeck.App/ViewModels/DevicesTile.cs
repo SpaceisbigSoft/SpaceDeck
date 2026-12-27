@@ -11,7 +11,7 @@ using SpaceDeck.Core.Model;
 namespace SpaceDeck.App.ViewModels;
 
 /// <summary>One reading on a card.</summary>
-/// <param name="Sensor">What is shown: of an AMD core's load its busiest thread's, as in the core map.</param>
+/// <param name="Sensor">What is shown: of an AMD core's load its busiest thread's, as in the core map; of a graphics card's memory its share.</param>
 /// <param name="Id">The sensor the choice is saved by.</param>
 public sealed record DeviceCardReading(SensorItem Sensor, string Id, string Label);
 
@@ -60,8 +60,11 @@ public sealed partial class DeviceCardItem(DeviceCard card) : ObservableObject
     [ObservableProperty]
     private string _hiddenText = "";
 
+    /// <summary>It has a button for very many cores, which needs a Tab stop of its own.</summary>
     [ObservableProperty]
-    private IReadOnlyList<DeviceCardGroup> _groups = [];
+    private bool _canFold;
+
+    public ObservableCollection<DeviceCardGroup> Groups { get; } = [];
 
     /// <summary>What the rules made of the device.</summary>
     public DeviceCard Card { get; private set; } = card;
@@ -75,15 +78,43 @@ public sealed partial class DeviceCardItem(DeviceCard card) : ObservableObject
 
     public string FullName => KindText.Length == 0 ? Title : $"{Title}, {KindText}";
 
-    internal void Update(DeviceCard card, IReadOnlyList<DeviceCardGroup> groups)
+    internal void Update(DeviceCard card, List<DeviceCardGroup> groups)
     {
         Card = card;
         Title = card.Title;
         KindText = card.KindText;
         HiddenText = card.HiddenCount == 0 ? "All readings shown" : string.Create(CultureInfo.CurrentCulture, $"{card.HiddenCount} hidden");
-        if (groups.Count != Groups.Count || groups.Where((g, i) => !g.Shows(Groups[i])).Any())
+        CanFold = groups.Any(g => g.CanFold);
+
+        // One group at a time: the others stay as they are, and the cores stay open.
+        List<DeviceCardGroup> wanted = [.. groups.Select(g => Groups.FirstOrDefault(g.Shows) ?? g)];
+        foreach (var cores in wanted.Except(Groups).Where(g => g.CanFold))
         {
-            Groups = groups;
+            cores.IsFolded = Groups.FirstOrDefault(g => g.CanFold && g.Heading == cores.Heading)?.IsFolded ?? true;
+        }
+
+        for (var i = 0; i < wanted.Count; i++)
+        {
+            if (Groups.IndexOf(wanted[i]) is >= 0 and var at)
+            {
+                if (at != i)
+                {
+                    Groups.Move(at, i);
+                }
+            }
+            else if (i < Groups.Count && !wanted.Contains(Groups[i]))
+            {
+                Groups[i] = wanted[i];
+            }
+            else
+            {
+                Groups.Insert(i, wanted[i]);
+            }
+        }
+
+        while (Groups.Count > groups.Count)
+        {
+            Groups.RemoveAt(Groups.Count - 1);
         }
     }
 }
@@ -95,7 +126,7 @@ public sealed class ReadingInks(TileSpec spec)
     private readonly Dictionary<SensorKind, Brush> _brushes = [];
 
     /// <summary>All kinds in one colour: then there is nothing to explain.</summary>
-    public bool IsOneColour => _spec.OneColour is not null;
+    public bool IsOneColour => ReadingColours.Normalize(_spec.OneColour) is not null;
 
     public Brush Of(SensorKind kind)
     {
@@ -126,7 +157,10 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
 
     /// <summary>What the cards depend on besides the sensor list: which sensors have delivered, and which fans have turned.</summary>
     private int _facts;
-    private long? _lateMs;
+    private long? _lookedMs;
+
+    /// <summary>The graphics cards' memory in percent, where they only tell MB.</summary>
+    private readonly List<MemoryShare> _shares = [];
 
     /// <summary>In place of the cards while there are none: what it waits for.</summary>
     [ObservableProperty]
@@ -139,6 +173,10 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
     /// <summary>"Switched off: drives, network adapters." below the cards.</summary>
     [ObservableProperty]
     private string _switchedOffText = "";
+
+    /// <summary>The user moved a card: they flow in his order, instead of where they fit best.</summary>
+    [ObservableProperty]
+    private bool _isOrdered;
 
     [ObservableProperty]
     private ReadingInks _inks;
@@ -167,8 +205,15 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
     /// <summary>The devices the user switched off here and that are there now.</summary>
     internal IReadOnlyList<DeviceCard> HiddenCards { get; private set; } = [];
 
-    /// <summary>Every reading on the cards.</summary>
-    internal IEnumerable<SensorItem> Shown => _cards.SelectMany(c => c.Groups).SelectMany(g => g.Readings).Select(r => r.Sensor);
+    /// <summary>For tests.</summary>
+    internal Func<long> ClockMs { get; set; } = () => Environment.TickCount64;
+
+    /// <summary>Every reading on the cards, as the rest of the app knows it.</summary>
+    internal IEnumerable<SensorItem> Shown => _cards.SelectMany(c => c.Groups).SelectMany(g => g.Readings).Select(SourceOf);
+
+    /// <summary>The sensor behind a reading: of a share of the memory the one in MB, with its limits and its history.</summary>
+    internal SensorItem SourceOf(DeviceCardReading reading) =>
+        _shares.Exists(s => ReferenceEquals(s.Item, reading.Sensor)) ? _store.SensorsById.GetValueOrDefault(reading.Id) ?? reading.Sensor : reading.Sensor;
 
     public void Dispose()
     {
@@ -183,8 +228,10 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
     {
         _facts = FactsNow();
         var sensors = DeviceReadings.Of(_store);
-        HiddenCards = DeviceCards.Hidden(sensors, _spec);
-        KeyedRows.Sync(_cards, DeviceCards.Build(sensors, _spec), row => row.Key, card => card.Key, card => new DeviceCardItem(card), (row, card) => row.Update(card, GroupsOf(card)));
+        _lookedMs = ClockMs();
+        IsOrdered = _spec.RowOrder is { Count: > 0 };
+        (var shown, HiddenCards) = DeviceCards.Split(sensors, _spec);
+        KeyedRows.Sync(_cards, shown, row => row.Key, card => card.Key, card => new DeviceCardItem(card), (row, card) => row.Update(card, GroupsOf(card)));
         RefreshLegend();
 
         HiddenText = HiddenCards.Count == 0 ? "" : $"Hidden: {string.Join(", ", HiddenCards.Select(c => c.Title))}.";
@@ -204,7 +251,7 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
 
     private void RefreshLegend()
     {
-        var legend = Inks.IsOneColour ? [] : Shown.Select(s => s.Kind).DistinctBy(ReadingColours.Of).OrderBy(ReadingColours.Of)
+        var legend = Inks.IsOneColour ? [] : _cards.SelectMany(c => c.Groups).SelectMany(g => g.Readings).Select(r => r.Sensor.Kind).DistinctBy(ReadingColours.Of).OrderBy(ReadingColours.Of)
             .Select(k => new LegendEntry(ReadingColours.NameOf(ReadingColours.Of(k)), Inks.Of(k))).ToList();
         if (!legend.SequenceEqual(Legend))
         {
@@ -222,23 +269,59 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
 
     private List<DeviceCardGroup> GroupsOf(DeviceCard card) =>
         [.. card.Groups.Select(g => new DeviceCardGroup(g.Heading ?? "", g.Style == CardGroupStyle.Cores,
-            [.. g.SensorIds.Select(id => _store.SensorsById.GetValueOrDefault(id)).OfType<SensorItem>().Select(s => new DeviceCardReading(s.CoreLoad ?? s, s.Id, card.Labels.GetValueOrDefault(s.Id) ?? s.ListName))],
+            [.. g.SensorIds.Select(id => _store.SensorsById.GetValueOrDefault(id)).OfType<SensorItem>().Select(s => new DeviceCardReading(ShownFor(s, card), s.Id, card.Labels.GetValueOrDefault(s.Id) ?? s.ListName))],
             g.StartsFolded)).Where(g => g.Readings.Count > 0)];
+
+    private SensorItem ShownFor(SensorItem sensor, DeviceCard card)
+    {
+        if (sensor.CoreLoad is { } core)
+        {
+            return core;
+        }
+
+        // Only the one the card starts with; MB that somebody chose stay MB.
+        if (sensor.Kind != SensorKind.SmallData || !card.StandardSensorIds.Contains(sensor.Id))
+        {
+            return sensor;
+        }
+
+        if (_shares.Find(s => s.IsOf(sensor)) is { } known)
+        {
+            return known.Item;
+        }
+
+        if (MemoryShare.Of(sensor) is not { } share)
+        {
+            return sensor;
+        }
+
+        _shares.Add(share);
+        return share.Item;
+    }
 
     /// <summary>
     /// The first readings make the cards; what else shows up in the first half minute comes together when that is over
-    /// (<see cref="SensorStore.IsSettling"/>), and later things, such as a fan that turns for the first time, soon after.
+    /// (<see cref="SensorStore.IsSettling"/>), and later things, such as a fan that turns for the first time, within a minute.
     /// </summary>
     private void OnValues(long timestampUnixMs)
     {
+        foreach (var share in _shares)
+        {
+            share.Update();
+        }
+
         var isLate = _cards.Count > 0 || HiddenCards.Count > 0;
-        if ((isLate && (_store.IsSettling || Environment.TickCount64 - _lateMs < RebuildEveryMs)) || FactsNow() == _facts)
+        var now = ClockMs();
+        if (isLate && (_store.IsSettling || now - _lookedMs < RebuildEveryMs))
         {
             return;
         }
 
-        _lateMs = isLate ? Environment.TickCount64 : null;
-        Refresh();
+        _lookedMs = now;
+        if (FactsNow() != _facts)
+        {
+            Refresh();
+        }
     }
 
     private int FactsNow()
@@ -263,6 +346,10 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
         if (e.PropertyName is nameof(SensorStore.SwitchedOff) or nameof(SensorStore.IsSettling))
         {
             Refresh();
+        }
+        else if (e.PropertyName == nameof(SensorStore.IsStale) && _store.IsStale)
+        {
+            _shares.ForEach(s => s.Stop());
         }
     }
 }
