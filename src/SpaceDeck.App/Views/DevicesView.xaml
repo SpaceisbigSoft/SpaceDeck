@@ -37,7 +37,8 @@
                    Visibility="{Binding Heading, Converter={StaticResource VisibleWhen}, Mode=OneTime}" AutomationProperties.HeadingLevel="Level3" />
         <Button Content="{Binding FoldText}" Command="{Binding FoldCommand}" Style="{DynamicResource Ui.Button.Small}" HorizontalAlignment="Left" Margin="0,0,0,8"
                 Visibility="{Binding CanFold, Converter={StaticResource VisibleWhen}, Mode=OneTime}" />
-        <c:ReadingRowsPanel Visibility="{Binding IsFolded, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" Group="{Binding Mode=OneTime}" Inks="{Binding DataContext.Devices.Inks, ElementName=Root}" />
+        <c:ReadingRowsPanel Visibility="{Binding IsFolded, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" Group="{Binding Mode=OneTime}" Inks="{Binding DataContext.Devices.Inks, ElementName=Root}"
+                            DeviceName="{Binding DataContext.Title, RelativeSource={RelativeSource AncestorType=c:DeviceCardFrame}}" />
       </StackPanel>
     </DataTemplate>
 
@@ -46,9 +47,12 @@
         <StackPanel Background="Transparent">
           <Rectangle Height="2" Fill="{DynamicResource Skin.Text}" SnapsToDevicePixels="True" />
           <DockPanel MinHeight="44">
-            <Button x:Name="MenuButton" DockPanel.Dock="Right" Content="&#xE712;" FontFamily="{DynamicResource IconFont}" Style="{DynamicResource Ui.Button.Quiet.Small}"
+            <Button x:Name="MenuButton" DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Quiet.Small}"
                     Margin="8,0,-8,0" VerticalAlignment="Center" Click="Menu_Click" ToolTip="Move, rename or hide this device"
-                    AutomationProperties.Name="{Binding MenuName}" />
+                    AutomationProperties.Name="{Binding MenuName}">
+              <Path Data="M 0,1.5 A 1.5,1.5 0 1 1 3,1.5 A 1.5,1.5 0 1 1 0,1.5 Z M 6,1.5 A 1.5,1.5 0 1 1 9,1.5 A 1.5,1.5 0 1 1 6,1.5 Z M 12,1.5 A 1.5,1.5 0 1 1 15,1.5 A 1.5,1.5 0 1 1 12,1.5 Z"
+                    Fill="{DynamicResource Skin.TextMuted}" />
+            </Button>
             <DockPanel LastChildFill="False" VerticalAlignment="Center">
               <TextBlock DockPanel.Dock="Left" Text="{Binding Title}" ToolTip="{Binding Title}" Style="{StaticResource Devices.Heading}" AutomationProperties.HeadingLevel="Level2" />
               <TextBlock DockPanel.Dock="Left" Text="{Binding KindText}" Style="{StaticResource Devices.Small}" Margin="9,0,0,1" VerticalAlignment="Bottom" />

@@ -82,6 +82,16 @@ public sealed class ReadingRowsPanel : Panel
     public static readonly DependencyProperty InksProperty = DependencyProperty.Register(
         nameof(Inks), typeof(ReadingInks), typeof(ReadingRowsPanel), new FrameworkPropertyMetadata(null, (d, _) => ((ReadingRowsPanel)d).Paint()));
 
+    /// <summary>The card's heading, which a screen reader says before each name.</summary>
+    public static readonly DependencyProperty DeviceNameProperty = DependencyProperty.Register(
+        nameof(DeviceName), typeof(string), typeof(ReadingRowsPanel), new FrameworkPropertyMetadata(null, (d, _) => ((ReadingRowsPanel)d).Paint()));
+
+    public string? DeviceName
+    {
+        get => (string?)GetValue(DeviceNameProperty);
+        set => SetValue(DeviceNameProperty, value);
+    }
+
     public DeviceCardGroup? Group
     {
         get => (DeviceCardGroup?)GetValue(GroupProperty);
@@ -111,6 +121,7 @@ public sealed class ReadingRowsPanel : Panel
     {
         foreach (var box in Children.OfType<ReadingBox>())
         {
+            box.DeviceName = DeviceName;
             box.Ink = box.Sensor is { } sensor ? Inks?.Of(sensor.Kind) : null;
         }
     }
