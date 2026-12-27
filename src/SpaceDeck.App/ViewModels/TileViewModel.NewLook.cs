@@ -37,14 +37,14 @@ public sealed partial class TileViewModel
             && Title == StatusNames.Pump(sensor.HardwareKind) ? StatusNames.ClassicPump(sensor.HardwareKind)! : Title;
 
     /// <summary>
-    /// A Cooling group or the devices' cards: how many fans or devices a PC has isn't known when a dashboard is made, so it is
+    /// A Cooling group or a device's card: how many fans or readings there are isn't known when a dashboard is made, so it is
     /// shown as high as its rows.
     /// </summary>
     public bool GrowsWithRows => SkinManager.NewLook && (Type == WidgetType.Devices
         || (Type == WidgetType.Section && Spec.Section == "cooling" && SectionLayouts.IsPart(Spec.Layout)));
 
     /// <summary>The user's own choices that decide how high it must be: after a change of these it takes its new height at once.</summary>
-    internal string RowsSetup => $"{RowSpan}/{ColSpan}/{Spec.Rows?.Count}/{Spec.HiddenRows?.Count}/{Spec.BigRows?.Count}";
+    internal string RowsSetup => $"{RowSpan}/{ColSpan}/{Spec.Rows?.Count}/{Spec.HiddenRows?.Count}/{Spec.BigRows?.Count}/{string.Join(' ', (Spec.ReadingSizes?.Values ?? Enumerable.Empty<string>()).Order(StringComparer.Ordinal))}";
 
     /// <summary>The unit beside the large number.</summary>
     public double UnitSize => Math.Max(SkinManager.Double("Skin.Size.Small", 12), Math.Round(HeroSize * 0.4));

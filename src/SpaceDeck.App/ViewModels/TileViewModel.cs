@@ -157,6 +157,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
                 break;
             case WidgetType.Devices:
                 Devices = new DevicesTile(spec, store);
+                Devices.PropertyChanged += OnDevicesChanged; // it goes with the tile
                 break;
             case WidgetType.CoreMap:
                 CoreGroups = CoreMap.Build(store.Sensors, spec.Metric, store.Display);
@@ -183,7 +184,15 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     /// <summary>The "Warnings" tile's content; null on every other kind.</summary>
     public ActiveWarningsTile? Warnings { get; }
 
-    /// <summary>The "All devices" tile's cards; null on every other kind.</summary>
+    private void OnDevicesChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DevicesTile.Title))
+        {
+            OnPropertyChanged(nameof(Title));
+        }
+    }
+
+    /// <summary>A device's card; null on every other kind.</summary>
     public DevicesTile? Devices { get; }
 
     /// <summary>Section tile content (heading, hardware name, rows).</summary>
@@ -263,7 +272,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     public WidgetType Type => Spec.Type;
 
     /// <summary>The tile's heading: the override if set (empty hides it), else the first sensor's name.</summary>
-    public string Title => OwnTitle ?? Spec.Type switch
+    public string Title => Devices is { } device ? device.Title : OwnTitle ?? Spec.Type switch
     {
         WidgetType.Rails => SkinManager.NewLook ? "Voltages" : "Voltage rails",
         WidgetType.Fans => SkinManager.NewLook ? "Fans and pump" : "Fans & pump",
@@ -279,7 +288,6 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         WidgetType.Image => "",
         WidgetType.ClosestToLimit => "Closest to limit",
         WidgetType.ActiveWarnings => "Warnings",
-        WidgetType.Devices => "All devices",
         WidgetType.Section => Section?.HardwareName ?? Sections.Find(Spec.Section)?.Title ?? "Section", // "Intel Core i9-14900K" beats "CPU"
         _ => (Reading is { } reading ? AutomaticName(reading.Sensor) : KeepsClassicWords ? null : AutomaticMissingName) ?? "Sensor",
     };

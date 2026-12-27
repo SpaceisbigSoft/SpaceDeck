@@ -588,6 +588,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
             var saved = _existing.Clone();
             (spec.HiddenRows, spec.Rows, spec.RowOrder, spec.Labels) = (saved.HiddenRows, saved.Rows, saved.RowOrder, saved.Labels);
             (spec.KindColours, spec.OneColour) = (saved.KindColours, saved.OneColour);
+            (spec.Hardware, spec.HardwareName, spec.Only, spec.ReadingSizes) = (saved.Hardware, saved.HardwareName, saved.Only, saved.ReadingSizes);
         }
 
         if (spec.Type == WidgetType.Label && spec.Title is null && spec.Text is null)

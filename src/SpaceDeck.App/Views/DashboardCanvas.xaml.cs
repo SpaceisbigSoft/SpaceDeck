@@ -396,7 +396,7 @@ public partial class DashboardCanvas : UserControl
         var width = Scroller.ActualWidth - margin.Left - margin.Right;
 
         // The whole control (hint row included), so showing the hint doesn't change the answer.
-        var room = ActualHeight - margin.Top - margin.Bottom;
+        var room = ActualHeight - margin.Top - margin.Bottom - Legend.ActualHeight;
         if (width <= 0 || room <= 0)
         {
             return; // not laid out yet, or hidden; Loaded/SizeChanged fit again later

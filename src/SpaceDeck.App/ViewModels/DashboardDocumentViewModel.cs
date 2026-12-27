@@ -725,7 +725,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         var (colSpan, rowSpan) = TileSpec.DefaultSize(spec.Type, spec.Sensors.Count);
         var columns = ScreenGrid?.Columns ?? GridLayout.Columns; // a screen layout's new tiles go inside its frame
         spec.ColSpan = Math.Min(colSpan, columns);
-        spec.RowSpan = spec.Type == WidgetType.Section ? FitSection(spec) : rowSpan;
+        spec.RowSpan = spec.Type == WidgetType.Section ? FitSection(spec) : RowsFor(spec) ?? rowSpan;
         (spec.Col, spec.Row) = GridLayout.FindFreeSpot(Document.Tiles, spec.ColSpan, spec.RowSpan, columns);
         GridLayout.Clamp(spec);
         Document.Tiles.Add(spec);
