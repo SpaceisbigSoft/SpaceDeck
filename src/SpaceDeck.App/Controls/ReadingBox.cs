@@ -165,6 +165,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
     private CoreScale? _scale;
     private ToolTip? _tip;
     private TimeSeries? _heardHistory;
+    private Window? _window;
     private bool _isWaiting;
     private bool _isBehind;
     private bool _isPressed;
@@ -449,6 +450,12 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
             _heardHistory.Changed -= Wait;
         }
 
+        if (_window is not null)
+        {
+            _window.StateChanged -= OnWindowState;
+            _window = null;
+        }
+
         ReadingStates.LostChanged -= Wait;
         ReadingStates.FullLoadChanged -= OnStateChanged;
         ShareScale(false);
@@ -462,6 +469,12 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         ShareScale(true);
         _heard.PropertyChanged += OnReading;
         _heardHistory.Changed += Wait;
+        _window = Window.GetWindow(this);
+        if (_window is not null)
+        {
+            _window.StateChanged += OnWindowState;
+        }
+
         ReadingStates.LostChanged += Wait;
         ReadingStates.FullLoadChanged += OnStateChanged; // a mark can run out while the reading stays the same
         Wait();
@@ -510,6 +523,17 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
         Schedule();
     }
 
+    /// <summary>There to be seen; WPF still calls what is in a minimized window visible.</summary>
+    private bool IsOnScreen => IsVisible && _window is not { WindowState: WindowState.Minimized };
+
+    private void OnWindowState(object? sender, EventArgs e)
+    {
+        if (_isBehind && IsOnScreen)
+        {
+            InvalidateVisual();
+        }
+    }
+
     private void OnReading(object? sender, PropertyChangedEventArgs e) => Wait();
 
     private void OnStateChanged(string id)
@@ -528,7 +552,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
             return;
         }
 
-        if (!IsVisible)
+        if (!IsOnScreen)
         {
             _isBehind = true;
             return;
@@ -604,7 +628,7 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
     /// <summary>Draws again what changed since the last time.</summary>
     private void Follow()
     {
-        if (!IsVisible)
+        if (!IsOnScreen)
         {
             _isBehind = true;
             return;
