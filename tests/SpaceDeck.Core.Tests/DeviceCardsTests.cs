@@ -136,12 +136,25 @@ public sealed class DeviceCardsTests
         Assert.Equal(["Download", "Upload"], LabelsOf(Card(pc, "lhm:/nic/1")));
     }
 
+    /// <summary>A cooler's fan output that nothing hangs on. A pump that stands stays in sight.</summary>
+    [Fact]
+    public void OnACooler_AFanThatNeverTurned_IsOnlyOffered()
+    {
+        var pc = Owner().Select(s => s.HardwareId == Cooler && s.Kind == SensorKind.Fan ? s with { HasTurned = false } : s);
+        var card = Card(pc, Cooler);
+        var shown = card.Groups.SelectMany(g => g.SensorIds).ToList();
+        Assert.DoesNotContain(shown, id => id.EndsWith("Fan RPM", StringComparison.Ordinal));
+        Assert.Contains(shown, id => id.EndsWith("Pump RPM", StringComparison.Ordinal));
+        Assert.Contains(card.AllSensorIds, id => id.EndsWith("Fan RPM", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void TheBoard_HasThreeGroups_WithoutTheEmptyHeader()
     {
         var card = Card(Owner(), DeviceCards.BoardKey);
         Assert.Equal(["System", "Voltages", "Fans and pump"], card.Groups.Select(g => g.Heading));
-        Assert.Equal(["CPU", "System", "VRM MOS", "PCH", "CPU Socket", "PCIe x1"], LabelsOf(card));
+        Assert.Equal(["CPU", "System", "VRM MOS", "PCH", "CPU Socket", "M2 #1"], LabelsOf(card));
+        Assert.Contains(card.AllSensorIds, id => id.EndsWith("PCIe x1", StringComparison.Ordinal)); // colder than the room: only offered
         Assert.Equal(["+12V", "+5V", "+3.3V", "AVCC3", "AVSB", "Vcore", "CMOS Battery"], LabelsOf(card, 1).Where(l => l != "VSB"));
         Assert.Equal(["Board pump", "CPU Fan", "System Fan #1", "System Fan #2", "System Fan #3", "System Fan #5", "System Fan #6"], LabelsOf(card, 2));
         Assert.Equal(1 + 1 + 8, card.HiddenCount); // a temperature, "Vcore SoC" and the duties; nothing is on System Fan #4

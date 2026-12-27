@@ -283,7 +283,8 @@ public static partial class DeviceCards
 
         foreach (var cooler in Each(HardwareKind.Cooler))
         {
-            Add(cooler[0].HardwareId, cooler[0].HardwareName, "Liquid cooler", cooler, Everything(cooler, byKind: true));
+            Add(cooler[0].HardwareId, cooler[0].HardwareName, "Liquid cooler", cooler,
+                Everything([.. cooler.Where(s => s is not { Kind: SensorKind.Fan, HasTurned: false } || IsPump(s))], byKind: true)); // a pump that stands is worth seeing
         }
 
         var memory = there.Where(s => s.HardwareKind == HardwareKind.Memory && !s.HardwareName.Contains("Virtual", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -444,7 +445,7 @@ public static partial class DeviceCards
         var usable = board.Where(IsMeasured).ToList();
 
         // Of a board nobody named the inputs of, the first few are better than none.
-        var temperatures = usable.Where(s => s.Kind == SensorKind.Temperature).ToList();
+        var temperatures = usable.Where(s => s.Kind == SensorKind.Temperature && !SlotInput().IsMatch(s.OriginalName)).ToList();
         var named = temperatures.Where(s => s.Name != s.OriginalName || !UnnamedInput().IsMatch(s.OriginalName)).ToList();
 
         // A second chip measures the same rails again.
@@ -708,4 +709,8 @@ public static partial class DeviceCards
     /// <summary>"Temperature #3": the chip's input, of which nobody knows what it measures.</summary>
     [GeneratedRegex(@"^Temperature #[0-9]{1,2}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UnnamedInput();
+
+    /// <summary>"PCIe x1" of MSI's boards: often colder than the room, so likely no probe at all. Still offered in the list.</summary>
+    [GeneratedRegex(@"^PCIe x1$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SlotInput();
 }

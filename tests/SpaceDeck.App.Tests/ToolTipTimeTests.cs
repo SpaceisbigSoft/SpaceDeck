@@ -41,4 +41,9 @@ public sealed class ToolTipTimeTests
             tooltip.Stop();
         }
     });
+
+    /// <summary>Else a tooltip's binding in a template looks at the wrong object first, and writes an error for each.</summary>
+    [Fact]
+    public void TheDataContext_IsMadeKnownBeforeTheTooltip() => WpfApp.Run(true, () =>
+        Assert.True(FrameworkElement.DataContextProperty.GlobalIndex < ToolTipService.ToolTipProperty.GlobalIndex));
 }
