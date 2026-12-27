@@ -151,7 +151,8 @@ public static partial class DeviceCards
         foreach (var (id, home) in guests)
         {
             var label = home!.Labels[id];
-            labels[id] = taken.Add(label) ? label : $"{home.Title} {label}";
+            var named = $"{label}, {(home.Title == home.Name && ProcessorFamily().Match(home.Title) is { Success: true } family ? family.Value : home.Title)}";
+            labels[id] = taken.Add(named) ? named : $"{label}, {home.Title}";
         }
 
         // Before the first heading: below the last one they would seem to belong to it.
@@ -681,6 +682,10 @@ public static partial class DeviceCards
 
     [GeneratedRegex(@"^(?:CPU )?(?:(?<type>[PE])-)?Core #(?<core>[0-9]{1,5})(?: Thread #(?<thread>[0-9]{1,5}))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CoreName();
+
+    /// <summary>"Core i9" of "Core i9-14900K": enough beside a reading's name.</summary>
+    [GeneratedRegex(@"^(?:Core (?:i|Ultra )[0-9]|Ryzen (?:AI )?[0-9])(?=[- ])", RegexOptions.CultureInvariant)]
+    private static partial Regex ProcessorFamily();
 
     [GeneratedRegex(@"^CCD([0-9]{1,2}) \(Tdie\)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ChipletName();

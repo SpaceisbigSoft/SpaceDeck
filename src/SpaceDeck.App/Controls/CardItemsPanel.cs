@@ -28,12 +28,21 @@ public sealed class CardItemsPanel : Panel
     private readonly Dictionary<string, FrameworkElement> _elements = new(StringComparer.Ordinal);
     private CardPlan _plan = new([], CardFlow.Units, 0);
     private double _width;
+    private ReadingBox? _tabStop;
 
     public CardItemsPanel()
     {
-        // One Tab stop; the arrows move among the readings.
-        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Once);
+        // One Tab stop for the readings, which the arrows move among, and one for the button that opens the cores.
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Local);
         KeyboardNavigation.SetDirectionalNavigation(this, KeyboardNavigationMode.Contained);
+        AddHandler(Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) =>
+        {
+            if (e.NewFocus is ReadingBox box)
+            {
+                SetTabStop(box);
+            }
+        }));
+        PreviewKeyDown += (_, e) => SetTabStop(_tabStop, isForArrows: e.Key is Key.Left or Key.Right or Key.Up or Key.Down);
     }
 
     public IReadOnlyList<DeviceCardEntry>? Entries
@@ -115,15 +124,30 @@ public sealed class CardItemsPanel : Panel
             }
         }
 
+        SetTabStop(_tabStop is not null && Children.Contains(_tabStop) ? _tabStop : Children.OfType<ReadingBox>().FirstOrDefault());
         Paint();
         InvalidateMeasure(); // another size alone changes none of the children
     }
 
-    private void Paint()
+    /// <summary>Tab comes back to the reading that had the focus last, first to the first one.</summary>
+    /// <param name="isForArrows">WPF's arrows only go to Tab stops too: all are some for that key.</param>
+    private void SetTabStop(ReadingBox? stop, bool isForArrows = false)
     {
+        _tabStop = stop;
         foreach (var box in Children.OfType<ReadingBox>())
         {
-            box.DeviceName = DeviceName;
+            KeyboardNavigation.SetIsTabStop(box, isForArrows || ReferenceEquals(box, stop));
+        }
+    }
+
+    private void Paint()
+    {
+        // A tile with one reading is headed by its name.
+        var isHeading = Entries is [{ Sensor: not null } only] && only.Label == DeviceName;
+        foreach (var box in Children.OfType<ReadingBox>())
+        {
+            box.HidesName = isHeading;
+            box.DeviceName = isHeading ? null : DeviceName;
             box.Ink = box.Sensor is { } sensor ? Inks?.Of(sensor.Kind) : null;
         }
     }

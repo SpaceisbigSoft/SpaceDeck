@@ -257,6 +257,69 @@ public sealed partial class DevicesTileTests
     });
 
     [Fact]
+    public void ADriveThatIsSwitchedOff_SaysSo() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        pc.Store.CollectorStatus = new CollectorStatusMessage(1000, false, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: true);
+        pc.Find(IntelPc(drive: false));
+        Assert.Equal(("Samsung SSD 980 1TB", "Switched off"), (pc.Of(Drive).Title, pc.Of(Drive).StateText));
+    });
+
+    /// <summary>A tile whose device is gone goes through the sensors as rarely as the others.</summary>
+    [Fact]
+    public void ADeviceThatIsGone_IsLookedForOnceAMinute() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        pc.Find(IntelPc(drive: false));
+        pc.AMinuteLater();
+        pc.AMinuteLater();
+        var gone = pc.Of(Drive);
+        var before = gone.LookCount;
+        for (var i = 0; i < 5; i++)
+        {
+            pc.Read();
+        }
+
+        Assert.Equal(before, gone.LookCount);
+        pc.AMinuteLater();
+        Assert.Equal(before + 1, gone.LookCount);
+    });
+
+    /// <summary>Without "Edit layout" the menu changes nothing about the layout.</summary>
+    [Fact]
+    public void LayoutCommands_AreThereOnlyWhileEditing() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        var tile = pc.Tile(Gpu);
+        pc.Dashboard.SetReadingSize(tile, pc.Reading(Gpu, "Hot spot").Id, new CardSize(12, 2));
+        pc.Dashboard.MoveItem(tile, pc.Reading(Gpu, "Hot spot").Id, pc.Of(Gpu).Entries[0].Id);
+        string[] Texts(bool isEditing) => [.. DeviceCardMenu.Items(pc.Dashboard, pc.Tile(Gpu), pc.Reading(Gpu, "Hot spot"), isEditing).OfType<MenuItem>().Select(i => (string)i.Header)];
+        Assert.Equal(["Open graph", "Hide “Hot spot”", "Choose rows…", "Rename heading…", "Colors…"], Texts(false));
+        Assert.Equal(["Automatic size", "Make a separate tile", "Standard order", "Remove tile"], Texts(true).Except(Texts(false)));
+    });
+
+    /// <summary>The heading says the reading's name: not a second time below it, and nothing about what other tiles show.</summary>
+    [Fact]
+    public void ATileWithOneReading_SaysItsNameOnce() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        var made = pc.Dashboard.SeparateReading(pc.Tile(Cpu), pc.Reading(Cpu, "Load").Id)!;
+        Assert.Equal(("Load", "Core i9-14900K", ""), (made.Devices!.Title, made.Devices.KindText, made.Devices.HiddenText));
+        WpfApp.Show(() => new DashboardCanvas { DataContext = pc.Dashboard }, 1090, 900, view =>
+        {
+            ReadingBox Box() => Assert.Single(All<ReadingBox>(Assert.Single(All<DeviceCardFrame>(view), f => ((TileViewModel)f.DataContext).Spec.Only is not null)));
+            Assert.True(Box().HidesName);
+            Assert.StartsWith("Load, 6", UIElementAutomationPeer.CreatePeerForElement(Box()).GetName(), StringComparison.Ordinal);
+            Assert.False(All<ReadingBox>(view)[0].HidesName);
+
+            pc.Dashboard.DeviceDialogs = NoDialogs with { Prompt = (_, _, _) => "Mine" };
+            pc.Dashboard.RenameCard(pc.Dashboard.Tiles.Single(t => t.Spec.Only is not null));
+            view.UpdateLayout();
+            Assert.False(Box().HidesName); // the heading says something else now
+        });
+    });
+
+    [Fact]
     public void WhatShowsUpLater_ComesOnceAMinute_AndTheRestStays() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(IntelPc());
@@ -283,6 +346,8 @@ public sealed partial class DevicesTileTests
             Assert.Single(All<ReadingBox>(view));
             var heading = Assert.Single(All<CardHeading>(view));
             Assert.Equal("Show 96 cores", heading.Button!.Content);
+            Assert.True(heading.Button.Focusable && heading.Button.IsTabStop);
+            Assert.Equal(KeyboardNavigationMode.Local, KeyboardNavigation.GetTabNavigation(All<CardItemsPanel>(view)[0])); // else the readings' stop is the only one
             heading.Button.Command.Execute(heading.Button.CommandParameter);
             view.UpdateLayout();
             Assert.Equal((97, "Hide cores"), (All<ReadingBox>(view).Count, heading.Button.Content));
@@ -350,7 +415,7 @@ public sealed partial class DevicesTileTests
         var load = pc.Reading(Gpu, "Load").Id;
         Assert.True(pc.Dashboard.MoveReadingTo(pc.Tile(Gpu), load, pc.Tile(Cpu), pc.Of(Cpu).Entries[0].Id));
         Assert.DoesNotContain(load, pc.Of(Gpu).Entries.Select(e => e.Id));
-        Assert.Equal((load, "RTX 3060 Ti Load"), (pc.Of(Cpu).Entries[0].Id, pc.Of(Cpu).Entries[0].Label));
+        Assert.Equal((load, "Load, RTX 3060 Ti"), (pc.Of(Cpu).Entries[0].Id, pc.Of(Cpu).Entries[0].Label));
         Assert.Contains("move Load", pc.Dashboards.UndoText, StringComparison.Ordinal);
         pc.Find(IntelPc());
         Assert.Equal(load, pc.Of(Cpu).Entries[0].Id);
@@ -750,10 +815,20 @@ public sealed partial class DevicesTileTests
             Assert.Equal(["Menu for Core i9-14900K", "Choose rows for Core i9-14900K"], All<Button>(card).Select(b => UIElementAutomationPeer.CreatePeerForElement(b).GetName()));
             Assert.StartsWith("Core i9-14900K", UIElementAutomationPeer.CreatePeerForElement(All<ReadingBox>(card)[0]).GetName(), StringComparison.Ordinal);
 
-            // One Tab stop for the readings, which the arrows move among.
-            var items = Assert.Single(All<CardItemsPanel>(card));
-            Assert.Equal((KeyboardNavigationMode.Once, KeyboardNavigationMode.Contained), (KeyboardNavigation.GetTabNavigation(items), KeyboardNavigation.GetDirectionalNavigation(items)));
-            Assert.All(All<ReadingBox>(card), b => Assert.True(b.Focusable));
+            // One Tab stop for the readings, which the arrows move among: the last one that had the focus.
+            var boxes = All<ReadingBox>(card);
+            Assert.All(boxes, b => Assert.True(b.Focusable));
+            Assert.Same(boxes[0], Assert.Single(boxes, KeyboardNavigation.GetIsTabStop));
+            void Press(Key key) => boxes[0].RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(view)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            Press(Key.Right);
+            Assert.Same(boxes[1], boxes[0].PredictFocus(FocusNavigationDirection.Right));
+            Press(Key.Tab);
+            Assert.Same(boxes[0], Assert.Single(boxes, KeyboardNavigation.GetIsTabStop));
+            boxes[1].RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, boxes[0], boxes[1]) { RoutedEvent = Keyboard.GotKeyboardFocusEvent });
+            Assert.Same(boxes[1], Assert.Single(boxes, KeyboardNavigation.GetIsTabStop));
+            pc.Dashboard.HideReading(pc.Tile(Cpu), Assert.Single(All<CardItemsPanel>(card)).EntryOf(boxes[1])!);
+            view.UpdateLayout();
+            Assert.Single(All<ReadingBox>(All<DeviceCardFrame>(view)[0]), KeyboardNavigation.GetIsTabStop);
         });
     });
 
