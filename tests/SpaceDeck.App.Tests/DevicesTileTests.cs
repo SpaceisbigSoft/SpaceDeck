@@ -17,7 +17,7 @@ using SpaceDeck.Core.Protocol;
 
 namespace SpaceDeck.App.Tests;
 
-/// <summary>The "All devices" tile: its cards, the changes the user makes on them, and its view.</summary>
+/// <summary>The devices' tiles: what they show, the changes the user makes on them, how they come and go, and their view.</summary>
 public sealed partial class DevicesTileTests
 {
     private const string Cpu = "lhm:/intelcpu/0";
@@ -95,6 +95,7 @@ public sealed partial class DevicesTileTests
             _fans = new FanProfileService(settings);
             Repository = new DashboardRepository(Path.Combine(_folder, "dashboards"));
             Dashboards = new DashboardViewModel(Store, _fans, Repository, new DialogService(Store, settings, _fans), settings, new SensorLinker(Customizations, settings));
+            Dashboards.ClockMs = () => _nowMs;
             Find(readings);
             Store.ShowSettling(false);
             Dashboards.AddStarter(DefaultDashboard.CreateStarter(DashboardStarter.AllDevices, Store.Sensors).Document);
@@ -111,13 +112,30 @@ public sealed partial class DevicesTileTests
 
         public DashboardDocumentViewModel Dashboard => Dashboards.Selected!;
 
-        public TileViewModel Tile => Assert.Single(Dashboard.Tiles);
+        /// <summary>A device's own tile, not one with a single reading of it.</summary>
+        public TileViewModel Tile(string key) => Assert.Single(Dashboard.Tiles, t => t.Spec.Hardware == key && t.Spec.Only is null);
 
-        public DevicesTile Devices => Tile.Devices!;
+        public DevicesTile Of(string key) => Tile(key).Devices!;
 
-        public IReadOnlyList<string> Keys => [.. Devices.Cards.Select(c => c.Key)];
+        public IReadOnlyList<DevicesTile> All => [.. Dashboard.Tiles.Select(t => t.Devices).OfType<DevicesTile>()];
 
-        public DeviceCardItem Of(string key) => Assert.Single(Devices.Cards, c => c.Key == key);
+        public IReadOnlyList<string?> Keys => [.. Dashboard.Tiles.Where(t => t.Devices is not null).Select(t => t.Spec.Hardware)];
+
+        public DeviceCardEntry Reading(string key, string label) => Assert.Single(Of(key).Entries, e => e.Label == label);
+
+        /// <summary>The devices are looked at once a minute.</summary>
+        public void AMinuteLater()
+        {
+            _nowMs += 60_000;
+            foreach (var tile in All)
+            {
+                tile.ClockMs = () => _nowMs;
+            }
+
+            Read();
+        }
+
+        private long _nowMs = Environment.TickCount64;
 
         public string Saved => DashboardRepository.Serialize(Repository.LoadAll().Single(d => d.Id == Dashboard.Id));
 
@@ -175,29 +193,35 @@ public sealed partial class DevicesTileTests
 
     private static MenuItem Item(IEnumerable<Control> menu, string text) => Assert.Single(menu.OfType<MenuItem>(), i => (string)i.Header == text);
 
+    private static IReadOnlyList<Control> Menu(Pc pc, string key, DeviceCardEntry? entry = null) => DeviceCardMenu.Items(pc.Dashboard, pc.Tile(key), entry);
+
+    private static string[] Labels(DevicesTile card) => [.. card.Entries.Select(e => e.Label)];
+
+    private static readonly DeviceDialogs NoDialogs = new((_, _, _) => false, (_, _) => false, (_, _) => { }, (_, _, _) => null);
+
     private static void Choose(IEnumerable<Control> menu, string text) => Item(menu, text).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
 
+    // ── What the tiles show. ──
+
     [Fact]
-    public void OnTheOwnersPc_EveryCoreIsItsOwnEntry() => WpfApp.Run(true, () =>
+    public void AllDevices_IsATileForEach_WithEveryCore() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(IntelPc());
         Assert.Equal("Devices", pc.Dashboard.Name);
-        Assert.Contains(Cpu, pc.Keys);
-        Assert.Contains(Gpu, pc.Keys);
-        Assert.Contains(DeviceCards.BoardKey, pc.Keys);
-        Assert.Contains(DeviceCards.MemoryKey, pc.Keys);
-        Assert.Contains(Cooler, pc.Keys);
-        Assert.Contains(Drive, pc.Keys);
+        Assert.Equal([Cpu, Gpu, DeviceCards.BoardKey, Cooler, DeviceCards.MemoryKey, Drive], pc.Keys);
+        Assert.Equal(pc.Keys.Order(), pc.Dashboard.Document.DeviceKeys!.Order());
+        Assert.All(pc.Dashboard.Tiles, t => Assert.Equal((4, 0), (t.ColSpan, t.Col % 4)));
 
-        var cores = Assert.Single(pc.Of(Cpu).Groups, g => g.IsCores);
-        Assert.Equal(24, cores.Readings.Count);
-        Assert.Equal("P-core 1", cores.Readings[0].Label);
-        Assert.Equal("E-core 24", cores.Readings[^1].Label);
-        Assert.Contains(pc.Of(Cpu).Groups[0].Readings, r => r.Label == "Temperature");
-        Assert.All(pc.Devices.Cards.SelectMany(c => c.Groups), g => Assert.Equal(g.Readings.Count, g.Readings.Select(r => r.Label).Distinct().Count()));
-        Assert.All(pc.Devices.Legend, l => Assert.NotEmpty(l.Name));
-        Assert.Equal(pc.Devices.Legend.Count, pc.Devices.Legend.Select(l => l.Name).Distinct().Count());
-        Assert.True(pc.Devices.Legend.Count >= 5);
+        Assert.Contains("Temperature", Labels(pc.Of(Cpu)));
+        var cores = pc.Of(Cpu).Entries.Where(e => e.Item.IsCore).ToList();
+        Assert.Equal((24, "P-core 1", "E-core 24"), (cores.Count, cores[0].Label, cores[^1].Label));
+        Assert.Contains(pc.Of(Cpu).Entries, e => e is { Sensor: null, Id: "#cores", Label: "Cores" });
+        Assert.Equal(["System", "System", "Voltages"], Labels(pc.Of(DeviceCards.BoardKey))[..3]); // the heading, then the reading
+        Assert.True(pc.Dashboard.HasDevices);
+        Assert.True(pc.Dashboard.Legend.Count >= 5);
+        Assert.Equal(pc.Dashboard.Legend.Count, pc.Dashboard.Legend.Select(l => l.Name).Distinct().Count());
+        Assert.Equal(pc.All.SelectMany(d => d.Shown).Select(s => s.Id).Order(), pc.Dashboard.SensorIds().Order()); // for lows and peaks
+        Assert.Contains("add dashboard", pc.Dashboards.UndoText, StringComparison.Ordinal); // one step, tiles and all
     });
 
     [Theory]
@@ -206,60 +230,78 @@ public sealed partial class DevicesTileTests
     public void OnAnAmdPc_TheCoresAreThereToo(string which, int count) => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(which == "amd" ? AmdPc() : Laptop());
-        Assert.Equal(count, Assert.Single(pc.Of(Amd).Groups, g => g.IsCores).Readings.Count);
+        var cores = pc.Of(Amd).Entries.Where(e => e.Item.IsCore).ToList();
+        Assert.Equal(count, cores.Count);
+        Assert.All(cores, r => Assert.Same(pc.Store.SensorsById[r.Id].CoreLoad ?? pc.Store.SensorsById[r.Id], r.Sensor));
         Assert.Contains(Radeon, pc.Keys);
-        Assert.All(pc.Of(Amd).Groups.Single(g => g.IsCores).Readings, r => Assert.Same(pc.Store.SensorsById[r.Id].CoreLoad ?? pc.Store.SensorsById[r.Id], r.Sensor));
         Assert.Equal(which == "laptop", pc.Keys.Contains(Battery));
     });
 
-    /// <summary>What is found is never saved: the file stays as it is while hardware comes and goes.</summary>
+    /// <summary>The device goes: its tile stays, says so, and has nothing to choose from.</summary>
     [Fact]
-    public void Hardware_ComesAndGoes_AndTheFileStays() => WpfApp.Run(true, () =>
+    public void ADeviceThatIsGone_KeepsItsTile() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(IntelPc());
         var before = pc.Saved;
         pc.Find(IntelPc(drive: false));
-        Assert.DoesNotContain(Drive, pc.Keys);
-        Assert.Empty(pc.Tile.MissingNames);
+        var gone = pc.Of(Drive);
+        Assert.Equal(("Samsung SSD 980 1TB", "Not found", false, 0), (gone.Title, gone.StateText, gone.HasDevice, gone.Entries.Count));
+        Assert.Equal(["Rename heading…", "Colors…", "Remove tile"], Menu(pc, Drive).OfType<MenuItem>().Select(i => i.Header));
+        Assert.Empty(pc.Tile(Drive).MissingNames);
+        pc.AMinuteLater();
         pc.Find(IntelPc());
-        Assert.Contains(Drive, pc.Keys);
+        Assert.Equal("", pc.Of(Drive).StateText);
+        Assert.NotEmpty(pc.Of(Drive).Entries);
+        pc.AMinuteLater();
         Assert.Equal(before, pc.Saved);
-
-        var fan = new Reading(Chip, "", HardwareKind.SuperIo, SensorKind.Fan, "System Fan #3", 0).Id;
-        Assert.DoesNotContain(fan, pc.Devices.Shown.Select(s => s.Id));
-        var now = Environment.TickCount64;
-        pc.Devices.ClockMs = () => now;
-        pc.Devices.Refresh();
-        var gpu = pc.Of(Gpu).Groups[0];
-        pc.Change(fan, 700); // it turns for the first time
-        now += 59_000;
-        pc.Read();
-        Assert.DoesNotContain(fan, pc.Devices.Shown.Select(s => s.Id)); // looked for once a minute
-        now += 1_000;
-        pc.Read();
-        Assert.Contains(fan, pc.Devices.Shown.Select(s => s.Id));
-        Assert.Same(gpu, pc.Of(Gpu).Groups[0]); // a card that shows the same isn't drawn anew
-
-        // During the start what comes later waits until it is over.
-        var stick = IntelPc().Select(r => r.Device == Ram ? r with { Value = null } : r).ToArray();
-        pc.Store.ShowSettling(true);
-        pc.Find([.. stick.Select(r => r with { Device = r.Device + "b" })]);
-        Assert.DoesNotContain(DeviceCards.MemoryKey, pc.Keys);
-        pc.Change(Ram + "b/load/memory", 54);
-        Assert.DoesNotContain(DeviceCards.MemoryKey, pc.Keys);
-        pc.Store.ShowSettling(false);
-        Assert.Contains(DeviceCards.MemoryKey, pc.Keys);
     });
+
+    [Fact]
+    public void WhatShowsUpLater_ComesOnceAMinute_AndTheRestStays() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        var fan = new Reading(Chip, "", HardwareKind.SuperIo, SensorKind.Fan, "System Fan #3", 0).Id;
+        pc.AMinuteLater();
+        var board = pc.Of(DeviceCards.BoardKey);
+        var cpu = pc.Of(Cpu).Entries;
+        Assert.DoesNotContain(fan, board.Shown.Select(s => s.Id));
+        pc.Change(fan, 700); // it turns for the first time
+        Assert.DoesNotContain(fan, board.Shown.Select(s => s.Id));
+        pc.AMinuteLater();
+        Assert.Contains(fan, board.Shown.Select(s => s.Id));
+        Assert.Same(cpu, pc.Of(Cpu).Entries);
+    });
+
+    /// <summary>A Threadripper's 96 cores stand behind a button, which the menu has too, and stay open when the card changes.</summary>
+    [Fact]
+    public void VeryManyCores_AreClosedUntilAskedFor() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc([.. Card(Amd, "AMD Ryzen Threadripper 7995WX", HardwareKind.Cpu, (SensorKind.Load, "CPU Total", 5)),
+            .. Enumerable.Range(1, 96).Select(i => new Reading(Amd, "AMD Ryzen Threadripper 7995WX", HardwareKind.Cpu, SensorKind.Clock, $"Core #{i}", 4000))]);
+        WpfApp.Show(() => new DashboardCanvas { DataContext = pc.Dashboard }, 1090, 900, view =>
+        {
+            Assert.Single(All<ReadingBox>(view));
+            var heading = Assert.Single(All<CardHeading>(view));
+            Assert.Equal("Show 96 cores", heading.Button!.Content);
+            heading.Button.Command.Execute(heading.Button.CommandParameter);
+            view.UpdateLayout();
+            Assert.Equal((97, "Hide cores"), (All<ReadingBox>(view).Count, heading.Button.Content));
+            pc.Dashboard.HideReading(pc.Tile(Amd), pc.Reading(Amd, "Core 6"));
+            view.UpdateLayout();
+            Assert.Equal(96, All<ReadingBox>(view).Count);
+            Choose(Menu(pc, Amd), "Hide cores");
+            view.UpdateLayout();
+            Assert.Single(All<ReadingBox>(view));
+        });
+    });
+
+    // ── What the user changes. ──
 
     [Fact]
     public void EveryChange_IsOneStep_AndUndoTakesItBack() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(IntelPc());
-        var dashboard = pc.Dashboard;
         var start = pc.Saved;
-        var keys = pc.Keys;
-        IReadOnlyList<Control> Menu(string key, DeviceCardReading? reading = null) => DeviceCardMenu.Items(dashboard, pc.Tile, pc.Of(key), reading);
-
         void Check(string step, Action change, Action look)
         {
             change();
@@ -268,55 +310,116 @@ public sealed partial class DevicesTileTests
             Assert.NotEqual(start, pc.Saved);
             pc.Dashboards.UndoCommand.Execute(null);
             Assert.Equal(start, pc.Saved);
-            Assert.Equal(keys, pc.Keys);
         }
 
-        Assert.False(Item(Menu(keys[0]), "Move up").IsEnabled);
-        Assert.False(Item(Menu(keys[^1]), "Move down").IsEnabled);
-        Check("move ", () => Choose(Menu(keys[1]), "Move up"), () => Assert.Equal([keys[1], keys[0], .. keys.Skip(2)], pc.Keys));
-        Check("move ", () => Choose(Menu(keys[1]), "Move down"), () => Assert.Equal([keys[0], keys[2], keys[1], .. keys.Skip(3)], pc.Keys));
-        Check("hide ", () => Choose(Menu(Drive), "Hide this device"), () =>
-        {
-            Assert.DoesNotContain(Drive, pc.Keys);
-            Assert.Contains("SSD 980", pc.Devices.HiddenText, StringComparison.Ordinal);
-            var show = Item(Menu(Cpu), "Show hidden device");
-            Assert.Single(show.Items);
-        });
+        Check("hide Hot spot", () => Choose(Menu(pc, Gpu, pc.Reading(Gpu, "Hot spot")), "Hide “Hot spot”"), () => Assert.DoesNotContain("Hot spot", Labels(pc.Of(Gpu))));
+        pc.Dashboard.DeviceDialogs = NoDialogs with { Prompt = (_, _, _) => "My card" };
+        Check("rename RTX 3060 Ti", () => Choose(Menu(pc, Gpu), "Rename heading…"), () => Assert.Equal(("My card", "My card"), (pc.Of(Gpu).Title, pc.Tile(Gpu).Title)));
 
-        var hotSpot = pc.Of(Gpu).Groups.SelectMany(g => g.Readings).Single(r => r.Label == "Hot spot");
-        var hidden = pc.Of(Gpu).HiddenText;
-        Check("hide Hot spot", () => Choose(Menu(Gpu, hotSpot), "Hide “Hot spot”"), () =>
+        var spot = pc.Reading(Gpu, "Hot spot").Id;
+        var first = pc.Of(Gpu).Entries[0].Id;
+        Check("move Hot spot", () => Assert.True(pc.Dashboard.MoveItem(pc.Tile(Gpu), spot, first)), () =>
         {
-            Assert.DoesNotContain(hotSpot.Sensor, pc.Devices.Shown);
-            Assert.NotEqual(hidden, pc.Of(Gpu).HiddenText);
-        });
-
-        dashboard.DeviceDialogs = new((_, _, _) => false, (_, _) => false, (_, _) => { }, (_, _, _) => "My card");
-        Check("rename ", () => Choose(Menu(Gpu), "Rename heading…"), () =>
-        {
-            Assert.Equal("My card", pc.Of(Gpu).Title);
-            Choose(Menu(Gpu), "Use the device’s own name");
-            Assert.NotEqual("My card", pc.Of(Gpu).Title);
+            Assert.Equal(["Hot spot", "Temperature"], Labels(pc.Of(Gpu))[..2]);
+            Choose(Menu(pc, Gpu), "Standard order");
+            Assert.Equal(first, pc.Of(Gpu).Entries[0].Id);
             pc.Dashboards.UndoCommand.Execute(null);
         });
+        Check("move Voltages", () => pc.Dashboard.MoveItem(pc.Tile(DeviceCards.BoardKey), "#voltages", null), () => Assert.Equal("Voltages", Labels(pc.Of(DeviceCards.BoardKey))[^1]));
+        Check("resize Hot spot", () => pc.Dashboard.SetReadingSize(pc.Tile(Gpu), spot, new CardSize(12, 2)), () =>
+        {
+            Assert.Equal(new CardSize(12, 2), pc.Reading(Gpu, "Hot spot").Item.Size);
+            Choose(Menu(pc, Gpu, pc.Reading(Gpu, "Hot spot")), "Automatic size");
+            Assert.Null(pc.Reading(Gpu, "Hot spot").Item.Size);
+            pc.Dashboards.UndoCommand.Execute(null);
+        });
+        Check("remove ", () => Choose(Menu(pc, Drive), "Remove tile"), () => Assert.DoesNotContain(Drive, pc.Keys));
+
+        var saved = pc.Saved;
+        Assert.False(pc.Dashboard.MoveItem(pc.Tile(Gpu), first, first));
+        Assert.False(pc.Dashboard.SetReadingSize(pc.Tile(Gpu), first, null));
+        Assert.Equal(saved, pc.Saved);
+    });
+
+    /// <summary>It lives on the other card then, and is not on its own any more; the last one takes the card with it.</summary>
+    [Fact]
+    public void AReading_MovesToAnotherCard() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        var start = pc.Saved;
+        var load = pc.Reading(Gpu, "Load").Id;
+        Assert.True(pc.Dashboard.MoveReadingTo(pc.Tile(Gpu), load, pc.Tile(Cpu), pc.Of(Cpu).Entries[0].Id));
+        Assert.DoesNotContain(load, pc.Of(Gpu).Entries.Select(e => e.Id));
+        Assert.Equal((load, "RTX 3060 Ti Load"), (pc.Of(Cpu).Entries[0].Id, pc.Of(Cpu).Entries[0].Label));
+        Assert.Contains("move Load", pc.Dashboards.UndoText, StringComparison.Ordinal);
+        pc.Find(IntelPc());
+        Assert.Equal(load, pc.Of(Cpu).Entries[0].Id);
+        pc.Dashboards.UndoCommand.Execute(null);
+        Assert.Equal(start, pc.Saved);
+
+        foreach (var id in pc.Of(DeviceCards.MemoryKey).Entries.Select(e => e.Id).ToList())
+        {
+            pc.Dashboard.MoveReadingTo(pc.Tile(DeviceCards.MemoryKey), id, pc.Tile(Cpu), null);
+        }
+
+        Assert.DoesNotContain(DeviceCards.MemoryKey, pc.Keys);
+        pc.AMinuteLater();
+        Assert.DoesNotContain(DeviceCards.MemoryKey, pc.Keys);
     });
 
     [Fact]
-    public void AHiddenDevice_CanAlwaysBeShownAgain() => WpfApp.Run(true, () =>
+    public void AReading_GetsATileOfItsOwn() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(IntelPc());
-        var keys = pc.Keys;
-        foreach (var key in keys)
+        var start = pc.Saved;
+        var count = pc.Dashboard.Tiles.Count;
+        var bottom = pc.Dashboard.Tiles.Max(t => t.Cells.Bottom);
+        var core = pc.Reading(Cpu, "P-core 3").Id;
+        var made = pc.Dashboard.SeparateReading(pc.Tile(Cpu), core, 5, bottom + 2)!;
+        Assert.Equal((count + 1, bottom + 2), (pc.Dashboard.Tiles.Count, made.Row));
+        Assert.Equal(("P-core 3", "Core i9-14900K", core), (made.Devices!.Title, made.Devices.KindText, Assert.Single(made.Devices.Entries).Id));
+        Assert.DoesNotContain(core, pc.Of(Cpu).Entries.Select(e => e.Id));
+        pc.Dashboards.UndoCommand.Execute(null);
+        Assert.Equal(start, pc.Saved);
+
+        // The only reading of a tile: the tile itself moves.
+        made = pc.Dashboard.SeparateReading(pc.Tile(Cpu), core, 0, bottom)!;
+        Assert.Null(pc.Dashboard.SeparateReading(made, core, 4, bottom + 1));
+        Assert.Equal((count + 1, 4, bottom + 1), (pc.Dashboard.Tiles.Count, pc.Dashboard.Tiles[^1].Col, pc.Dashboard.Tiles[^1].Row));
+    });
+
+    /// <summary>While something is dragged the card shows it, and nothing is saved.</summary>
+    [Fact]
+    public void APreview_IsNotSaved() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        var start = pc.Saved;
+        var card = pc.Of(Gpu);
+        var before = card.Entries;
+        var trial = pc.Tile(Gpu).Spec.Clone();
+        CardFlow.Resize(trial, before[1].Id, new CardSize(12, 2));
+        card.Preview(trial);
+        Assert.Equal(new CardSize(12, 2), card.Entries[1].Item.Size);
+        card.Preview(null);
+        Assert.Equal(before, card.Entries);
+        Assert.Equal(start, pc.Saved);
+    });
+
+    /// <summary>The tile is as high as its card, so that editing shows the same picture; a size the user gave it stays.</summary>
+    [Fact]
+    public void TheTilesHeight_FollowsItsRows() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        var rows = pc.Tile(Gpu).RowSpan;
+        pc.Dashboard.SetReadingSize(pc.Tile(Gpu), pc.Reading(Gpu, "Hot spot").Id, new CardSize(12, 2));
+        Assert.True(pc.Tile(Gpu).RowSpan > rows);
+        foreach (var a in pc.Dashboard.Tiles)
         {
-            Choose(DeviceCardMenu.Items(pc.Dashboard, pc.Tile, pc.Of(key), null), "Hide this device");
+            Assert.DoesNotContain(pc.Dashboard.Tiles, b => a != b && a.Cells.Overlaps(b.Cells));
         }
 
-        Assert.Empty(pc.Keys);
-        Assert.Equal("All devices are hidden.", pc.Devices.EmptyText);
-        Choose(DeviceCardMenu.HiddenDevices(pc.Dashboard, pc.Tile), "Show all");
-        Assert.Equal(keys, pc.Keys);
-        Assert.Null(pc.Tile.Spec.HiddenRows);
-        Assert.Equal("", pc.Devices.HiddenText);
+        pc.Dashboard.SetReadingSize(pc.Tile(Gpu), pc.Reading(Gpu, "Hot spot").Id, null);
+        Assert.Equal(rows, pc.Tile(Gpu).RowSpan);
     });
 
     [Fact]
@@ -326,113 +429,313 @@ public sealed partial class DevicesTileTests
         var start = pc.Saved;
         var offered = new List<string>();
         var answer = false;
-        pc.Dashboard.DeviceDialogs = new((card, all, spec) =>
+        pc.Dashboard.DeviceDialogs = NoDialogs with
         {
-            offered = [.. all.Select(s => s.Id)];
-            spec.HiddenRows = [all[0].Id];
-            pc.Find(IntelPc()); // a new sensor list while the window is open
-            return answer;
-        }, (_, _) => false, (_, _) => { }, (_, _, _) => null);
+            ChooseReadings = (card, all, spec) =>
+            {
+                offered = [.. all.Select(s => s.Id)];
+                spec.HiddenRows = [all[0].Id];
+                pc.Find(IntelPc()); // a new sensor list while the window is open
+                return answer;
+            },
+        };
 
-        pc.Dashboard.ChooseReadings(pc.Tile, pc.Of(Gpu));
+        pc.Dashboard.ChooseReadings(pc.Tile(Gpu));
         Assert.Equal(start, pc.Saved); // cancelled
         Assert.Equal(5, offered.Count);
         answer = true;
-        pc.Dashboard.ChooseReadings(pc.Tile, pc.Of(Gpu));
-        Assert.Equal([offered[0]], pc.Tile.Spec.HiddenRows!);
-        Assert.DoesNotContain(offered[0], pc.Devices.Shown.Select(s => s.Id));
+        pc.Dashboard.ChooseReadings(pc.Tile(Gpu));
+        Assert.Equal([offered[0]], pc.Tile(Gpu).Spec.HiddenRows!);
+        Assert.DoesNotContain(offered[0], pc.Of(Gpu).Shown.Select(s => s.Id));
     });
 
     [Fact]
-    public void Colors_ShowAtOnce_AndAreSavedOnlyWithDone() => WpfApp.Run(true, () =>
+    public void Colors_ShowAtOnceOnAllTiles_AndAreSavedOnlyWithDone() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(IntelPc());
         var start = pc.Saved;
-        Color Ink() => ((SolidColorBrush)pc.Devices.Inks.Of(SensorKind.Temperature)).Color;
-        var before = Ink();
+        Color Ink(string key) => ((SolidColorBrush)pc.Of(key).Inks.Of(SensorKind.Temperature)).Color;
+        var before = Ink(Drive);
         var answer = false;
-        pc.Dashboard.DeviceDialogs = new((_, _, _) => false, (spec, preview) =>
+        pc.Dashboard.DeviceDialogs = NoDialogs with
         {
-            spec.OneColour = "#70baff";
-            preview();
-            Assert.Equal(Color.FromRgb(0x70, 0xBA, 0xFF), Ink());
-            Assert.Empty(pc.Devices.Legend);
-            Assert.Equal(start, pc.Saved);
-            return answer;
-        }, (_, _) => { }, (_, _, _) => null);
+            ChooseColours = (spec, preview) =>
+            {
+                spec.OneColour = "#70baff";
+                preview();
+                Assert.Equal((Color.FromRgb(0x70, 0xBA, 0xFF), Color.FromRgb(0x70, 0xBA, 0xFF)), (Ink(Cpu), Ink(Drive)));
+                Assert.Empty(pc.Dashboard.Legend);
+                Assert.Equal(start, pc.Saved);
+                return answer;
+            },
+        };
 
-        Assert.True(pc.Dashboard.HasDevices);
         pc.Dashboard.ChooseReadingColoursCommand.Execute(null);
-        Assert.Equal(before, Ink());
-        Assert.NotEmpty(pc.Devices.Legend);
+        Assert.Equal(before, Ink(Drive));
+        Assert.NotEmpty(pc.Dashboard.Legend);
         answer = true;
         pc.Dashboard.ChooseReadingColoursCommand.Execute(null);
-        Assert.Contains("70baff", pc.Saved, StringComparison.Ordinal);
+        Assert.All(pc.Dashboard.Tiles, t => Assert.Equal("#70baff", t.Spec.OneColour));
         Assert.Contains("change colors", pc.Dashboards.UndoText, StringComparison.Ordinal);
         pc.Dashboards.UndoCommand.Execute(null);
         Assert.Equal(start, pc.Saved);
-        Assert.Equal(before, Ink());
+        Assert.Equal(before, Ink(Drive));
     });
 
     [Fact]
-    public void LowsAndPeaks_AreThoseOfAllCards() => WpfApp.Run(true, () =>
+    public void TheTileEditor_KeepsWhatWasChosenOnTheCard() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(IntelPc());
-        Assert.Equal(pc.Devices.Shown.Select(s => s.Id).Order(), pc.Dashboard.SensorIds().Order());
-        Assert.True(pc.Dashboard.SensorIds().Count > 40);
-    });
-
-    [Fact]
-    public void TheTileEditor_KeepsWhatWasChosenOnTheCards() => WpfApp.Run(true, () =>
-    {
-        using var pc = new Pc(IntelPc());
-        var spec = pc.Tile.Spec;
-        (spec.HiddenRows, spec.RowOrder, spec.Labels) = ([Drive], [Gpu, Cpu], new() { [Cpu] = "Mine" });
-        (spec.KindColours, spec.OneColour) = (new() { ["Load"] = "#112233" }, "#445566");
+        var spec = pc.Tile(Cpu).Spec;
+        (spec.HiddenRows, spec.RowOrder, spec.Labels) = (["a"], ["#cores"], new() { [Cpu] = "Mine" });
+        (spec.KindColours, spec.OneColour, spec.Only, spec.ReadingSizes) = (new() { ["Load"] = "#112233" }, "#445566", ["b"], new() { ["b"] = "4x1" });
         var editor = new TileEditorViewModel(pc.Store, spec);
         editor.SaveCommand.Execute(null);
         var saved = editor.Result!;
-        Assert.Equal(WidgetType.Devices, saved.Type);
-        Assert.Equal([Drive], saved.HiddenRows!);
-        Assert.Equal([Gpu, Cpu], saved.RowOrder!);
-        Assert.Equal("Mine", saved.Labels![Cpu]);
-        Assert.Equal("#112233", saved.KindColours!["Load"]);
-        Assert.Equal("#445566", saved.OneColour);
+        saved.Id = spec.Id;
+        (saved.Col, saved.Row, saved.ColSpan, saved.RowSpan) = (spec.Col, spec.Row, spec.ColSpan, spec.RowSpan);
+        Assert.Equal(DashboardRepository.Serialize(new DashboardDocument { Id = "x", Tiles = [spec] }), DashboardRepository.Serialize(new DashboardDocument { Id = "x", Tiles = [saved] }));
     });
 
+    /// <summary>A menu stays open while the sensor list is made anew, and with it all tiles.</summary>
+    [Fact]
+    public void AMenuOfATileThatWasReplaced_ChangesTheOneThatIsShown() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        var old = pc.Tile(Gpu);
+        var menu = Menu(pc, Gpu, pc.Reading(Gpu, "Hot spot"));
+        pc.Find(IntelPc());
+        Assert.NotSame(old, pc.Tile(Gpu));
+        Choose(menu, "Hide “Hot spot”");
+        Assert.DoesNotContain("Hot spot", Labels(pc.Of(Gpu)));
+        Choose(menu, "Remove tile");
+        Assert.DoesNotContain(Gpu, pc.Keys);
+        var gone = pc.Saved;
+        Choose(menu, "Remove tile"); // nothing left to change
+        Choose(menu, "Hide “Hot spot”");
+        Assert.Equal(gone, pc.Saved);
+    });
+
+    // ── Tiles that come by themselves. ──
+
+    /// <summary>As 0.3.1 first saved it: one tile for all devices, here with choices, beside another tile.</summary>
+    private static DashboardDocument OldForm(bool withChoices) => new()
+    {
+        Name = "Devices",
+        Tiles =
+        [
+            new() { Type = WidgetType.Clock, Row = 0, ColSpan = 3, RowSpan = 2 },
+            withChoices
+                ? new()
+                {
+                    Type = WidgetType.Devices, Row = 2, ColSpan = 12, RowSpan = 16, RowOrder = [Gpu, Cpu, DeviceCards.BoardKey, Cooler, DeviceCards.MemoryKey, Drive], HiddenRows = [Drive, Gpu + "/temperature/gpu-hot-spot"],
+                    Rows = [Cpu + "/load/cpu-total"], Labels = new() { [Gpu] = "My card" }, OneColour = "#70baff",
+                }
+                : new() { Type = WidgetType.Devices, Row = 2, ColSpan = 12, RowSpan = 16 },
+        ],
+    };
+
+    private static DashboardDocumentViewModel AddOld(Pc pc, bool withChoices = true)
+    {
+        pc.Dashboards.Selected = pc.Dashboards.AddDashboard(OldForm(withChoices));
+        return pc.Dashboard;
+    }
+
+    [Fact]
+    public void TheOneTileForAll_BecomesATileForEach_WithItsChoices() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        var clock = AddOld(pc).Tiles[0];
+        Assert.Equal([null], pc.Keys);
+        pc.AMinuteLater();
+        Assert.Same(clock, pc.Dashboard.Tiles[0]);
+        Assert.Equal((0, 0), (clock.Col, clock.Row));
+        Assert.Equal([Gpu, Cpu], pc.Keys.Take(2));
+        Assert.DoesNotContain(Drive, pc.Keys); // hidden before: no tile, and none by itself later
+        Assert.Contains(Drive, pc.Dashboard.Document.DeviceKeys!);
+        Assert.Equal("My card", pc.Of(Gpu).Title);
+        Assert.DoesNotContain("Hot spot", Labels(pc.Of(Gpu)));
+        Assert.All(pc.Dashboard.Tiles.Skip(1), t => Assert.True(t.Spec.OneColour == "#70baff" && t.Row >= 2));
+        Assert.DoesNotContain("evice", pc.Dashboards.UndoText.Replace("add dashboard", "", StringComparison.Ordinal).Replace("Devices", "", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.DoesNotContain(pc.Repository.LoadAll().Single(d => d.Id == pc.Dashboard.Id).Tiles, DeviceTiles.IsForAll);
+        var saved = pc.Saved;
+        pc.AMinuteLater();
+        Assert.Equal(saved, pc.Saved);
+    });
+
+    /// <summary>The start: nothing before all had their time, and a device that comes later still gets its tile.</summary>
+    [Fact]
+    public void AtTheStart_ItWaits_AndALateDeviceStillComes() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        var late = IntelPc().Where(r => r.Device != Cooler).ToArray();
+        pc.Find(late);
+        AddOld(pc, withChoices: false);
+        pc.Store.ShowSettling(true);
+        pc.AMinuteLater();
+        Assert.Equal([null], pc.Keys);
+        Assert.NotEmpty(pc.All[0].StateText);
+        pc.Store.ShowSettling(false);
+        pc.Read(); // at once, not a minute later
+        pc.AMinuteLater();
+        Assert.Equal([Cpu, Gpu, DeviceCards.BoardKey, DeviceCards.MemoryKey, Drive], pc.Keys);
+        var tiles = pc.Dashboard.Tiles.Select(t => t.Spec).ToList();
+        var places = tiles.Select(CellRect.Of).ToList();
+
+        pc.Find(IntelPc());
+        pc.AMinuteLater();
+        Assert.Equal(Cooler, pc.Keys[^1]);
+        Assert.Equal(tiles, pc.Dashboard.Tiles.Select(t => t.Spec).Take(tiles.Count)); // the others stay where they are
+        Assert.Equal(places, tiles.Select(CellRect.Of));
+
+        Choose(Menu(pc, Cooler), "Remove tile");
+        pc.AMinuteLater();
+        Assert.DoesNotContain(Cooler, pc.Keys); // removed is removed
+    });
+
+    [Fact]
+    public void WhileTheLayoutIsEdited_NothingComes_AndUndoDoesntBringTheOldFormBackForLong() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        AddOld(pc, withChoices: false);
+        var name = pc.Dashboard.Name;
+        pc.Dashboards.IsEditing = true;
+        pc.Dashboard.Name = "Mine";
+        pc.AMinuteLater();
+        Assert.Equal([null], pc.Keys);
+        Assert.Contains("edited", pc.All[0].StateText, StringComparison.Ordinal);
+        pc.Dashboards.IsEditing = false;
+        pc.Read();
+        Assert.Equal(6, pc.Keys.Count);
+
+        pc.Dashboards.UndoCommand.Execute(null); // the name: from before the tiles
+        Assert.Equal(name, pc.Dashboard.Name);
+        pc.Read();
+        Assert.Equal(6, pc.Keys.Count);
+        Assert.DoesNotContain(null, pc.Keys);
+    });
+
+    [Fact]
+    public void TwoWindows_ShowTheNewTiles() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        AddOld(pc, withChoices: false);
+        var window = OwnWindow(pc);
+        try
+        {
+            WpfApp.Show(() => new DashboardCanvas { DataContext = pc.Dashboard }, 1090, 900, view =>
+            {
+                Assert.Empty(All<ReadingBox>(view));
+                pc.AMinuteLater();
+                view.UpdateLayout();
+                Assert.Equal(6, All<DevicesView>(view).Count);
+                Assert.Equal(All<ReadingBox>(view).Count, All<ReadingBox>(window).Count);
+                Assert.Equal(pc.All.Sum(d => d.Shown.Count()), All<ReadingBox>(view).Count);
+            });
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void AnyOtherDashboard_GetsNoTiles() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        var doc = OldForm(withChoices: false);
+        doc.Tiles[1].Hardware = Gpu;
+        pc.Dashboards.Selected = pc.Dashboards.AddDashboard(doc);
+        var saved = pc.Saved;
+        pc.AMinuteLater();
+        pc.AMinuteLater();
+        Assert.Equal(saved, pc.Saved);
+    });
+
+    // ── The view. ──
+
     [Theory]
-    [InlineData(1624, 4)]
+    [InlineData(1624, 3)]
     [InlineData(1057, 3)]
     [InlineData(836, 2)]
     [InlineData(440, 1)]
-    public void ThePage_IsAsHighAsTheCards_AndNothingIsCutOff(double width, int columns) => WpfApp.Run(true, () =>
+    public void ThePage_ShowsAllOfEveryCard(double width, int columns) => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(IntelPc());
-        pc.Tile.Spec.HiddenRows = [Cooler];
-        pc.Devices.Refresh();
         var errors = WpfApp.Show(() => new DashboardCanvas { DataContext = pc.Dashboard }, width + 16, 500, view =>
         {
-            var panel = Assert.Single(All<CardColumnsPanel>(view));
-            Assert.Equal(columns, panel.Columns);
-            var boxes = All<ReadingBox>(view);
-            Assert.Equal(pc.Devices.Shown.Count(), boxes.Count);
-            Assert.All(boxes, b => Assert.True(b.ActualWidth >= 66 && b.ActualHeight >= ReadingBox.HeightOf(b.Look) - 0.5 && b.Ink is not null));
-            Assert.All(boxes, b => Assert.True(b.TranslatePoint(new Point(b.ActualWidth, 0), panel).X <= panel.ActualWidth + 0.5));
-            var inside = (ScrollViewer)Assert.Single(All<DevicesView>(view)).FindName("Scroller");
-            Assert.Equal(0, inside.ScrollableHeight, 1); // the page scrolls, not the tile
+            var cards = All<DevicesView>(view);
+            Assert.Equal(6, cards.Count);
+            Assert.Equal(columns, cards.Select(c => Math.Round(c.TranslatePoint(default, view).X)).Distinct().Count());
+            Assert.All(cards, c => Assert.Equal(0, c.Scroller.ScrollableHeight, 1)); // the page scrolls, not the tile
             Assert.True(((ScrollViewer)view.FindName("Scroller")).ScrollableHeight > 0);
-
-            // Cards in the same column don't overlap.
-            var places = panel.Children.OfType<UIElement>().Select(c => new Rect(c.TranslatePoint(default, panel), c.RenderSize)).ToList();
+            var places = cards.Select(c => new Rect(c.TranslatePoint(default, view), c.RenderSize)).ToList();
             Assert.All(places, a => Assert.DoesNotContain(places, b => a != b && Rect.Intersect(a, b) is { IsEmpty: false, Width: > 0.5, Height: > 0.5 }));
-
-            // A core takes a quarter, also in a row that isn't full; a reading alone in its row is wide.
-            var cores = boxes.Where(b => b.Look == ReadingBoxLook.Core).ToList();
-            Assert.Equal(24, cores.Count);
-            Assert.True(cores.Max(b => b.ActualWidth) - cores.Min(b => b.ActualWidth) <= 1.01);
-            Assert.Contains(boxes, b => b.Look == ReadingBoxLook.Wide);
+            Assert.All(All<ReadingBox>(view), b => Assert.True(b.ActualWidth >= 60 && b.ActualHeight >= ReadingBox.HeightOf(b.Look) - 0.5 && b.Ink is not null));
         });
         Assert.Empty(errors);
+    });
+
+    /// <summary>Editing, where a tile doesn't grow, shows the same picture: Core's height for a card is the real one.</summary>
+    [Fact]
+    public void WhileEditing_EveryTileIsAsHighAsItsCard() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        pc.Dashboard.IsEditing = true;
+        WpfApp.Show(() => new DashboardCanvas { DataContext = pc.Dashboard }, 1090, 900, view =>
+        {
+            foreach (var card in All<DevicesView>(view))
+            {
+                var tile = (TileViewModel)card.DataContext;
+                var needed = ((FrameworkElement)card.Scroller.Content).DesiredSize.Height;
+                Assert.True(card.Scroller.ScrollableHeight < 0.5, $"{tile.Title}: {needed}");
+                Assert.True(card.ActualHeight - needed < GridLayout.RowPitchPx, $"{tile.Title}: {card.ActualHeight} for {needed}");
+            }
+        });
+    });
+
+    /// <summary>Where an item is: what dragging goes by.</summary>
+    [Fact]
+    public void TheCard_KnowsWhereItsItemsAre() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        WpfApp.Show(() => new DashboardCanvas { DataContext = pc.Dashboard }, 1090, 900, view =>
+        {
+            var card = All<DevicesView>(view).Single(c => ((TileViewModel)c.DataContext).Spec.Hardware == DeviceCards.BoardKey).Items;
+            foreach (var entry in card.Entries!)
+            {
+                var bounds = card.BoundsOf(entry.Id)!.Value;
+                Assert.Equal(entry.Id, card.CellAt(new Point(bounds.X + (bounds.Width / 2), bounds.Y + (bounds.Height / 2)))!.Item.Id);
+                var element = card.ElementOf(entry.Id)!;
+                Assert.Equal((bounds.X, bounds.Width, bounds.Height), (element.TranslatePoint(default, card).X, element.ActualWidth, element.ActualHeight));
+                Assert.Equal(bounds.Y, element.TranslatePoint(default, card).Y, 3);
+                Assert.Same(entry, card.EntryOf(element));
+            }
+
+            Assert.Null(card.CellAt(new Point(-5, 5)));
+            Assert.Null(card.CellAt(new Point(5, card.ActualHeight + 5)));
+        });
+    });
+
+    [Theory]
+    [InlineData(3, 0, 66)]
+    [InlineData(6, 1, 128)]
+    [InlineData(12, 1, 92)]
+    [InlineData(4, 2, 200)]
+    public void ASize_IsDrawnAsCoreSays(int units, int step, double height) => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        WpfApp.Show(() => new DashboardCanvas { DataContext = pc.Dashboard }, 1090, 900, view =>
+        {
+            var id = pc.Reading(Gpu, "Hot spot").Id;
+            var card = All<DevicesView>(view).Single(c => ((TileViewModel)c.DataContext).Spec.Hardware == Gpu).Items;
+            var box = card.ElementOf(id);
+            pc.Dashboard.SetReadingSize(pc.Tile(Gpu), id, new CardSize(units, step));
+            view.UpdateLayout();
+            Assert.Same(box, card.ElementOf(id));
+            Assert.Equal(((card.ActualWidth + 12) * units / 12) - 12, box!.ActualWidth, 1.01);
+            Assert.Equal((height, height), (box.ActualHeight, box.DesiredSize.Height));
+        });
     });
 
     [Fact]
@@ -443,28 +746,14 @@ public sealed partial class DevicesTileTests
         {
             var card = All<DeviceCardFrame>(view)[0];
             var peer = UIElementAutomationPeer.CreatePeerForElement(card);
-            Assert.Equal(AutomationControlType.Group, peer.GetAutomationControlType());
-            Assert.Equal(pc.Devices.Cards[0].FullName, peer.GetName());
-            Assert.Equal([$"Menu for {pc.Devices.Cards[0].Title}", $"Choose rows for {pc.Devices.Cards[0].Title}"],
-                All<Button>(card).Where(b => b.Visibility == Visibility.Visible).Select(b => UIElementAutomationPeer.CreatePeerForElement(b).GetName()));
-
+            Assert.Equal((AutomationControlType.Group, "Core i9-14900K, Processor"), (peer.GetAutomationControlType(), peer.GetName()));
+            Assert.Equal(["Menu for Core i9-14900K", "Choose rows for Core i9-14900K"], All<Button>(card).Select(b => UIElementAutomationPeer.CreatePeerForElement(b).GetName()));
             Assert.StartsWith("Core i9-14900K", UIElementAutomationPeer.CreatePeerForElement(All<ReadingBox>(card)[0]).GetName(), StringComparison.Ordinal);
 
-            // All of the readings are one Tab stop.
-            var stops = 0;
-            for (DependencyObject at = All<Button>(card)[0]; stops < 10; stops++)
-            {
-                ((UIElement)at).Focus();
-                if (((UIElement)at).PredictFocus(FocusNavigationDirection.Down) is null || Keyboard.FocusedElement is not UIElement now || !now.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next))
-                    || Keyboard.FocusedElement is not DependencyObject next || !card.IsAncestorOf(next) || next == All<Button>(card)[^1])
-                {
-                    break;
-                }
-
-                at = next;
-            }
-
-            Assert.InRange(stops, 0, 1);
+            // One Tab stop for the readings, which the arrows move among.
+            var items = Assert.Single(All<CardItemsPanel>(card));
+            Assert.Equal((KeyboardNavigationMode.Once, KeyboardNavigationMode.Contained), (KeyboardNavigation.GetTabNavigation(items), KeyboardNavigation.GetDirectionalNavigation(items)));
+            Assert.All(All<ReadingBox>(card), b => Assert.True(b.Focusable));
         });
     });
 
@@ -473,7 +762,7 @@ public sealed partial class DevicesTileTests
     {
         using var pc = new Pc(IntelPc());
         var opened = new List<(SensorItem Sensor, Brush Ink)>();
-        pc.Dashboard.DeviceDialogs = new((_, _, _) => false, (_, _) => false, (s, b) => opened.Add((s, b)), (_, _, _) => null);
+        pc.Dashboard.DeviceDialogs = NoDialogs with { ShowReading = (s, b) => opened.Add((s, b)) };
         WpfApp.Show(() => new DashboardCanvas { DataContext = pc.Dashboard }, 1090, 900, view =>
         {
             var box = All<ReadingBox>(view)[1];
@@ -482,146 +771,28 @@ public sealed partial class DevicesTileTests
         });
     });
 
-    /// <summary>While editing the tile has its saved height; the classic look, which can't grow, shows it too.</summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void WhereItCantGrow_ItScrollsInside(bool newLook) => WpfApp.Run(newLook, () =>
+    /// <summary>In the classic look, which can't grow, a card scrolls inside.</summary>
+    [Fact]
+    public void InTheClassicLook_ItIsShownToo() => WpfApp.Run(false, () =>
     {
         using var pc = new Pc(IntelPc());
-        pc.Dashboard.IsEditing = newLook;
+        pc.Tile(Cpu).RowSpan = 8;
         var errors = WpfApp.Show(() => new DashboardCanvas { DataContext = pc.Dashboard }, 1090, 900, view =>
-        {
-            var devices = Assert.Single(All<DevicesView>(view));
-            Assert.Equal((pc.Tile.RowSpan * GridLayout.RowPitchPx) - GridLayout.GapPx, devices.ActualHeight, 1);
-            Assert.True(((ScrollViewer)devices.FindName("Scroller")).ScrollableHeight > 0);
-        });
+            Assert.Contains(All<DevicesView>(view), c => c.Scroller.ScrollableHeight > 0));
         Assert.Empty(errors);
-        Assert.Equal(newLook, pc.Dashboard.HasDevices);
+        Assert.False(pc.Dashboard.HasDevices);
     });
 
-    /// <summary>A Threadripper's 96 cores stand behind a button, and stay open when the card changes elsewhere.</summary>
-    [Fact]
-    public void VeryManyCores_AreClosedUntilAskedFor() => WpfApp.Run(true, () =>
-    {
-        using var pc = new Pc([.. Card(Amd, "AMD Ryzen Threadripper 7995WX", HardwareKind.Cpu, (SensorKind.Load, "CPU Total", 5)),
-            .. Enumerable.Range(1, 96).Select(i => new Reading(Amd, "AMD Ryzen Threadripper 7995WX", HardwareKind.Cpu, SensorKind.Clock, $"Core #{i}", 4000))]);
-        WpfApp.Show(() => new DashboardCanvas { DataContext = pc.Dashboard }, 1090, 900, view =>
-        {
-            var cores = Assert.Single(pc.Of(Amd).Groups, g => g.IsCores);
-            var panel = Assert.Single(All<ReadingRowsPanel>(view), p => p.Group == cores);
-            Assert.Equal("Show 96 cores", cores.FoldText);
-            Assert.False(panel.IsVisible || panel.ActualHeight > 0);
-
-            // The button is reached with Tab, between the readings and the cores.
-            var card = All<DeviceCardFrame>(view)[0];
-            var button = Assert.Single(All<Button>(card), b => b.Command == cores.FoldCommand);
-            var first = All<ReadingBox>(card)[0];
-            Assert.Equal(KeyboardNavigationMode.Continue, KeyboardNavigation.GetTabNavigation(Assert.Single(All<ItemsControl>(card))));
-            Assert.All(All<ReadingRowsPanel>(card), p => Assert.Equal(KeyboardNavigationMode.Once, KeyboardNavigation.GetTabNavigation(p)));
-            Assert.True(button.IsTabStop && first.Focusable);
-
-            cores.FoldCommand.Execute(null);
-            view.UpdateLayout();
-            Assert.Equal("Hide cores", cores.FoldText);
-            Assert.True(panel.ActualHeight > 1000);
-
-            // Another reading of the card goes: the cores stay open and are not drawn anew.
-            var other = pc.Of(Amd).Groups[0];
-            pc.Dashboard.HideReading(pc.Tile, pc.Of(Amd), pc.Of(Amd).Groups[0].Readings[0]);
-            Assert.Same(cores, Assert.Single(pc.Of(Amd).Groups));
-            Assert.False(cores.IsFolded);
-            Assert.DoesNotContain(other, pc.Of(Amd).Groups);
-
-            // One of the cores goes: another group, and still open.
-            pc.Dashboard.HideReading(pc.Tile, pc.Of(Amd), cores.Readings[5]);
-            Assert.NotSame(cores, Assert.Single(pc.Of(Amd).Groups));
-            Assert.Equal(95, pc.Of(Amd).Groups[0].Readings.Count);
-            Assert.False(pc.Of(Amd).Groups[0].IsFolded);
-        });
-    });
-
-    [Fact]
-    public void BeforeTheFirstSensors_ItSaysWhatItWaitsFor() => WpfApp.Run(true, () =>
-    {
-        using var pc = new Pc(IntelPc());
-        pc.Store.ShowSettling(true);
-        pc.Find([.. IntelPc().Select(r => r with { Device = r.Device + "x", Value = null })]);
-        Assert.Empty(pc.Keys);
-        Assert.NotEmpty(pc.Devices.EmptyText);
-        Assert.NotEqual("No device has a reading.", pc.Devices.EmptyText);
-        pc.Find(IntelPc());
-        Assert.NotEmpty(pc.Keys);
-        Assert.Equal("", pc.Devices.EmptyText);
-    });
-
-    /// <summary>A menu stays open while the sensor list is made anew, and with it all tiles.</summary>
-    [Fact]
-    public void AMenuOfATileThatWasReplaced_ChangesTheOneThatIsShown() => WpfApp.Run(true, () =>
-    {
-        using var pc = new Pc(IntelPc());
-        var old = pc.Tile;
-        var menu = DeviceCardMenu.Items(pc.Dashboard, old, pc.Of(Gpu), null);
-        pc.Find(IntelPc());
-        Assert.NotSame(old, pc.Tile);
-        Choose(menu, "Move up");
-        Assert.Equal(Gpu, pc.Keys[0]);
-        Choose(menu, "Hide this device");
-        Assert.DoesNotContain(Gpu, pc.Keys);
-        Assert.Contains(Gpu, pc.Saved, StringComparison.Ordinal);
-
-        pc.Dashboard.DeleteTileCommand.Execute(pc.Tile);
-        var gone = pc.Saved;
-        Choose(menu, "Move down"); // nothing left to change
-        Choose(menu, "Hide this device");
-        Assert.Equal(gone, pc.Saved);
-    });
-
-    [Fact]
-    public void Colors_AreTheSameOnASecondTile() => WpfApp.Run(true, () =>
-    {
-        using var pc = new Pc(IntelPc());
-        pc.Tile.Spec.OneColour = "#70baff";
-        pc.Dashboard.DuplicateTileCommand.Execute(pc.Tile);
-        pc.Dashboard.Tiles[1].Spec.OneColour = null;
-        pc.Dashboard.DeviceDialogs = new((_, _, _) => false, (_, _) => true, (_, _) => { }, (_, _, _) => null);
-        pc.Dashboard.ChooseReadingColoursCommand.Execute(null);
-        Assert.All(pc.Dashboard.Tiles, t => Assert.Equal("#70baff", t.Spec.OneColour));
-        Assert.All(pc.Dashboard.Tiles, t => Assert.Empty(t.Devices!.Legend));
-
-        pc.Dashboard.Tiles[0].Spec.OneColour = "blue"; // a damaged file: each kind has its colour, and the legend says so
-        pc.Dashboard.Tiles[0].Devices!.RefreshInks();
-        Assert.NotEmpty(pc.Dashboard.Tiles[0].Devices!.Legend);
-    });
-
-    /// <summary>The tile is as high as its cards, so the wheel over it belongs to the page.</summary>
+    /// <summary>The tile is as high as its card, so the wheel over it belongs to the page.</summary>
     [Fact]
     public void TheWheelOverACard_ScrollsThePage() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(IntelPc());
         WpfApp.Show(() => new DashboardCanvas { DataContext = pc.Dashboard }, 1090, 500, view =>
         {
-            var page = (ScrollViewer)view.FindName("Scroller");
             All<ReadingBox>(view)[0].RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent });
             view.UpdateLayout();
-            Assert.True(page.VerticalOffset > 0);
-        });
-    });
-
-    /// <summary>Until a card is moved they stand where they fit best; then in the user's order.</summary>
-    [Fact]
-    public void Columns_AreEven_UntilACardIsMoved() => WpfApp.Run(true, () =>
-    {
-        using var pc = new Pc(AmdPc());
-        WpfApp.Show(() => new DashboardCanvas { DataContext = pc.Dashboard }, 1090, 900, view =>
-        {
-            var panel = Assert.Single(All<CardColumnsPanel>(view));
-            Assert.False(panel.IsOrdered);
-            var before = panel.ActualHeight;
-            pc.Dashboard.MoveCard(pc.Tile, pc.Keys[1], 1);
-            WpfApp.Settle();
-            Assert.True(panel.IsOrdered);
-            Assert.True(before <= panel.ActualHeight);
+            Assert.True(((ScrollViewer)view.FindName("Scroller")).VerticalOffset > 0);
         });
     });
 
@@ -638,29 +809,29 @@ public sealed partial class DevicesTileTests
         using var pc = new Pc(RadeonWithMemory(8000, 16000));
         ReadingStates.Attach(pc.Store);
         pc.Find(RadeonWithMemory(8000, 16000));
-        DeviceCardReading Memory() => pc.Of(Radeon).Groups.SelectMany(g => g.Readings).Single(r => r.Label == "Memory used");
+        DeviceCardEntry Memory() => pc.Of(Radeon).Entries.Single(r => r.Label == "Memory used");
         var used = pc.Store.SensorsById[Memory().Id];
-        Assert.Equal((SensorKind.Load, 50f, SensorKind.SmallData), (Memory().Sensor.Kind, Memory().Sensor.Value, used.Kind));
-        Assert.Contains(used, pc.Devices.Shown); // the status line and the reset know this one
-        Assert.DoesNotContain(pc.Devices.Legend, l => l.Name.StartsWith("Data", StringComparison.Ordinal));
-        Assert.Equal(used.History.Count, Memory().Sensor.History.Count);
-        Assert.Equal((80d, 90d), (Memory().Sensor.Rule!.WarningAbove, Memory().Sensor.Rule!.CriticalAbove));
+        Assert.Equal((SensorKind.Load, 50f, SensorKind.SmallData), (Memory().Sensor!.Kind, Memory().Sensor!.Value, used.Kind));
+        Assert.Contains(used, pc.Of(Radeon).Shown); // the status line and the reset know this one
+        Assert.DoesNotContain(pc.Dashboard.Legend, l => l.Name.StartsWith("Data", StringComparison.Ordinal));
+        Assert.Equal(used.History.Count, Memory().Sensor!.History.Count);
+        Assert.Equal((80d, 90d), (Memory().Sensor!.Rule!.WarningAbove, Memory().Sensor!.Rule!.CriticalAbove));
 
         // Later readings, and earlier ones the service sends afterwards.
         var first = used.History.FirstTime;
         used.History.Backfill([first - 2000, first - 1000], [4000f, null]);
         pc.Change(used.Id, 13600);
-        Assert.Equal((85f, ValueLevel.Warning), (Memory().Sensor.Value, Memory().Sensor.Level));
+        Assert.Equal((85f, ValueLevel.Warning), (Memory().Sensor!.Value, Memory().Sensor!.Level));
         List<float> seen = [];
-        Memory().Sensor.History.ForEach((_, v) => seen.Add(v));
+        Memory().Sensor!.History.ForEach((_, v) => seen.Add(v));
         Assert.Equal((25f, true, 85f), (seen[0], float.IsNaN(seen[1]), seen[^1]));
 
         var opened = new List<SensorItem>();
-        pc.Dashboard.DeviceDialogs = new((_, _, _) => false, (_, _) => false, (s, _) => opened.Add(s), (_, _, _) => null);
-        pc.Dashboard.ShowReading(pc.Tile, Memory());
+        pc.Dashboard.DeviceDialogs = NoDialogs with { ShowReading = (s, _) => opened.Add(s) };
+        pc.Dashboard.ShowReading(pc.Tile(Radeon), Memory());
         Assert.Same(used, Assert.Single(opened));
         pc.Change(used.Id, null);
-        Assert.Null(Memory().Sensor.Value);
+        Assert.Null(Memory().Sensor!.Value);
     });
 
     [Theory]
@@ -671,7 +842,7 @@ public sealed partial class DevicesTileTests
         using var pc = new Pc(RadeonWithMemory(400, total, name));
         ReadingStates.Attach(pc.Store);
         pc.Find(RadeonWithMemory(400, total, name));
-        Assert.Contains(pc.Of(Radeon).Groups.SelectMany(g => g.Readings), r => r.Label == "Memory used" && r.Sensor.Kind == SensorKind.SmallData && r.Sensor.Value == 400);
+        Assert.Contains(pc.Of(Radeon).Entries, r => r.Label == "Memory used" && r.Sensor!.Kind == SensorKind.SmallData && r.Sensor.Value == 400);
     });
 
     [Fact]
@@ -682,8 +853,8 @@ public sealed partial class DevicesTileTests
         pc.Find(RadeonWithMemory(8000, 16000));
         pc.Read();
         pc.Read();
-        SensorItem Share() => pc.Of(Radeon).Groups.SelectMany(g => g.Readings).Single(r => r.Label == "Memory used").Sensor;
-        var used = pc.Devices.Shown.Single(s => s.Kind == SensorKind.SmallData);
+        SensorItem Share() => pc.Of(Radeon).Entries.Single(r => r.Label == "Memory used").Sensor!;
+        var used = pc.Of(Radeon).Shown.Single(s => s.Kind == SensorKind.SmallData);
         List<float> Seen()
         {
             List<float> seen = [];
@@ -710,8 +881,8 @@ public sealed partial class DevicesTileTests
         // Every new sensor list has new objects.
         pc.Find(RadeonWithMemory(8000, 16000));
         pc.Find(RadeonWithMemory(8000, 16000));
-        Assert.Equal(1, pc.Devices.ShareCount);
-        pc.Dashboard.SetCardHidden(pc.Tile, pc.Of(Radeon).Card, hidden: true);
-        Assert.Equal(0, pc.Devices.ShareCount);
+        Assert.Equal(1, pc.Of(Radeon).ShareCount);
+        pc.Dashboard.HideReading(pc.Tile(Radeon), pc.Reading(Radeon, "Memory used"));
+        Assert.Equal(0, pc.Of(Radeon).ShareCount);
     });
 }
