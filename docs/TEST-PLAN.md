@@ -495,6 +495,16 @@ On a test PC or a virtual machine, not on the owner's PC. Elevated PowerShell.
       `%ProgramData%\SpaceDeck`. With a real SensorDeck folder instead, its files are copied.
 
 ## H7. New since 0.3.0
+**Done for 0.3.1** (b4844db, Windows 11, i9-14900K, Z790), of the 20 steps above:
+- Step 1: GitHub's run 52138330076 of 2026-12-27 is green, both installer tests included. The same 5,433 tests passed on the PC.
+- Step 3: that run's MSI installed at 11:49 over an earlier build of 0.3.1; the owner found everything working.
+- Step 12: on the "All devices" dashboard, moving and resizing tiles and readings, with the build from source.
+- Step 19, two hours instead of a day: no error, warning or dropout in the service's log, the app's memory flat.
+- "Busy PC" below: 75 minutes with two games on 2026-12-26, with the earlier build f260f95. Eight stalled reads of 3 to 7 s, all
+  within the 8 s that the last values are held. Judged by the log, not by watching the screen.
+
+The other steps weren't repeated for this version, and no real AMD PC was available.
+
 The look and the messages are in H6, 4 and 5; the switches for memory temperatures and graphics cards in C. Besides those:
 - [ ] **Busy PC:** only while coolant, pump and fans show readings; the stop rule at the top of this page applies. An hour of a
       game: the numbers don't drop out for a few seconds. When the service's log has "Hardware read stuck for 2 s",
