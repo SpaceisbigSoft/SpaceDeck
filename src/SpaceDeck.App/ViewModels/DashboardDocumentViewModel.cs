@@ -728,17 +728,33 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return;
         }
 
-        var (colSpan, rowSpan) = TileSpec.DefaultSize(spec.Type, spec.Sensors.Count);
-        var columns = ScreenGrid?.Columns ?? GridLayout.Columns; // a screen layout's new tiles go inside its frame
-        spec.ColSpan = Math.Min(colSpan, columns);
-        spec.RowSpan = spec.Type == WidgetType.Section ? FitSection(spec) : RowsFor(spec) ?? rowSpan;
-        (spec.Col, spec.Row) = GridLayout.FindFreeSpot(Document.Tiles, spec.ColSpan, spec.RowSpan, columns);
-        GridLayout.Clamp(spec);
+        PlaceNew(spec);
         Document.Tiles.Add(spec);
         Tiles.Add(NewTile(spec));
         OnPropertyChanged(nameof(IsEmpty));
         Save($"add {NameOf(Tiles[^1])}");
     }
+
+    /// <summary>The size a new tile starts with, in the first free place.</summary>
+    internal void PlaceNew(TileSpec spec)
+    {
+        var (colSpan, rowSpan) = TileSpec.DefaultSize(spec.Type, spec.Sensors.Count);
+        if (CardOf(spec) is { } card)
+        {
+            var usual = Core.Dashboards.DeviceTiles.TileFor(card, Document); // as high as its card, in the other devices' colors
+            (colSpan, rowSpan, spec.KindColours, spec.OneColour) = (usual.ColSpan, usual.RowSpan, usual.KindColours, usual.OneColour);
+        }
+
+        var columns = ScreenGrid?.Columns ?? GridLayout.Columns; // a screen layout's new tiles go inside its frame
+        spec.ColSpan = Math.Min(colSpan, columns);
+        spec.RowSpan = spec.Type == WidgetType.Section ? FitSection(spec) : rowSpan;
+        (spec.Col, spec.Row) = GridLayout.FindFreeSpot(Document.Tiles, spec.ColSpan, spec.RowSpan, columns);
+        GridLayout.Clamp(spec);
+    }
+
+    /// <summary>The card of a device tile as it is without anybody's choice; null for other tiles and while the device isn't there.</summary>
+    private DeviceCard? CardOf(TileSpec spec) => spec.Type != WidgetType.Devices ? null
+        : DeviceCards.Build(DeviceReadings.Of(_services.Store), new TileSpec { Type = WidgetType.Devices }).FirstOrDefault(c => c.Key == spec.Hardware);
 
     [RelayCommand]
     private void EditTile(TileViewModel? tile)
@@ -765,6 +781,10 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         if (edited.Type == WidgetType.Section)
         {
             edited.RowSpan = FitSection(edited);
+        }
+        else if (edited.Hardware != tile.Spec.Hardware && CardOf(edited) is { } card)
+        {
+            edited.RowSpan = Core.Dashboards.DeviceTiles.RowsFor(card, edited, (edited.ColSpan * GridLayout.ColumnPitchPx) - GridLayout.GapPx);
         }
 
         GridLayout.Clamp(edited);

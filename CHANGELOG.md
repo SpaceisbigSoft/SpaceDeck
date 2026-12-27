@@ -31,7 +31,8 @@ Good to know before you update:
 ### Added
 - **All devices on one dashboard** (new look; New dashboard → All devices): a tile for every part of the PC with its
   readings, graphs, lows and peaks, and every processor core on its own. Move, resize and remove each like any other tile,
-  or put one on another dashboard with "Add tile…". Each kind of reading has its own color, which you can change, or
+  or put one on another dashboard with "Add tile…". In "Edit layout" every single reading can be moved and resized too: on
+  its tile, to another tile, or out onto the dashboard as a tile of its own. Each kind of reading has its own color, which you can change, or
   everything gets one color. Choose the rows of each tile, and click a reading for a larger graph. New hardware gets its
   tile by itself.
 - **After a new graphics card**, replace one missing sensor or choose the new card for all tiles: SpaceDeck then lists
