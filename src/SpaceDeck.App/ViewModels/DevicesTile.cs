@@ -168,7 +168,7 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
     internal IReadOnlyList<DeviceCard> HiddenCards { get; private set; } = [];
 
     /// <summary>Every reading on the cards.</summary>
-    internal IEnumerable<SensorItem> Shown => _cards.SelectMany(c => c.Groups).SelectMany(g => g.Readings).Select(r => _store.SensorsById.GetValueOrDefault(r.Id)).OfType<SensorItem>();
+    internal IEnumerable<SensorItem> Shown => _cards.SelectMany(c => c.Groups).SelectMany(g => g.Readings).Select(r => r.Sensor);
 
     public void Dispose()
     {
