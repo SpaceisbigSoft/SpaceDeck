@@ -283,6 +283,41 @@ public sealed partial class DevicesTileTests
         Assert.Equal(before, gone.LookCount);
         pc.AMinuteLater();
         Assert.Equal(before + 1, gone.LookCount);
+
+        // Another list of sensors without it is looked at once, not every second after it.
+        pc.Find(IntelPc(drive: false));
+        before = gone.LookCount;
+        pc.Read();
+        pc.Read();
+        Assert.Equal(before, gone.LookCount);
+    });
+
+    [Fact]
+    public void ADeviceWithoutAReadingYet_ShowsItsFirstAtOnce() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc([.. IntelPc().Select(r => r.Device == Drive ? r with { Value = null } : r)]);
+        using var tile = new DevicesTile(new TileSpec { Type = WidgetType.Devices, Hardware = Drive }, pc.Store);
+        Assert.Empty(tile.Entries);
+        var before = tile.LookCount;
+        pc.Read();
+        Assert.Equal(before, tile.LookCount);
+        pc.Change(IntelPc().First(r => r.Device == Drive).Id, 44);
+        Assert.Equal("Temperature", Assert.Single(tile.Entries).Label);
+    });
+
+    [Fact]
+    public void TheCoresButton_GoesWhenThereAreTooFewForIt() => WpfApp.Run(true, () =>
+    {
+        var heading = new CardHeading();
+        using var pc = new Pc(IntelPc());
+        var cores = pc.Of(Cpu).Entries.First(e => e.Item.Heading is not null);
+        heading.Show(cores with { Item = cores.Item with { FoldedCount = 96 } }, pc.Of(Cpu));
+        Assert.Equal("Show 96 cores", heading.Button!.Content);
+        heading.Show(cores, pc.Of(Cpu));
+        Assert.Null(heading.Button);
+        Assert.Equal("Cores", Assert.IsType<TextBlock>(heading.Child).Text);
+        heading.Show(cores with { Item = cores.Item with { FoldedCount = 97 } }, pc.Of(Cpu));
+        Assert.Equal("Show 97 cores", heading.Button!.Content);
     });
 
     /// <summary>Without "Edit layout" the menu changes nothing about the layout.</summary>

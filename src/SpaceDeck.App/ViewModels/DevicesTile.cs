@@ -94,7 +94,8 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
     [ObservableProperty]
     private IReadOnlyList<DeviceCardEntry> _entries = [];
 
-    private long? _catalogMs;
+    /// <summary>On an empty card: the device's sensors that haven't delivered yet. The first of them that does makes the card at once.</summary>
+    private List<SensorItem> _awaited = [];
 
     [ObservableProperty]
     private ReadingInks _inks;
@@ -107,7 +108,7 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
         _store = store;
         _inks = new ReadingInks(spec);
         store.ValuesApplied += OnValues;
-        store.CatalogApplied += OnCatalog;
+        store.CatalogApplied += Refresh;
         store.CustomizationApplied += OnCustomized;
         store.PropertyChanged += OnStoreChanged;
         Refresh();
@@ -148,7 +149,7 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
     public void Dispose()
     {
         _store.ValuesApplied -= OnValues;
-        _store.CatalogApplied -= OnCatalog;
+        _store.CatalogApplied -= Refresh;
         _store.CustomizationApplied -= OnCustomized;
         _store.PropertyChanged -= OnStoreChanged;
         _shares.ForEach(s => s.Dispose());
@@ -178,6 +179,7 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
             Entries = entries;
         }
 
+        _awaited = Entries.Count > 0 || spec.Hardware is null ? [] : AwaitedFor(spec);
         foreach (var old in _shares.Where(s => !Entries.Any(e => ReferenceEquals(e.Sensor, s.Item))).ToList())
         {
             old.Dispose(); // the sensor has a new object, or isn't shown any more
@@ -262,8 +264,13 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
         }
 
         var now = ClockMs();
-        var isAwaited = Entries.Count == 0 && (_store.IsSettling || now - _catalogMs < RebuildEveryMs);
-        if (!isAwaited && (_store.IsSettling || now - _lookedMs < RebuildEveryMs))
+        if (_awaited.Exists(s => s.HasDelivered))
+        {
+            Refresh();
+            return;
+        }
+
+        if (_store.IsSettling || now - _lookedMs < RebuildEveryMs)
         {
             return;
         }
@@ -275,10 +282,10 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
         }
     }
 
-    private void OnCatalog()
+    private List<SensorItem> AwaitedFor(TileSpec spec)
     {
-        _catalogMs = ClockMs(); // a device that is back has its first readings soon
-        Refresh();
+        var card = DeviceCards.CardFor([.. DeviceReadings.Of(_store).Select(s => s with { HasDelivered = true })], spec);
+        return [.. (card?.AllSensorIds ?? []).Select(id => _store.SensorsById.GetValueOrDefault(id)).OfType<SensorItem>().Where(s => !s.HasDelivered)];
     }
 
     private int FactsNow()

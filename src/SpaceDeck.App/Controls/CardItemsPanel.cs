@@ -210,6 +210,12 @@ public sealed class CardHeading : Decorator
         _text.Text = entry.Label;
         if (entry.Item.FoldedCount == 0 || tile is null)
         {
+            if (_button is not null)
+            {
+                ((Panel)Child).Children.Clear(); // too few cores for it now
+                (_button, Child) = (null, _text);
+            }
+
             return;
         }
 
