@@ -529,7 +529,7 @@ public sealed class DashboardRepository
             keys?.RemoveAll(k => k is null);
         }
 
-        foreach (var names in new[] { tile.Labels, tile.SensorDevices })
+        foreach (var names in new[] { tile.Labels, tile.SensorDevices, tile.KindColours })
         {
             foreach (var key in names?.Where(p => p.Value is null).Select(p => p.Key).ToList() ?? [])
             {
