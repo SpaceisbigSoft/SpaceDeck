@@ -270,8 +270,8 @@ internal sealed partial class HardwareThreadSource : ISensorSource
         {
             _readingStarted = _awakeSince = _time.GetTimestamp();
             var resumes = _resumes;
+            var asleep = _sleepClock(); // before the read starts: a sleep during it counts whole
             _reading = Run(() => ReadOnce(resumes));
-            var asleep = _sleepClock();
             var returned = Task.WaitAny([_reading], _wait) == 0; // doesn't throw for a failed read; TakeReading does
             LogIfOverran(_time.GetElapsedTime(_readingStarted) - (_sleepClock() - asleep));
 
