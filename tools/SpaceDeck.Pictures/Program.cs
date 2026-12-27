@@ -687,7 +687,8 @@ internal sealed class Job
         {
             // With one color for everything, chosen before the tiles are made, as after a start.
             var plain = document.Clone("One color");
-            (plain.Id, plain.Tiles[0].OneColour) = ("devices-one", "#70baff");
+            plain.Id = "devices-one";
+            plain.Tiles.ForEach(t => t.OneColour = "#70baff");
             Guard("adding the one with one color", () => made = dashboards.AddDashboard(plain));
             Take(main, "1356-devices-one-color", 1356, 985, Show);
             Remove();
