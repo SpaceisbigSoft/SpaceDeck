@@ -1,8 +1,10 @@
 using System.IO;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
@@ -46,6 +48,10 @@ public sealed class PartViewTests : IDisposable
         store.ApplyCatalog(new SensorCatalog(1, [new HardwareInfo(Card, "NVIDIA GeForce RTX 3060 Ti", HardwareKind.Gpu, null, "lhm")],
             [S("GPU Core", SensorKind.Temperature), S("GPU Hot Spot", SensorKind.Temperature), S("GPU Fan", SensorKind.Fan), S("GPU Fan", SensorKind.Control), S("GPU Core", SensorKind.Clock), S("GPU Package", SensorKind.Power)]));
         store.ShowSettling(false);
+
+        // On a slow machine a test takes longer than the five seconds after which readings count as stopped: "–", not "No reading".
+        var freshness = typeof(SensorStore).GetField("_freshnessTimer", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        ((DispatcherTimer)freshness.GetValue(store)!).Stop();
         Set(store, "GPU Core", SensorKind.Temperature, 60);
         Set(store, "GPU Core", SensorKind.Clock, 1155);
         Set(store, "GPU Package", SensorKind.Power, 95);

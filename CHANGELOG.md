@@ -6,12 +6,13 @@ Settings → About and updates (in the classic look About → Updates).
 
 ## [Unreleased]
 
-## [0.3.1] - unreleased
+## [0.3.1] - 2026-12-27
 
 Steadier readings and a tidier new look. Numbers no longer drop out for a few seconds while the PC is busy, marks and colors
 no longer flicker at a limit, and dashboards use the whole width of their window. PCs with AMD processors, Radeon cards and
-AMD boards show the right readings under the right names. A new dashboard shows every device of the PC on one page. After a new graphics card, SpaceDeck helps you put everything that
-used the old one in order. Your dashboards, limits and choice of look stay.
+AMD boards show the right readings under the right names. A new dashboard shows every device of the PC on one page. After a new
+graphics card, SpaceDeck helps you put everything that used the old one in order. Your dashboards, limits and choice of look
+stay.
 
 Good to know before you update:
 - **The FanControl plugin in this release is 2.0.242.** It is the one that came with 0.3.0: if you have it, there is
