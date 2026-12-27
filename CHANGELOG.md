@@ -6,7 +6,7 @@ Settings → About and updates (in the classic look About → Updates).
 
 ## [Unreleased]
 
-## [0.3.2] - unreleased
+## [0.3.2] - 2026-12-27
 
 SpaceDeck no longer freezes when the same dashboard is open twice, dashboards are easier to delete, and the installer no longer
 asks for a restart that isn't needed.
