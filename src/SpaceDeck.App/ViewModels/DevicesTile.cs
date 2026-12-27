@@ -94,6 +94,8 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
     [ObservableProperty]
     private IReadOnlyList<DeviceCardEntry> _entries = [];
 
+    private long? _catalogMs;
+
     [ObservableProperty]
     private ReadingInks _inks;
 
@@ -105,7 +107,7 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
         _store = store;
         _inks = new ReadingInks(spec);
         store.ValuesApplied += OnValues;
-        store.CatalogApplied += Refresh;
+        store.CatalogApplied += OnCatalog;
         store.CustomizationApplied += OnCustomized;
         store.PropertyChanged += OnStoreChanged;
         Refresh();
@@ -127,6 +129,9 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
     /// <summary>For tests.</summary>
     internal int ShareCount => _shares.Count;
 
+    /// <summary>For tests: how often it went through all sensors.</summary>
+    internal int LookCount { get; private set; }
+
     /// <summary>For tests.</summary>
     internal Func<long> ClockMs { get; set; } = () => Environment.TickCount64;
 
@@ -143,7 +148,7 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
     public void Dispose()
     {
         _store.ValuesApplied -= OnValues;
-        _store.CatalogApplied -= Refresh;
+        _store.CatalogApplied -= OnCatalog;
         _store.CustomizationApplied -= OnCustomized;
         _store.PropertyChanged -= OnStoreChanged;
         _shares.ForEach(s => s.Dispose());
@@ -182,7 +187,7 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
         HasDevice = Card is not null;
         Title = Card?.Title ?? spec.Labels?.GetValueOrDefault(spec.Hardware ?? "") ?? spec.HardwareName ?? "All devices";
         KindText = Card?.KindText ?? "";
-        HiddenText = Card is null ? "" : Card.HiddenCount == 0 ? "All readings shown" : string.Create(CultureInfo.CurrentCulture, $"{Card.HiddenCount} hidden");
+        HiddenText = Card is null || spec.Only is not null ? "" : Card.HiddenCount == 0 ? "All readings shown" : string.Create(CultureInfo.CurrentCulture, $"{Card.HiddenCount} hidden");
         StateText = Card is not null ? "" : StateOf(spec);
         Changed?.Invoke();
     }
@@ -256,7 +261,8 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
         }
 
         var now = ClockMs();
-        if (Entries.Count > 0 && (_store.IsSettling || now - _lookedMs < RebuildEveryMs))
+        var isAwaited = Entries.Count == 0 && (_store.IsSettling || now - _catalogMs < RebuildEveryMs);
+        if (!isAwaited && (_store.IsSettling || now - _lookedMs < RebuildEveryMs))
         {
             return;
         }
@@ -268,8 +274,15 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
         }
     }
 
+    private void OnCatalog()
+    {
+        _catalogMs = ClockMs(); // a device that is back has its first readings soon
+        Refresh();
+    }
+
     private int FactsNow()
     {
+        LookCount++;
         var facts = new HashCode();
         foreach (var sensor in _store.Sensors)
         {

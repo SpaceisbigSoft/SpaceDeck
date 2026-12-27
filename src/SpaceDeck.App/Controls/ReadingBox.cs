@@ -110,6 +110,9 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
     public static readonly DependencyProperty DeviceNameProperty = DependencyProperty.Register(
         nameof(DeviceName), typeof(string), typeof(ReadingBox), new FrameworkPropertyMetadata(null));
 
+    public static readonly DependencyProperty HidesNameProperty = DependencyProperty.Register(
+        nameof(HidesName), typeof(bool), typeof(ReadingBox), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+
     public static readonly DependencyProperty InkProperty = Brush(nameof(Ink), null);
 
     public static readonly DependencyProperty LookProperty = DependencyProperty.Register(
@@ -226,6 +229,13 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
     {
         get => (string?)GetValue(DeviceNameProperty);
         set => SetValue(DeviceNameProperty, value);
+    }
+
+    /// <summary>The name stands right above the box already: not drawn, only said by a screen reader and in the tooltip.</summary>
+    public bool HidesName
+    {
+        get => (bool)GetValue(HidesNameProperty);
+        set => SetValue(HidesNameProperty, value);
     }
 
     /// <summary>The colour of the graph, by kind of reading; null = the text's colour.</summary>
@@ -697,11 +707,15 @@ public sealed class ReadingBox : FrameworkElement, IPixelGridElement
                 name.SetTextDecorations(TextDecorations.Underline);
             }
 
-            dc.DrawText(name, new Point(0, top));
+            if (!HidesName)
+            {
+                dc.DrawText(name, new Point(0, top));
+            }
+
             if (mark > 0)
             {
                 var level = isPast ? _shown.Level : AlertLevel.Warning;
-                StateMark.Draw(dc, level, InkFor(level), new Point(Math.Min(name.Width, room) + (Sizes.MarkGap * scale), top + ((name.Height - mark) / 2)), mark);
+                StateMark.Draw(dc, level, InkFor(level), new Point(HidesName ? 0 : Math.Min(name.Width, room) + (Sizes.MarkGap * scale), top + ((name.Height - mark) / 2)), mark);
             }
         }
 

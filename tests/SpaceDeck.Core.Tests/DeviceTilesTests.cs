@@ -139,7 +139,7 @@ public sealed class DeviceTilesTests
     }
 
     [Fact]
-    public void AReadingOfAnotherDevice_LivesOnTheCard_WithItsDevicesNameWhereNeeded()
+    public void AReadingOfAnotherDevice_LivesOnTheCard_WithItsDevicesNameAfterIts()
     {
         var pc = Pc();
         var (gpuLoad, clock) = ($"{Gpu}/Load/GPU Core", $"{Gpu}/Clock/GPU Memory");
@@ -147,7 +147,13 @@ public sealed class DeviceTilesTests
         var card = DeviceCards.CardFor(pc, spec)!;
         Assert.Equal([gpuLoad, clock], card.Groups[0].SensorIds.TakeLast(2));
         Assert.Equal(("cores", 2), (card.Groups[1].Key, card.Groups.Count));
-        Assert.Equal(("Maker gpu/0 Load", "Memory clock"), (card.Labels[gpuLoad], card.Labels[clock]));
+        Assert.Equal(("Load, Maker gpu/0", "Memory clock, Maker gpu/0"), (card.Labels[gpuLoad], card.Labels[clock]));
+        pc = [.. pc.Select(s => s.HardwareId == Cpu ? s with { HardwareName = "Intel Core i9-14900K" } : s)];
+        var load = $"{Cpu}/Load/CPU Total";
+        var onGpu = new TileSpec { Type = WidgetType.Devices, Hardware = Gpu, Rows = [load] };
+        Assert.Equal("Load, Core i9", DeviceCards.CardFor(pc, onGpu)!.Labels[load]);
+        onGpu.Labels = new() { [Cpu] = "Core i9 of mine" };
+        Assert.Equal("Load, Core i9 of mine", DeviceCards.CardFor(pc, onGpu)!.Labels[load]);
         Assert.Contains(gpuLoad, card.AllSensorIds); // it can be taken off again
         DeviceCards.Choose(spec, card, card.Groups.SelectMany(g => g.SensorIds).Where(id => id != gpuLoad));
         Assert.Equal([clock, "gone/1"], spec.Rows!);

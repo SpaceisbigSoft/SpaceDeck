@@ -80,7 +80,7 @@ public partial class DevicesView : UserControl
         }
 
         var menu = new ContextMenu { PlacementTarget = from, Placement = placement };
-        foreach (var item in DeviceCardMenu.Items(dashboard, tile, entry))
+        foreach (var item in DeviceCardMenu.Items(dashboard, tile, entry, Canvas is { EditMode: true }))
         {
             menu.Items.Add(item);
         }
@@ -102,7 +102,8 @@ public partial class DevicesView : UserControl
 internal static class DeviceCardMenu
 {
     /// <param name="entry">The reading or heading that was right-clicked, if any.</param>
-    public static IReadOnlyList<Control> Items(DashboardDocumentViewModel dashboard, TileViewModel tile, DeviceCardEntry? entry)
+    /// <param name="isEditing">"Edit layout" is on: only then the menu has what changes the layout.</param>
+    public static IReadOnlyList<Control> Items(DashboardDocumentViewModel dashboard, TileViewModel tile, DeviceCardEntry? entry, bool isEditing = true)
     {
         var items = new List<Control>();
         void Add(string text, Action choose)
@@ -117,12 +118,12 @@ internal static class DeviceCardMenu
         {
             Add("Open graph", () => dashboard.ShowReading(tile, entry));
             Add($"Hide “{entry.Label}”", () => dashboard.HideReading(tile, entry));
-            if (entry.Item.Size is not null)
+            if (isEditing && entry.Item.Size is not null)
             {
                 Add("Automatic size", () => dashboard.SetReadingSize(tile, entry.Id, null));
             }
 
-            if (devices.Entries.Count > 1)
+            if (isEditing && devices.Entries.Count > 1)
             {
                 Add("Make a separate tile", () => dashboard.SeparateReading(tile, entry.Id));
             }
@@ -145,14 +146,18 @@ internal static class DeviceCardMenu
             Add("Use the device’s own name", () => dashboard.ResetCardName(tile));
         }
 
-        if (tile.Spec.RowOrder is not null)
+        if (isEditing && tile.Spec.RowOrder is not null)
         {
             Add("Standard order", () => dashboard.ResetOrder(tile));
         }
 
         Add("Colors…", () => dashboard.ChooseReadingColoursCommand.Execute(null));
-        items.Add(new Separator());
-        Add("Remove tile", () => dashboard.RemoveDevice(tile));
+        if (isEditing)
+        {
+            items.Add(new Separator());
+            Add("Remove tile", () => dashboard.RemoveDevice(tile));
+        }
+
         return items;
     }
 }
