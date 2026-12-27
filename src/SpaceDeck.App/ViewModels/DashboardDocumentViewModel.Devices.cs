@@ -99,8 +99,7 @@ public sealed partial class DashboardDocumentViewModel
             return;
         }
 
-        var all = DevicesTile.Build(_services.Store, devices.WithoutHiddenDevices(tile.Spec)).Select(c => c.Key).ToList();
-        Change(tile, $"move {devices.Cards[at].Title}", spec => spec.RowOrder = CardOrder.Move(all, spec.RowOrder, key, shown[at + by]));
+        Change(tile, $"move {devices.Cards[at].Title}", spec => spec.RowOrder = CardOrder.Move(devices.AllKeys(), spec.RowOrder, key, shown[at + by]));
     }
 
     /// <summary>Asks for the card's heading.</summary>
@@ -127,14 +126,16 @@ public sealed partial class DashboardDocumentViewModel
         spec.Labels = labels.Count > 0 ? labels : null;
     });
 
-    /// <summary>Hides or shows a whole device (its key) or one reading (its id).</summary>
-    internal void SetHidden(TileViewModel tile, string id, string name, bool hidden) => Change(tile, $"{(hidden ? "hide" : "show")} {name}", spec =>
+    /// <summary>Switches off one reading of a card, as "Choose rows…" does.</summary>
+    internal void HideReading(TileViewModel tile, DeviceCardItem card, DeviceCardReading reading) => Change(tile, $"hide {reading.Label}", spec =>
+        DeviceCards.Choose(spec, card.Card, card.Card.Groups.SelectMany(g => g.SensorIds).Where(id => id != reading.Id)));
+
+    internal void SetCardHidden(TileViewModel tile, DeviceCard card, bool hidden) => Change(tile, $"{(hidden ? "hide" : "show")} {card.Title}", spec =>
     {
-        var rows = (spec.HiddenRows ?? []).Where(r => r != id).ToList();
+        var rows = (spec.HiddenRows ?? []).Where(r => r != card.Key).ToList();
         if (hidden)
         {
-            rows.Add(id);
-            spec.Rows = OrNull(spec.Rows?.Where(r => r != id).ToList());
+            rows.Add(card.Key);
         }
 
         spec.HiddenRows = OrNull(rows);
