@@ -29,17 +29,13 @@ public sealed partial class DashboardDocumentViewModel
             return false;
         }
 
-        foreach (var each in Tiles)
-        {
-            each.SyncSpec();
-        }
-
+        SyncSpecs();
         if (!change(Sensors, now.Spec))
         {
             return false;
         }
 
-        GridLayout.ResolveCollisions(Document.Tiles, now.Spec);
+        Settle(Document.Tiles, now.Spec);
         foreach (var each in Tiles)
         {
             each.LoadPosition();
@@ -57,9 +53,13 @@ public sealed partial class DashboardDocumentViewModel
         return SeparateReading(tile, id, col, row);
     }
 
+    /// <summary>The tile whose reading is shown with another size: where the tiles then lie must not get into the document.</summary>
+    private TileViewModel? _sized;
+
     /// <summary>Shows a reading with another size and the tiles as they would then lie; <see cref="EndPreview"/> takes it back. Nothing is saved.</summary>
     internal void PreviewReadingSize(TileViewModel tile, string id, CardSize? size)
     {
+        SaveNudges();
         var specs = Document.Tiles.ToDictionary(t => t, t => t.Clone());
         if (!specs.TryGetValue(tile.Spec, out var shown))
         {
@@ -67,7 +67,8 @@ public sealed partial class DashboardDocumentViewModel
         }
 
         CardMoves.Resize(Sensors, shown, id, size);
-        GridLayout.ResolveCollisions([.. specs.Values], shown);
+        Settle([.. specs.Values], shown);
+        _sized = tile;
         tile.Devices!.Preview(shown);
         foreach (var each in Tiles.Where(t => specs.ContainsKey(t.Spec)))
         {
@@ -77,6 +78,7 @@ public sealed partial class DashboardDocumentViewModel
 
     internal void EndPreview(TileViewModel tile)
     {
+        _sized = null;
         tile.Devices?.Preview(null);
         foreach (var each in Tiles)
         {

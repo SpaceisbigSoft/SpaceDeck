@@ -1,3 +1,5 @@
+using System.Windows;
+using System.Windows.Controls;
 using SpaceDeck.App.Controls;
 using SpaceDeck.Core.Dashboards;
 
@@ -24,6 +26,12 @@ public sealed partial class DevicesTileTests
                 var tile = (ViewModels.TileViewModel)frame.DataContext;
                 var height = DeviceTiles.HeadHeight + CardFlow.Place(CardFlow.Items(tile.Devices!.Card!, tile.Spec), CardFlow.UnitsFor(frame.ActualWidth)).Height + DeviceTiles.FootHeight;
                 Assert.Equal(height, frame.DesiredSize.Height, 3.0); // the headings' font; the tile itself ends on a row of the grid
+
+                // There its last line stands, whatever is left above it.
+                var scroller = All<ScrollViewer>(view).Single(s => ReferenceEquals(s.Content, frame));
+                var choose = All<Button>(frame).Last();
+                Assert.Equal(0, scroller.ScrollableHeight);
+                Assert.InRange(scroller.ViewportHeight - choose.TranslatePoint(new Point(0, choose.ActualHeight), scroller).Y, 0, DeviceTiles.FootHeight / 2);
             }
         });
     });

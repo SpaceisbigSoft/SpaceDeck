@@ -202,6 +202,7 @@ public sealed class DashboardFileTests : IDisposable
     private static string WithoutIds(DashboardDocument doc)
     {
         doc.Id = "x";
+        doc.LateDevices?.Id = "x";
         doc.MadeAs = null; // belongs to the one dashboard, as its id does
         foreach (var tile in doc.Tiles)
         {
@@ -238,6 +239,7 @@ public sealed class DashboardFileTests : IDisposable
                 _ when type == typeof(Dictionary<string, JsonElement>) => new Dictionary<string, JsonElement> { ["later"] = JsonDocument.Parse("1").RootElement },
                 _ when type == typeof(DashboardBackground) => new DashboardBackground { Path = @"C:\a.png" },
                 _ when type == typeof(DashboardScreen) => new DashboardScreen(),
+                _ when type == typeof(TileSpec) => new TileSpec { Type = WidgetType.Devices, HiddenRows = ["late"] },
                 _ => throw new InvalidOperationException($"Give {property.Name} a value in this test."),
             };
             if (filled is not null)
