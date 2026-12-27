@@ -16,7 +16,7 @@ using SpaceDeck.Core.Protocol;
 namespace SpaceDeck.App.Tests;
 
 /// <summary>The "All devices" tile: its cards, the changes the user makes on them, and its view.</summary>
-public sealed class DevicesTileTests
+public sealed partial class DevicesTileTests
 {
     private const string Cpu = "lhm:/intelcpu/0";
     private const string Amd = "lhm:/amdcpu/0";
