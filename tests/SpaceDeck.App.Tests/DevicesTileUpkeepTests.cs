@@ -11,7 +11,7 @@ using SpaceDeck.App.Views;
 
 namespace SpaceDeck.App.Tests;
 
-/// <summary>The "All devices" tile over a long time: nothing old is kept, nothing is done unseen, and nothing jumps.</summary>
+/// <summary>The devices' tiles over a long time: nothing old is kept, nothing is done unseen, and nothing jumps.</summary>
 public sealed partial class DevicesTileTests
 {
     private const int Times = 5; // measured with 50
@@ -32,7 +32,7 @@ public sealed partial class DevicesTileTests
             Note(pc);
         }
 
-        public void Note(Pc pc) => Note([pc.Tile, pc.Devices, .. pc.Devices.Cards, .. pc.Devices.Cards.SelectMany(c => c.Groups)]);
+        public void Note(Pc pc) => Note([.. pc.Dashboard.Tiles, .. pc.All]);
 
         /// <param name="now">What there still is.</param>
         public void AssertGone(Pc pc, FrameworkElement? now = null)
@@ -46,7 +46,7 @@ public sealed partial class DevicesTileTests
             }
 
             GC.Collect();
-            HashSet<object> current = [pc.Tile, pc.Devices, .. pc.Devices.Cards, .. pc.Devices.Cards.SelectMany(c => c.Groups)];
+            HashSet<object> current = [.. pc.Dashboard.Tiles, .. pc.All];
             if (now is not null)
             {
                 current.UnionWith([now, .. All<ReadingBox>(now), .. All<DevicesView>(now), .. All<DeviceCardFrame>(now)]);
@@ -152,7 +152,7 @@ public sealed partial class DevicesTileTests
         var old = new Old();
         Repeat(() =>
         {
-            using var model = new ReadingDetailViewModel(pc.Store, pc.Devices.Shown.First(), Brushes.Orange);
+            using var model = new ReadingDetailViewModel(pc.Store, pc.Of(Cpu).Shown.First(), Brushes.Orange);
             var window = new ReadingDetailWindow(model);
             Place(window);
             window.Show();
@@ -218,7 +218,11 @@ public sealed partial class DevicesTileTests
             var layouts = 0;
             void Count(object? sender, EventArgs e) => layouts++;
             window.LayoutUpdated += Count;
-            pc.Devices.Refresh();
+            foreach (var card in pc.All)
+            {
+                card.Refresh();
+            }
+
             WpfApp.Settle();
             window.LayoutUpdated -= Count;
             Assert.Equal(0, layouts);
