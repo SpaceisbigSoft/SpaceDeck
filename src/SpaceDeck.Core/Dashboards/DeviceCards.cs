@@ -33,6 +33,9 @@ public sealed record CardGroup(string? Heading, CardGroupStyle Style, IReadOnlyL
 {
     /// <summary>Very many cores: the group starts closed, behind "Show 96 cores".</summary>
     public bool StartsFolded { get; init; }
+
+    /// <summary>What a heading is known by in the saved order (<see cref="CardFlow.KeyOf"/>): "system", "voltages", "fans", "cores"; empty without a heading.</summary>
+    public string Key { get; init; } = "";
 }
 
 /// <summary>One device's card on a <see cref="WidgetType.Devices"/> tile.</summary>
@@ -42,6 +45,9 @@ public sealed record CardGroup(string? Heading, CardGroupStyle Style, IReadOnlyL
 /// <param name="HiddenCount">Usable readings that aren't shown: without the advanced ones and headers with no fan on them.</param>
 public sealed record DeviceCard(string Key, string Title, string KindText, IReadOnlyList<CardGroup> Groups, IReadOnlyList<string> AllSensorIds, int HiddenCount)
 {
+    /// <summary>The device's own name, whatever the user called it.</summary>
+    public string Name { get; init; } = Title;
+
     /// <summary>The readings it has when nobody chose ("Standard selection").</summary>
     public IReadOnlyList<string> StandardSensorIds { get; init; } = [];
 
@@ -98,6 +104,67 @@ public static partial class DeviceCards
         ArgumentNullException.ThrowIfNull(spec);
         var cards = All(sensors, spec).ToLookup(c => spec.HiddenRows?.Contains(c.Key) == true);
         return ([.. cards[false]], [.. cards[true]]);
+    }
+
+    /// <summary>
+    /// The card of one tile (<see cref="TileSpec.Hardware"/>); null while the device isn't there. It can have readings of other
+    /// devices, which the user put on it (<see cref="TileSpec.Rows"/>), and with <see cref="TileSpec.Only"/> it starts with those alone.
+    /// </summary>
+    /// <param name="key">The device; null = the tile's.</param>
+    public static DeviceCard? CardFor(IReadOnlyList<CardSensor> sensors, TileSpec spec, string? key = null)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        key ??= spec.Hardware;
+        var cards = All(sensors, spec);
+        if (cards.Find(c => c.Key == key) is not { } card)
+        {
+            return null;
+        }
+
+        var own = card.AllSensorIds.ToHashSet(StringComparer.Ordinal);
+        var off = (spec.HiddenRows ?? []).ToHashSet(StringComparer.Ordinal);
+        var guests = (spec.Rows ?? []).Distinct(StringComparer.Ordinal).Where(id => !own.Contains(id))
+            .Select(id => (Id: id, Home: cards.Find(c => c.AllSensorIds.Contains(id)))).Where(g => g.Home is not null).ToList();
+        if (spec.Only is { } only)
+        {
+            // One reading by itself needs no heading, and a core isn't small there.
+            List<string> standard = [.. only.Where(own.Contains).Distinct(StringComparer.Ordinal)];
+            var shown = standard.Union((spec.Rows ?? []).Where(own.Contains), StringComparer.Ordinal).Where(id => !off.Contains(id)).ToList();
+            var before = card.Groups.SelectMany(g => g.SensorIds).ToHashSet(StringComparer.Ordinal);
+            card = card with
+            {
+                Groups = shown.Count == 0 ? [] : [new CardGroup(null, CardGroupStyle.Readings, shown)],
+                StandardSensorIds = standard,
+                HiddenCount = Math.Max(0, card.HiddenCount + before.Count(id => !shown.Contains(id)) - shown.Count(id => !before.Contains(id))),
+            };
+        }
+
+        if (guests.Count == 0)
+        {
+            return card;
+        }
+
+        var labels = new Dictionary<string, string>(card.Labels, StringComparer.Ordinal);
+        var taken = labels.Values.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, home) in guests)
+        {
+            var label = home!.Labels[id];
+            labels[id] = taken.Add(label) ? label : $"{home.Title} {label}";
+        }
+
+        // Before the first heading: below the last one they would seem to belong to it.
+        List<string> added = [.. guests.Select(g => g.Id).Where(id => !off.Contains(id))];
+        List<CardGroup> groups = [.. card.Groups];
+        if (added.Count > 0 && groups.Count > 0 && groups[0].Heading is null)
+        {
+            groups[0] = groups[0] with { SensorIds = [.. groups[0].SensorIds, .. added] };
+        }
+        else if (added.Count > 0)
+        {
+            groups.Insert(0, new CardGroup(null, CardGroupStyle.Readings, added));
+        }
+
+        return card with { Groups = groups, Labels = labels, AllSensorIds = [.. card.AllSensorIds, .. guests.Select(g => g.Id)] };
     }
 
     /// <summary>
@@ -237,8 +304,10 @@ public static partial class DeviceCards
     {
         var numbers = cards.GroupBy(c => c.Title, StringComparer.Ordinal).Where(g => g.Count() > 1)
             .SelectMany(g => g.OrderBy(c => c.Key.Length).ThenBy(c => c.Key, StringComparer.Ordinal).Select((c, i) => (c.Key, Number: i + 1))).ToDictionary(x => x.Key, x => x.Number, StringComparer.Ordinal);
-        return [.. cards.Select(c => spec.Labels is { } labels && labels.TryGetValue(c.Key, out var own) && !string.IsNullOrWhiteSpace(own) ? c with { Title = own.Trim() }
-            : numbers.TryGetValue(c.Key, out var n) ? c with { Title = string.Create(CultureInfo.InvariantCulture, $"{c.Title} #{n}") } : c)];
+        return [.. cards.Select(c => spec.Labels is { } labels && labels.TryGetValue(c.Key, out var own) && !string.IsNullOrWhiteSpace(own) ? Numbered(c) with { Title = own.Trim() } : Numbered(c))];
+
+        DeviceCard Numbered(DeviceCard card) => !numbers.TryGetValue(card.Key, out var n) ? card
+            : string.Create(CultureInfo.InvariantCulture, $"{card.Title} #{n}") is var name ? card with { Title = name, Name = name } : card;
     }
 
     private static DeviceCard Card(string key, string title, string kindText, List<CardSensor> device, List<CardSensor> standard, Dictionary<string, Core> cores,
@@ -248,7 +317,7 @@ public static partial class DeviceCards
         var shown = standard.Concat(device.Where(s => ticked.Contains(s.Id) && !standardIds.Contains(s.Id))).Where(s => !off.Contains(s.Id)).ToList();
 
         var groups = shown.Where(s => !cores.ContainsKey(s.Id)).GroupBy(s => groupOf?.Invoke(s) ?? 0).OrderBy(g => g.Key)
-            .Select(g => new CardGroup(headings?[g.Key], CardGroupStyle.Readings, [.. g.Select(s => s.Id)])).ToList();
+            .Select(g => new CardGroup(headings?[g.Key], CardGroupStyle.Readings, [.. g.Select(s => s.Id)]) { Key = headings is null ? "" : BoardGroups[g.Key] }).ToList();
 
         // The entry of each core, then what else was chosen of the cores, by kind.
         var ofCores = shown.Where(s => cores.ContainsKey(s.Id)).ToList();
@@ -257,7 +326,11 @@ public static partial class DeviceCards
         foreach (var group in ofCores.GroupBy(s => IsEntry(s) ? null : (SensorKind?)s.Kind).OrderBy(g => g.Key is null ? 0 : 1).ThenBy(g => g.Key))
         {
             groups.Add(new CardGroup(CoresHeading(group.Key), CardGroupStyle.Cores,
-                [.. group.OrderBy(s => cores[s.Id].Order).ThenBy(s => cores[s.Id].Thread).Select(s => s.Id)]) { StartsFolded = group.Count() > MostOpenCores });
+                [.. group.OrderBy(s => cores[s.Id].Order).ThenBy(s => cores[s.Id].Thread).Select(s => s.Id)]) 
+            {
+                StartsFolded = group.Count() > MostOpenCores,
+                Key = group.Key is null ? "cores" : "cores" + group.Key.Value.ToString().ToLowerInvariant(),
+            });
         }
 
         var shownIds = shown.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
@@ -267,6 +340,9 @@ public static partial class DeviceCards
             Labels = LabelsOf(device, standardIds.ToHashSet(StringComparer.Ordinal), cores),
         };
     }
+
+    /// <summary>The keys of the motherboard's headings, which can read "Fans" or "Fans and pump".</summary>
+    private static readonly string[] BoardGroups = ["system", "voltages", "fans", "other"];
 
     private static string CoresHeading(SensorKind? kind) => kind switch
     {

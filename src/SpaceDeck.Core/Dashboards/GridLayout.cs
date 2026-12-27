@@ -45,13 +45,16 @@ public static class GridLayout
     /// </summary>
     public const int MaxRow = 10_000;
 
+    /// <summary>The most rows a tile has.</summary>
+    public const int MaxRowSpan = 40;
+
     /// <summary>Keeps a tile inside the grid and at least its widget's minimum size.</summary>
     public static void Clamp(TileSpec tile)
     {
         ArgumentNullException.ThrowIfNull(tile);
         var (minCols, minRows) = TileSpec.MinimumSize(tile.Type);
         tile.ColSpan = Math.Clamp(tile.ColSpan, Math.Min(minCols, Columns), Columns);
-        tile.RowSpan = Math.Clamp(tile.RowSpan, minRows, 40);
+        tile.RowSpan = Math.Clamp(tile.RowSpan, minRows, MaxRowSpan);
         tile.Col = Math.Clamp(tile.Col, 0, Columns - tile.ColSpan);
         tile.Row = Math.Clamp(tile.Row, 0, MaxRow);
     }

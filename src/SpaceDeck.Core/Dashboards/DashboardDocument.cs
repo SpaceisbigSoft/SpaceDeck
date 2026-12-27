@@ -70,9 +70,11 @@ public enum WidgetType
     ActiveWarnings,
 
     /// <summary>
-    /// A card per device with its readings (found automatically, <see cref="DeviceCards"/>; 0.3.1). <see cref="TileSpec.HiddenRows"/>
-    /// has the device keys and sensor ids switched off, <see cref="TileSpec.Rows"/> the sensor ids switched on beyond the defaults,
-    /// <see cref="TileSpec.RowOrder"/> the device keys in order and <see cref="TileSpec.Labels"/> the user's headings by device key.
+    /// A device's card with its readings (<see cref="DeviceCards"/>; 0.3.1). <see cref="TileSpec.Hardware"/> is the device's key,
+    /// <see cref="TileSpec.HiddenRows"/> has the sensor ids switched off, <see cref="TileSpec.Rows"/> those switched on beyond the
+    /// defaults, also another device's, <see cref="TileSpec.RowOrder"/> their order with the headings' keys (<see cref="CardFlow"/>),
+    /// <see cref="TileSpec.Labels"/> the user's heading by device key. Without a device it has a card for each, and is replaced by a
+    /// tile for each (<see cref="DeviceTiles"/>): then the hidden rows and the order also have device keys.
     /// </summary>
     Devices,
 }
@@ -116,6 +118,12 @@ public sealed class DashboardDocument
     /// </summary>
     public string? MadeAs { get; set; }
 
+    /// <summary>
+    /// Set on a dashboard with a tile for every device ("All devices"): the keys of all devices it has had. A new one gets a tile
+    /// by itself (<see cref="DeviceTiles.Missing"/>), one whose tile was removed doesn't. Null = any other dashboard.
+    /// </summary>
+    public List<string>? DeviceKeys { get; set; }
+
     /// <summary>Replaces a sensor id in every tile. Returns true if anything changed.</summary>
     public bool ReplaceSensor(string oldId, string newId)
     {
@@ -125,7 +133,12 @@ public sealed class DashboardDocument
             if (tile.Type == WidgetType.Devices)
             {
                 // Its sensors are found, not chosen: what the user switched on or off goes with the sensor.
-                changed |= Replace(tile.Rows) | Replace(tile.HiddenRows);
+                changed |= Replace(tile.Rows) | Replace(tile.HiddenRows) | Replace(tile.Only) | Replace(tile.RowOrder);
+                if (tile.ReadingSizes?.Remove(oldId, out var size) == true)
+                {
+                    tile.ReadingSizes.TryAdd(newId, size);
+                    changed = true;
+                }
             }
 
             var index = tile.Sensors.IndexOf(oldId);
@@ -177,6 +190,7 @@ public sealed class DashboardDocument
         Background = Background?.Clone(),
         Screen = Screen?.Clone(),
         MoveGroups = MoveGroups,
+        DeviceKeys = DeviceKeys?.ToList(),
         UnreadTiles = UnreadTiles?.ToList(),
         OtherKeys = OtherKeys,
     };
@@ -407,6 +421,12 @@ public sealed class TileSpec
     /// <summary>On a <see cref="WidgetType.Devices"/> tile: one colour ("#rrggbb") for all kinds of reading; null = by kind.</summary>
     public string? OneColour { get; set; }
 
+    /// <summary>On a <see cref="WidgetType.Devices"/> tile: the sensor ids it starts with; null = the device's standard selection.</summary>
+    public List<string>? Only { get; set; }
+
+    /// <summary>On a <see cref="WidgetType.Devices"/> tile: sensor id → the size the user gave the reading, "4x1" (<see cref="CardSize"/>); not named = automatic.</summary>
+    public Dictionary<string, string>? ReadingSizes { get; set; }
+
     public TileSpec Clone() => new()
     {
         Type = Type,
@@ -454,6 +474,8 @@ public sealed class TileSpec
         Opacity = Opacity,
         KindColours = KindColours is null ? null : new Dictionary<string, string>(KindColours, StringComparer.Ordinal),
         OneColour = OneColour,
+        Only = Only?.ToList(),
+        ReadingSizes = ReadingSizes is null ? null : new Dictionary<string, string>(ReadingSizes, StringComparer.Ordinal),
         OtherKeys = OtherKeys,
     };
 
@@ -476,7 +498,7 @@ public sealed class TileSpec
         WidgetType.Image => (1, 1),
         WidgetType.ClosestToLimit => (4, 2),
         WidgetType.ActiveWarnings => (3, 2),
-        WidgetType.Devices => (3, 6),
+        WidgetType.Devices => (3, 4),
         _ => (1, 1),
     };
 
@@ -500,7 +522,7 @@ public sealed class TileSpec
         WidgetType.Image => (4, 4),
         WidgetType.ClosestToLimit => (7, 2),
         WidgetType.ActiveWarnings => (5, 2),
-        WidgetType.Devices => (GridLayout.Columns, 16),
+        WidgetType.Devices => (DeviceTiles.ColSpan, 8),
         _ => (3, 3),
     };
 
