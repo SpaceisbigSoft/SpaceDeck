@@ -4,7 +4,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 using SpaceDeck.App.Controls;
-using SpaceDeck.App.Services;
 using SpaceDeck.App.ViewModels;
 
 namespace SpaceDeck.App.Views;
@@ -70,7 +69,7 @@ public partial class DevicesView : UserControl
         }
 
         var menu = new ContextMenu { PlacementTarget = box ?? from, Placement = placement };
-        foreach (var item in DeviceCardMenu.Items(dashboard, tile, card, box?.Sensor, box?.Label, FocusCard))
+        foreach (var item in DeviceCardMenu.Items(dashboard, tile, card, card.Groups.SelectMany(g => g.Readings).FirstOrDefault(r => box is not null && r.Sensor == box.Sensor), FocusCard))
         {
             menu.Items.Add(item);
         }
@@ -116,7 +115,7 @@ internal static class DeviceCardMenu
 {
     /// <param name="reading">The reading that was right-clicked, if any.</param>
     /// <param name="focusCard">Called with the place of the card that has the keyboard after the change.</param>
-    public static IReadOnlyList<Control> Items(DashboardDocumentViewModel dashboard, TileViewModel tile, DeviceCardItem card, SensorItem? reading, string? label, Action<int>? focusCard = null)
+    public static IReadOnlyList<Control> Items(DashboardDocumentViewModel dashboard, TileViewModel tile, DeviceCardItem card, DeviceCardReading? reading, Action<int>? focusCard = null)
     {
         var items = new List<Control>();
         MenuItem Add(string text, Action choose, bool isEnabled = true)
@@ -131,8 +130,8 @@ internal static class DeviceCardMenu
         var at = devices.Cards.IndexOf(card);
         if (reading is not null)
         {
-            Add("Open graph", () => dashboard.ShowReading(tile, reading));
-            Add($"Hide “{label ?? reading.Name}”", () => dashboard.SetHidden(tile, reading.Id, label ?? reading.Name, hidden: true));
+            Add("Open graph", () => dashboard.ShowReading(tile, reading.Sensor));
+            Add($"Hide “{reading.Label}”", () => dashboard.HideReading(tile, card, reading));
             items.Add(new Separator());
         }
 
@@ -149,7 +148,7 @@ internal static class DeviceCardMenu
         items.Add(new Separator());
         Add("Hide this device", () =>
         {
-            dashboard.SetHidden(tile, card.Key, card.Title, hidden: true);
+            dashboard.SetCardHidden(tile, card.Card, hidden: true);
             focusCard?.Invoke(at);
         });
         if (devices.HiddenCards.Count > 0)
@@ -180,7 +179,7 @@ internal static class DeviceCardMenu
         var hidden = tile.Devices!.HiddenCards;
         var items = new List<Control>(hidden.Select(card => Item(card.Title, () =>
         {
-            dashboard.SetHidden(tile, card.Key, card.Title, hidden: false);
+            dashboard.SetCardHidden(tile, card, hidden: false);
             focusCard?.Invoke(tile.Devices!.Cards.Select(c => c.Key).ToList().IndexOf(card.Key));
         })));
         if (hidden.Count > 1)

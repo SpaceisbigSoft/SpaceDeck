@@ -35,7 +35,9 @@
       <StackPanel>
         <TextBlock Text="{Binding Heading, Mode=OneTime}" Style="{StaticResource Devices.Text}" FontWeight="{DynamicResource Skin.Weight.Strong}" Margin="0,16,0,8"
                    Visibility="{Binding Heading, Converter={StaticResource VisibleWhen}, Mode=OneTime}" AutomationProperties.HeadingLevel="Level3" />
-        <c:ReadingRowsPanel Group="{Binding Mode=OneTime}" Inks="{Binding DataContext.Devices.Inks, ElementName=Root}" />
+        <Button Content="{Binding FoldText}" Command="{Binding FoldCommand}" Style="{DynamicResource Ui.Button.Small}" HorizontalAlignment="Left" Margin="0,0,0,8"
+                Visibility="{Binding CanFold, Converter={StaticResource VisibleWhen}, Mode=OneTime}" />
+        <c:ReadingRowsPanel Visibility="{Binding IsFolded, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" Group="{Binding Mode=OneTime}" Inks="{Binding DataContext.Devices.Inks, ElementName=Root}" />
       </StackPanel>
     </DataTemplate>
 

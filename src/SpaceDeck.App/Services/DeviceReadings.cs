@@ -15,7 +15,7 @@ internal static class DeviceReadings
         return
         [
             .. store.Sensors.Select(s => new CardSensor(
-                s.Id, s.HardwareId, s.GroupName, s.HardwareKind, s.Kind, s.OriginalName, s.ListName, s.IsHidden, s.IsAdvanced, s.HasDelivered,
+                s.Id, s.HardwareId, s.GroupName, s.HardwareKind, s.Kind, s.OriginalName, s.Name, s.IsHidden, s.IsAdvanced, s.HasDelivered,
                 s.Kind == SensorKind.Fan ? Sections.HasTurned(s) : null, s.Nominal, store.MotherboardName)),
         ];
     }
