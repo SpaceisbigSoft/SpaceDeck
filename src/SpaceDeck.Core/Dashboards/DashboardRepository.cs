@@ -366,6 +366,11 @@ public sealed class DashboardRepository
 
         leftOut = unread.Count;
         doc.DeviceKeys?.RemoveAll(k => k is null);
+        if (doc.LateDevices is { } late)
+        {
+            DropNulls(late);
+        }
+
         TakeBackUnread(doc, unread);
         TakeBackMonitor(doc);
         foreach (var tile in doc.Tiles)

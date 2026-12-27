@@ -23,18 +23,10 @@ public static class DeviceTiles
         ArgumentNullException.ThrowIfNull(all);
         ArgumentNullException.ThrowIfNull(cards);
         ArgumentNullException.ThrowIfNull(hidden);
-        var known = cards.Concat(hidden).SelectMany(c => c.AllSensorIds.Append(c.Key)).ToHashSet(StringComparer.Ordinal);
         List<TileSpec> tiles = [.. cards.Select(card =>
         {
-            // A choice for a sensor that isn't there now goes to every tile: nobody knows whose it is, and it does nothing on the others.
-            var its = card.AllSensorIds.ToHashSet(StringComparer.Ordinal);
-            List<string>? Own(List<string>? ids) => ids?.Where(id => its.Contains(id) || !known.Contains(id)).ToList() is { Count: > 0 } own ? own : null;
             var tile = New(card);
-            tile.Rows = Own(all.Rows);
-            tile.HiddenRows = Own(all.HiddenRows);
-            tile.Labels = all.Labels?.GetValueOrDefault(card.Key) is { } heading ? new(StringComparer.Ordinal) { [card.Key] = heading } : null;
-            tile.KindColours = all.KindColours is null ? null : new(all.KindColours, StringComparer.Ordinal);
-            tile.OneColour = all.OneColour;
+            TakeOver(tile, card, all);
             return tile;
         })];
 
@@ -52,6 +44,32 @@ public static class DeviceTiles
         }
 
         return tiles;
+    }
+
+    /// <summary>What <paramref name="all"/> has saved for this device, also for a reading of it that isn't there now.</summary>
+    private static void TakeOver(TileSpec tile, DeviceCard card, TileSpec all)
+    {
+        List<string>? Own(List<string>? ids) => ids?.Where(id => IsOf(card, id)).ToList() is { Count: > 0 } own ? own : null;
+        tile.Rows = Own(all.Rows);
+        tile.HiddenRows = Own(all.HiddenRows);
+        tile.Labels = all.Labels?.GetValueOrDefault(card.Key) is { } heading ? new(StringComparer.Ordinal) { [card.Key] = heading } : null;
+        TakeColours(tile, all);
+    }
+
+    private static void TakeColours(TileSpec tile, TileSpec from)
+    {
+        tile.KindColours = from.KindColours is null ? null : new(from.KindColours, StringComparer.Ordinal);
+        tile.OneColour = from.OneColour;
+    }
+
+    /// <summary>One of the card's readings, or of the same hardware: a sensor's id is its hardware's with two more parts.</summary>
+    private static bool IsOf(DeviceCard card, string id) =>
+        card.AllSensorIds.Contains(id) || (HardwareOf(id) is { Length: > 0 } hardware && card.AllSensorIds.Any(own => HardwareOf(own) == hardware));
+
+    private static string HardwareOf(string id)
+    {
+        var kind = id.LastIndexOf('/') is > 0 and var name ? id.LastIndexOf('/', name - 1) : -1;
+        return kind > 0 ? id[..kind] : "";
     }
 
     /// <summary>The first version's tile with all devices, also what "All devices" makes while no sensors are known.</summary>
@@ -88,7 +106,13 @@ public static class DeviceTiles
         doc.Tiles.InsertRange(at, tiles);
 
         // Also a hidden one that is gone at the moment: among its hidden rows is its key, and a sensor's id does no harm there.
-        Note(doc, [.. cards.Concat(hidden).Select(c => c.Key), .. all.HiddenRows ?? []]);
+        List<DeviceCard> known = [.. cards, .. hidden];
+        Note(doc, [.. known.Select(c => c.Key), .. all.HiddenRows ?? []]);
+        bool IsLate(string id) => !known.Exists(c => c.Key == id || IsOf(c, id));
+        if (new[] { all.Rows, all.HiddenRows, all.RowOrder, all.Labels?.Keys.ToList() }.Any(ids => ids?.Exists(IsLate) == true))
+        {
+            doc.LateDevices = all.Clone();
+        }
     }
 
     /// <summary>A tile for a device in the column that ends first, below everything there, in the colours of the dashboard's other device tiles.</summary>
@@ -110,7 +134,8 @@ public static class DeviceTiles
 
     /// <summary>
     /// The tiles for devices that this dashboard hasn't had yet: only on one with <see cref="DashboardDocument.DeviceKeys"/>,
-    /// where they are noted. The tiles still have to be added.
+    /// where they are noted. The tiles still have to be added, and to make room: one that had a place among the others before
+    /// (<see cref="DashboardDocument.LateDevices"/>) stands below the one it followed.
     /// </summary>
     /// <param name="cards">All devices there are, with their standard selection.</param>
     public static IReadOnlyList<TileSpec> Missing(DashboardDocument doc, IReadOnlyList<DeviceCard> cards)
@@ -126,11 +151,34 @@ public static class DeviceTiles
         List<TileSpec> tiles = [.. doc.Tiles];
         foreach (var card in cards.Where(c => !had.Contains(c.Key)))
         {
-            tiles.Add(TileFor(card, tiles));
+            var tile = TileFor(card, tiles);
+            if (doc.LateDevices is { } late)
+            {
+                TakeOver(tile, card, late);
+                tile.RowSpan = RowsFor(card, tile, CardWidth);
+                if (late.RowOrder?.IndexOf(card.Key) is >= 0 and var place)
+                {
+                    var before = late.RowOrder.Take(place).Reverse().Select(key => tiles.Find(t => t.Type == WidgetType.Devices && t.Hardware == key && t.Only is null)).FirstOrDefault(t => t is not null);
+                    (tile.Col, tile.Row) = before is null ? (0, tiles.Where(t => t.Type == WidgetType.Devices).Select(t => t.Row).DefaultIfEmpty(0).Min())
+                        : (Math.Min(before.Col, GridLayout.Columns - ColSpan), before.Row + before.RowSpan);
+                }
+            }
+
+            tiles.Add(tile);
         }
 
         Note(doc, cards.Select(c => c.Key));
         return tiles[doc.Tiles.Count..];
+    }
+
+    /// <summary>Notes the devices that have a tile, however they got it: removed they don't come back by themselves.</summary>
+    public static void NoteTiles(DashboardDocument doc)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        if (doc.DeviceKeys is { } had && doc.Tiles.Where(t => t.Type == WidgetType.Devices).Select(t => t.Hardware).OfType<string>().Except(had).ToList() is { Count: > 0 } keys)
+        {
+            Note(doc, keys);
+        }
     }
 
     /// <summary>How many rows of the grid a tile needs for its card.</summary>
@@ -149,8 +197,7 @@ public static class DeviceTiles
         (tile.Col, tile.Row) = column;
         if (tiles.FirstOrDefault(t => t.Type == WidgetType.Devices) is { } other)
         {
-            tile.KindColours = other.KindColours is null ? null : new(other.KindColours, StringComparer.Ordinal);
-            tile.OneColour = other.OneColour;
+            TakeColours(tile, other);
         }
 
         return tile;
