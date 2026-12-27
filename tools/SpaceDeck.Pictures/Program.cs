@@ -680,6 +680,14 @@ internal sealed class Job
             EditDevices(main, made);
             Guard("leaving edit mode", () => dashboards.IsEditing = false);
             Take(main, "1356-devices-memory-on-top", 1356, 985, Show, isWhole: true); // EditDevices moved it
+            Guard("edit mode again", () =>
+            {
+                dashboards.IsEditing = true;
+                Stage.Pump(300);
+            });
+            EditReadings(main, made);
+            Guard("leaving edit mode again", () => dashboards.IsEditing = false);
+            Take(main, "1356-devices-readings-moved", 1356, 985, Show, isWhole: true);
             TakeOwn("devices-own-window", 1356, 985, () => new DashboardWindow(new DashboardWindowState(), () => { }, made, () => dashboards.Dashboards, parts.Store));
         }
 
@@ -754,7 +762,58 @@ internal sealed class Job
         Take(main, "1356-devices-edit-memory-on-top", 1356, 985, () => { }, isWhole: true);
     }
 
-        /// <summary>The app's own sensors for the cards; internal there.</summary>
+        /// <summary>
+    /// While editing: a reading over another device's card, one whose corner is pulled, one over the free dashboard; and what comes of it.
+    /// By the methods the mouse's events call (ReadingDrag.cs), as the hidden window has no mouse.
+    /// </summary>
+    private void EditReadings(Stage main, DashboardDocumentViewModel made)
+    {
+        DashboardCanvas Canvas() => Tree.Of<DashboardCanvas>(main.Root).First(c => c.IsVisible);
+        DashboardGridPanel Grid() => Tree.Of<DashboardGridPanel>(Canvas()).First();
+        object? Call(string method, params object[] with) => typeof(DashboardCanvas).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(Canvas(), with);
+        ReadingHandle Handle(string hardware, string label) => Tree.Of<ReadingHandle>((DependencyObject)Call("HandlesOf", made.Tiles.First(t => t.Spec.Hardware == hardware))!).First(h =>
+        {
+            var entry = typeof(ReadingHandle).GetProperty("Entry", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(h)!;
+            return (string?)entry.GetType().GetProperty("Label", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!.GetValue(entry) == label;
+        });
+        Point On(ReadingHandle handle, double x, double y) => handle.TranslatePoint(new Point(handle.ActualWidth * x, handle.ActualHeight * y), Grid());
+        void Hold(ReadingHandle handle, Point to, bool onGrip)
+        {
+            var from = On(handle, onGrip ? 1 : 0.5, onGrip ? 1 : 0.5);
+            Call("PressReading", handle, from, onGrip);
+            Call("DragReadingTo", from + ((to - from) / 2));
+            Call("DragReadingTo", to);
+        }
+
+        void Drop(string what) => Guard(what, () =>
+        {
+            Call("DropReading");
+            Stage.Pump(200);
+        });
+
+        Take(main, "1356-devices-edit-reading-dragging", 1356, 985, () => Hold(Handle(MadeUpPc.Cpu, "Load"), On(Handle(MadeUpPc.Gpu, "Hot spot"), 0.2, 0.5), onGrip: false));
+        Drop("a reading on another device's card");
+        Take(main, "1356-devices-edit-reading-resizing", 1356, 985, () =>
+        {
+            var temperature = Handle(MadeUpPc.Cpu, "Temperature");
+            Hold(temperature, On(temperature, 1, 1) + new Vector(200, 90), onGrip: true);
+        });
+        Drop("a reading made larger");
+        Take(main, "1356-devices-edit-heading-dragging", 1356, 985, () => Hold(Handle(DeviceCards.BoardKey, "Voltages"), On(Handle(DeviceCards.BoardKey, "System"), 0.5, 0.1), onGrip: false));
+        Drop("a heading in front of another");
+        Take(main, "1356-devices-edit-reading-out", 1356, 985, () =>
+        {
+            var grid = Grid();
+            var bottom = made.Tiles.Max(t => t.Row + t.RowSpan);
+            Tree.Above<ScrollViewer>(grid).ScrollToEnd();
+            Stage.Pump(100);
+            Hold(Handle(DeviceCards.BoardKey, "System Fan #6"), new Point(5 * grid.ColumnPitch, (bottom + 0.5) * DashboardGridPanel.RowPitch), onGrip: false);
+        });
+        Drop("a reading of its own");
+        Take(main, "1356-devices-edit-readings-moved", 1356, 985, () => { }, isWhole: true);
+    }
+
+    /// <summary>The app's own sensors for the cards; internal there.</summary>
     private static IReadOnlyList<CardSensor> CardSensors(SensorStore store) =>
         (IReadOnlyList<CardSensor>)typeof(SensorStore).Assembly.GetType("SpaceDeck.App.Services.DeviceReadings", throwOnError: true)!
             .GetMethod("Of", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!.Invoke(null, [store])!;
@@ -1510,6 +1569,20 @@ internal static class Tree
                 yield return below;
             }
         }
+    }
+
+    public static T Above<T>(DependencyObject part)
+        where T : DependencyObject
+    {
+        for (var at = VisualTreeHelper.GetParent(part); at is not null; at = VisualTreeHelper.GetParent(at))
+        {
+            if (at is T wanted)
+            {
+                return wanted;
+            }
+        }
+
+        throw new InvalidOperationException($"{part.GetType().Name} isn't in a {typeof(T).Name}.");
     }
 
     /// <summary>Puts <paramref name="part"/> at the top of the list it is in, <paramref name="above"/> pixels below its edge, as far as the list scrolls.</summary>
