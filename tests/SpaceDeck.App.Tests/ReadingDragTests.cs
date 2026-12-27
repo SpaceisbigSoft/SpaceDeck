@@ -26,7 +26,7 @@ public sealed class ReadingDragTests
 
     private static ReadingDrop Drop(string id, double x, double y, CellRect? alone = null, string tile = "one")
     {
-        var drag = new ReadingDrag(tile, id, id[0] == '#', new Point(-500, -500), 1, alone);
+        var drag = new ReadingDrag(tile, id == "#cores" ? [id, "a", "b"] : [id], new Point(-500, -500), 1, alone);
         Assert.True(drag.Move(new Point(x, y), Scene));
         return drag.Drop;
     }
@@ -38,7 +38,7 @@ public sealed class ReadingDragTests
     [InlineData(0.5, 10, true)]
     public void AClick_IsNoDrag(double scale, double moved, bool isDrag)
     {
-        var drag = new ReadingDrag("one", "a", false, new Point(10, 190), scale);
+        var drag = new ReadingDrag("one", ["a"], new Point(10, 190), scale);
         Assert.Equal(isDrag, drag.Move(new Point(10 + moved, 190), Scene));
         Assert.Equal(isDrag, drag.IsStarted);
         drag.Move(new Point(100, 300), Scene);
@@ -57,7 +57,6 @@ public sealed class ReadingDragTests
     [InlineData("a", 250, 200, null)] // the free room of the line
     [InlineData("a", 100, 360, null)] // the free room below
     [InlineData("#cores", 100, 60, "wide")]
-    [InlineData("#cores", 100, 360, null)]
     public void OnItsCard_ItGoesBeforeOrBehindWhatIsThere(string id, double x, double y, string? before)
     {
         var drop = Drop(id, x, y);
@@ -73,8 +72,9 @@ public sealed class ReadingDragTests
     [InlineData("b", 100, 360)] // the last one to the end
     [InlineData("a", 700, 40)] // another kind of tile
     [InlineData("a", -5, 40)] // beside the dashboard
-    [InlineData("#cores", 500, 60)] // a heading on another card
-    [InlineData("#cores", 500, 500)] // or without a card
+    [InlineData("#cores", 20, 190)] // a section on its own readings
+    [InlineData("#cores", 100, 360)] // the last section to the end
+    [InlineData("#cores", 100, 130)] // behind what it stands behind
     public void NothingChanges(string id, double x, double y) => Assert.Equal(ReadingDrop.None, Drop(id, x, y));
 
     [Fact]
@@ -82,6 +82,20 @@ public sealed class ReadingDragTests
     {
         Assert.Equal(("two", "c"), (Drop("a", 400, 50).TileId, Drop("a", 400, 50).BeforeId));
         Assert.Equal(("two", null), (Drop("a", 400, 170).TileId, Drop("a", 400, 170).BeforeId));
+        Assert.Equal(("two", "c"), (Drop("#cores", 400, 50).TileId, Drop("#cores", 400, 50).BeforeId));
+        Assert.NotNull(Drop("#cores", 500, 500).Cells);
+    }
+
+    /// <summary>A card cut off by its tile: the line stays inside it.</summary>
+    [Fact]
+    public void TheMark_StaysOnTheCard()
+    {
+        var bounds = new Rect(0, 0, 332, 150);
+        var scene = Scene() with { Cards = [Scene().Cards[0] with { TileId = "cut", Bounds = bounds }] };
+        var drag = new ReadingDrag("one", ["x"], new Point(-500, -500));
+        drag.Move(new Point(100, 20), () => scene);
+        Assert.Equal(("cut", null), (drag.Drop.TileId, drag.Drop.BeforeId));
+        Assert.True(bounds.Contains(drag.Drop.Mark), $"{drag.Drop.Mark}");
     }
 
     [Fact]
@@ -115,8 +129,12 @@ public sealed class ReadingDragTests
         Assert.Equal(new CardSize(12, 1), At(30, 0));
         Assert.Equal(new CardSize(3, 0), At(-30, -500));
 
-        // Drawn beside its graph a reading is lower than a normal one: touching the corner doesn't make it small.
-        Assert.Null(Resize(12, CardItemLook.Beside).At(new Point(100, 100)));
+        // Drawn beside its graph a reading is lower than a normal one: large is as much further, and narrower alone isn't small.
+        var beside = Resize(12, CardItemLook.Beside);
+        Assert.Null(beside.At(new Point(100, 100)));
+        Assert.Null(beside.At(new Point(100, 150)));
+        Assert.Equal(new CardSize(12, 2), beside.At(new Point(100, 160)));
+        Assert.Equal(new CardSize(6, 1), beside.At(new Point(100 - (6 * unit), 100)));
         Assert.Equal(new CardSize(6, 2), Resize(6, CardItemLook.Large, new(6, 2)).At(new Point(100, 100)));
 
         // Twice the text, twice the way.
@@ -141,6 +159,10 @@ public sealed class ReadingDragTests
         Assert.Equal(new CardSize(12, 1), Resize(6, CardItemLook.Normal, units: 8, width: 240).Step(1, 0));
         Assert.Equal(new CardSize(6, 1), Resize(8, CardItemLook.Beside, new(12, 1), units: 8, width: 240).Step(-1, 0));
         Assert.Equal(new CardSize(12, 1), Resize(4, CardItemLook.Normal, units: 8, width: 240).At(new Point(400, 100)));
+
+        // Two thirds of a wide card stay that when only the height is changed here.
+        Assert.Equal(new CardSize(8, 2), Resize(8, CardItemLook.Beside, new(8, 1), units: 8, width: 240).Step(0, 1));
+        Assert.Equal(new CardSize(8, 2), Resize(8, CardItemLook.Beside, new(8, 1), units: 8, width: 240).At(new Point(100, 180)));
     }
 
     [Fact]

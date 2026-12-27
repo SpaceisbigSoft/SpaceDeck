@@ -53,6 +53,37 @@ public sealed partial class DashboardDocumentViewModel
         return SeparateReading(tile, id, col, row);
     }
 
+    /// <summary>Where a tile dropped at these cells really ends up: with a tile per device the tiles close up.</summary>
+    internal CellRect LandingOf(TileViewModel tile, CellRect target)
+    {
+        var specs = Document.Tiles.ToDictionary(t => t, t => t.Clone());
+        if (Document.DeviceKeys is null || !specs.TryGetValue(tile.Spec, out var moved))
+        {
+            return target;
+        }
+
+        (moved.Col, moved.Row, moved.ColSpan, moved.RowSpan) = (target.Col, target.Row, target.ColSpan, target.RowSpan);
+        Settle([.. specs.Values], moved);
+        return CellRect.Of(moved);
+    }
+
+    /// <summary>The same for the tile that <see cref="SeparateReading(TileViewModel, string, int, int)"/> would make; null = none.</summary>
+    internal CellRect? LandingOf(TileViewModel from, string id, int col, int row)
+    {
+        var specs = Document.Tiles.ToDictionary(t => t, t => t.Clone());
+        if (!specs.TryGetValue(from.Spec, out var source) || CardMoves.TakeOut(Sensors, source, id) is not { } made)
+        {
+            return null;
+        }
+
+        List<TileSpec> tiles = [.. specs.Values.Where(t => t != source || !CardMoves.IsEmpty(Sensors, source))];
+        var place = CardMoves.PlaceFor([.. tiles.Select(CellRect.Of)], col, row, made.ColSpan, made.RowSpan, ScreenGrid?.Columns ?? GridLayout.Columns);
+        (made.Col, made.Row, made.ColSpan) = (place.Col, place.Row, place.ColSpan);
+        tiles.Add(made);
+        Settle(tiles, made);
+        return CellRect.Of(made);
+    }
+
     /// <summary>The tile whose reading is shown with another size: where the tiles then lie must not get into the document.</summary>
     private TileViewModel? _sized;
 

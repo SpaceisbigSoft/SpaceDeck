@@ -192,6 +192,7 @@ public partial class DashboardCanvas : UserControl
             Watch(DataContext as DashboardDocumentViewModel);
         };
         ContextMenuOpening += OnContextMenuOpening;
+        PreviewKeyDown += (_, e) => e.Handled |= KeyWhileDragging(e.Key);
 
         // Fit to height: re-fit when the room changes (window resize, monitor/DPI/taskbar, global UI size) or the
         // content's height does (rows hidden/shown, sections edited, tiles or catalog changed, skin fonts). Value updates
@@ -207,6 +208,13 @@ public partial class DashboardCanvas : UserControl
         {
             FillMonitor();
             ScheduleFit();
+        };
+        Legend.SizeChanged += (_, e) =>
+        {
+            if (e.HeightChanged)
+            {
+                ScheduleFit();
+            }
         };
         Surface.SizeChanged += (_, e) =>
         {
@@ -225,6 +233,8 @@ public partial class DashboardCanvas : UserControl
         Unloaded += (_, _) =>
         {
             _fitTimer.Stop();
+            CancelReading();
+            HideNote();
             Watch(null);
         };
     }
@@ -397,14 +407,15 @@ public partial class DashboardCanvas : UserControl
         var width = Scroller.ActualWidth - margin.Left - margin.Right;
 
         // The whole control (hint row included), so showing the hint doesn't change the answer.
-        var room = ActualHeight - margin.Top - margin.Bottom - Legend.ActualHeight;
+        var room = ActualHeight - margin.Top - margin.Bottom;
         if (width <= 0 || room <= 0)
         {
             return; // not laid out yet, or hidden; Loaded/SizeChanged fit again later
         }
 
         Surface.Measure(new Size(width, double.PositiveInfinity));
-        var content = Surface.DesiredSize.Height + (_panel?.RoomTaken ?? 0); // as if none were taken: the answer stays the same
+        Legend.Measure(new Size(width, double.PositiveInfinity)); // drawn at the same scale
+        var content = Legend.DesiredSize.Height + Surface.DesiredSize.Height + (_panel?.RoomTaken ?? 0); // as if none were taken: the answer stays the same
 
         // That probe left Surface measured for the probe size; re-measure it for real in the next layout pass.
         ScaleHost.InvalidateMeasure();
@@ -764,7 +775,7 @@ public partial class DashboardCanvas : UserControl
             SetBacking(_container, isOn: true);
         }
 
-        ShowGhost(_target);
+        ShowTarget();
         element.CaptureMouse();
         e.Handled = true;
     }
@@ -801,7 +812,7 @@ public partial class DashboardCanvas : UserControl
             _tile.RowSpan = _target.RowSpan;
         }
 
-        ShowGhost(_target);
+        ShowTarget();
     }
 
     private void Drag_MouseUp(object sender, MouseButtonEventArgs e)
@@ -872,12 +883,21 @@ public partial class DashboardCanvas : UserControl
             return;
         }
 
-        tile.ClearValue(Panel.BackgroundProperty);
+        if (tile.Children.OfType<Border>().FirstOrDefault(b => b.Name == BackingName) is { } old)
+        {
+            tile.Children.Remove(old);
+        }
+
         if (isOn && SkinManager.NewLook)
         {
-            tile.SetResourceReference(Panel.BackgroundProperty, "Skin.Background");
+            var backing = new Border { Name = BackingName, Margin = new Thickness(-OutlineMargin), IsHitTestVisible = false }; // as far as the outline
+            backing.SetResourceReference(Border.BackgroundProperty, "Skin.Background");
+            tile.Children.Insert(0, backing);
         }
     }
+
+    /// <summary>The place where the dragged tile ends up.</summary>
+    private void ShowTarget() => ShowGhost(_tile is { } tile && Document is { } dashboard ? dashboard.LandingOf(tile, _target) : _target);
 
     private void ShowGhost(CellRect cells)
     {
@@ -902,6 +922,8 @@ public partial class DashboardCanvas : UserControl
         Ghost.Height = bounds.Height;
         Ghost.Visibility = Visibility.Visible;
     }
+
+    private const string BackingName = "Backing";
 
     /// <summary>How far the new look's outline lies outside a tile (the margin of "NewEditChrome").</summary>
     private const double OutlineMargin = 5;
@@ -958,9 +980,31 @@ public partial class DashboardCanvas : UserControl
             Panel.SetZIndex(container, isChosen ? ChosenZIndex : 0);
         }
 
+        if (isChosen)
+        {
+            NumberTiles();
+        }
+
         if (isChosen && InputManager.Current.MostRecentInputDevice is KeyboardDevice)
         {
             ScrollTo(container);
+        }
+    }
+
+    /// <summary>
+    /// Tab goes by what lies on top, and the chosen tile lies over all others: Tab would never get past it. With numbers it goes on
+    /// to the next one.
+    /// </summary>
+    private void NumberTiles()
+    {
+        KeyboardNavigation.SetTabNavigation(TilesHost, KeyboardNavigationMode.Local);
+        for (var i = 0; i < TilesHost.Items.Count; i++)
+        {
+            if (TilesHost.ItemContainerGenerator.ContainerFromIndex(i) is { } container)
+            {
+                KeyboardNavigation.SetTabNavigation(container, KeyboardNavigationMode.Local);
+                KeyboardNavigation.SetTabIndex(container, i);
+            }
         }
     }
 
@@ -970,13 +1014,7 @@ public partial class DashboardCanvas : UserControl
 
     private void NewChrome_KeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && _drag != DragKind.None)
-        {
-            EndDrag(commit: false);
-            e.Handled = true;
-        }
-
-        if (sender is not FrameworkElement { DataContext: TileViewModel tile } || Document is not { } dashboard || _drag != DragKind.None || e.Handled)
+        if (sender is not FrameworkElement { DataContext: TileViewModel tile } || Document is not { } dashboard || _drag != DragKind.None)
         {
             return;
         }

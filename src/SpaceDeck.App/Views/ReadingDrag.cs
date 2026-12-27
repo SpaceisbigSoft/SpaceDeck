@@ -29,12 +29,13 @@ internal sealed record ReadingDrop(string? TileId, string? BeforeId, Rect Mark, 
     public static readonly ReadingDrop None = new(null, null, Rect.Empty);
 }
 
-/// <summary>A drag of one reading or heading: positions in, the drop out. Knows nothing of windows or of what is saved.</summary>
-/// <param name="id">The sensor's id or the heading's key.</param>
+/// <summary>A drag of one reading, or of a heading with its section: positions in, the drop out. Knows nothing of windows or of what is saved.</summary>
+/// <param name="ids">What moves: a sensor's id; or a heading's key and the readings below it.</param>
 /// <param name="start">Where the button went down, in the grid's coordinates.</param>
 /// <param name="scale">How large the grid is drawn: the pointer has to move as far at any size.</param>
 /// <param name="alone">The place of the card when this is all it shows: then the whole tile moves, and it isn't in its own way.</param>
-internal sealed class ReadingDrag(string tileId, string id, bool isHeading, Point start, double scale = 1, CellRect? alone = null)
+/// <param name="rows">The height of a tile of its own.</param>
+internal sealed class ReadingDrag(string tileId, IReadOnlyList<string> ids, Point start, double scale = 1, CellRect? alone = null, int rows = 4)
 {
     /// <summary>A click is no drag.</summary>
     public const double Threshold = 5;
@@ -62,10 +63,10 @@ internal sealed class ReadingDrag(string tileId, string id, bool isHeading, Poin
     {
         if (scene.Cards.FirstOrDefault(c => c.Bounds.Contains(at)) is { } card)
         {
-            return isHeading && card.TileId != tileId ? ReadingDrop.None : OnCard(at, card); // a heading belongs to its card
+            return OnCard(at, card);
         }
 
-        if (isHeading || !scene.Room.Contains(at))
+        if (!scene.Room.Contains(at))
         {
             return ReadingDrop.None;
         }
@@ -77,7 +78,7 @@ internal sealed class ReadingDrag(string tileId, string id, bool isHeading, Poin
             return ReadingDrop.None; // on a tile that takes no readings
         }
 
-        var (colSpan, rowSpan) = alone is { } its ? (its.ColSpan, its.RowSpan) : (DeviceTiles.ColSpan, TileSpec.MinimumSize(WidgetType.Devices).RowSpan);
+        var (colSpan, rowSpan) = alone is { } its ? (its.ColSpan, its.RowSpan) : (DeviceTiles.ColSpan, rows);
         var cells = CardMoves.PlaceFor(taken, col, row, colSpan, rowSpan, scene.Columns);
         return cells == alone ? ReadingDrop.None : new ReadingDrop(null, null, Rect.Empty, cells, (col, row));
     }
@@ -86,15 +87,16 @@ internal sealed class ReadingDrag(string tileId, string id, bool isHeading, Poin
     {
         var items = card.Items;
         var on = items.FirstOrDefault(i => IsOn(at, i, items));
-        if (on is not null && on.Id == id && card.TileId == tileId)
+        bool IsMoving(ReadingSpot item) => card.TileId == tileId && ids.Contains(item.Id);
+        if (on is not null && IsMoving(on))
         {
             return ReadingDrop.None;
         }
 
         var isAfter = on is null || (on.IsWide ? at.Y >= on.Bounds.Top + (on.Bounds.Height / 2) : at.X >= on.Bounds.Left + (on.Bounds.Width / 2));
         var place = on is null ? items.Count : items.ToList().IndexOf(on) + (isAfter ? 1 : 0);
-        var before = items.Skip(place).FirstOrDefault(i => i.Id != id || card.TileId != tileId)?.Id;
-        if (card.TileId == tileId && items.ToList().FindIndex(i => i.Id == id) is >= 0 and var now && items.ElementAtOrDefault(now + 1)?.Id == before)
+        var before = items.Skip(place).FirstOrDefault(i => !IsMoving(i))?.Id;
+        if (items.ToList().FindLastIndex(IsMoving) is >= 0 and var last && items.ElementAtOrDefault(last + 1)?.Id == before)
         {
             return ReadingDrop.None; // it stands there now
         }
@@ -109,7 +111,16 @@ internal sealed class ReadingDrag(string tileId, string id, bool isHeading, Poin
         return at.X >= item.Bounds.Left - (CardFlow.Gap / 2) && at.X < item.Bounds.Right + (CardFlow.Gap / 2) && at.Y >= item.Bounds.Top && at.Y < bottom;
     }
 
-    private static Rect MarkAt(CardSpot card, ReadingSpot? item, bool isAfter) =>
+    /// <summary>Of a card that is cut off by its tile no more is marked than is seen.</summary>
+    private static Rect MarkAt(CardSpot card, ReadingSpot? item, bool isAfter)
+    {
+        var mark = LineAt(card, item, isAfter);
+        var (top, bottom) = (Math.Max(mark.Top, card.Bounds.Top), Math.Min(mark.Bottom, card.Bounds.Bottom));
+        return bottom > top ? new Rect(mark.Left, top, mark.Width, bottom - top)
+            : new Rect(card.Bounds.Left, mark.Top < card.Bounds.Top ? card.Bounds.Top : card.Bounds.Bottom - MarkSize, card.Bounds.Width, MarkSize);
+    }
+
+    private static Rect LineAt(CardSpot card, ReadingSpot? item, bool isAfter) =>
         item is null ? new Rect(card.Bounds.Left, card.Bounds.Top, card.Bounds.Width, MarkSize)
         : item.IsWide ? new Rect(item.Bounds.Left, (isAfter ? item.Bounds.Bottom : item.Bounds.Top) - (MarkSize / 2), item.Bounds.Width, MarkSize)
         : new Rect((isAfter ? item.Bounds.Right + (CardFlow.Gap / 2) : item.Bounds.Left - (CardFlow.Gap / 2)) - (MarkSize / 2), item.Bounds.Top, MarkSize, item.Bounds.Height);
@@ -118,10 +129,9 @@ internal sealed class ReadingDrag(string tileId, string id, bool isHeading, Poin
 /// <summary>The size of one reading while its corner is dragged, or by the arrow keys: steps only, from the size it is shown with.</summary>
 internal sealed class ReadingResize
 {
-    private static readonly double[] Heights = [CardFlow.SmallHeight, CardFlow.NormalHeight, CardFlow.LargeHeight];
-
     private readonly CardSize? _own;
     private readonly CardSize _shown;
+    private readonly bool _isBeside;
     private readonly int _units;
     private readonly double _unitWidth;
     private readonly double _textScale;
@@ -134,6 +144,7 @@ internal sealed class ReadingResize
     {
         (_own, _units, _textScale, _start) = (cell.Item.Size, units, textScale, start);
         _unitWidth = Math.Max(1, (cardWidth + CardFlow.Gap) / units);
+        _isBeside = cell.Look == CardItemLook.Beside;
         _shown = new CardSize(
             cell.Units >= units ? CardFlow.Units : Widths.MinBy(w => Math.Abs(w - cell.Units)),
             cell.Look switch { CardItemLook.Small => 0, CardItemLook.Large => 2, _ => 1 });
@@ -146,8 +157,12 @@ internal sealed class ReadingResize
     public CardSize? At(Point at)
     {
         var units = Shown(_shown.Units) + ((at.X - _start.X) / _unitWidth);
-        var height = Heights[_shown.Step] + ((at.Y - _start.Y) / _textScale);
-        return Chosen(new CardSize(Widths.MinBy(w => Math.Abs(Shown(w) - units)), Enumerable.Range(0, Heights.Length).MinBy(s => Math.Abs(Heights[s] - height))));
+        var width = Widths.MinBy(w => Math.Abs(Shown(w) - units));
+
+        // Wide, with its graph beside it, a normal one is lower; made narrower the graph goes below again.
+        double[] heights = [CardFlow.SmallHeight, _isBeside && width == _shown.Units ? CardFlow.BesideHeight : CardFlow.NormalHeight, CardFlow.LargeHeight];
+        var height = heights[_shown.Step] + ((at.Y - _start.Y) / _textScale);
+        return Chosen(new CardSize(width, Enumerable.Range(0, heights.Length).MinBy(s => Math.Abs(heights[s] - height))));
     }
 
     /// <summary>One step wider or narrower, higher or lower.</summary>
@@ -165,7 +180,8 @@ internal sealed class ReadingResize
         return string.Create(CultureInfo.CurrentCulture, $"{name}: {Math.Round(100.0 * Shown(its.Units) / _units):0} % wide, {height}");
     }
 
-    private CardSize? Chosen(CardSize size) => size == _shown ? _own : size;
+    /// <summary>Another height alone keeps the width that was saved, also one that a narrow card can't show.</summary>
+    private CardSize? Chosen(CardSize size) => size == _shown ? _own : size.Units == _shown.Units && _own is { } own ? size with { Units = own.Units } : size;
 
     private int Shown(int units) => Math.Min(units, _units);
 }

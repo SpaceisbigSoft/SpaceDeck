@@ -208,6 +208,41 @@ public sealed partial class DevicesTileTests
     });
 
     [Fact]
+    public void AHeading_TakesItsSectionToAnotherCard_AndOntoTheFreeDashboard() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        var (start, steps) = (pc.Saved, pc.Dashboards.UndoText);
+        Edit(pc, e =>
+        {
+            var gpu = Labels(pc.Of(Gpu));
+            var handle = e.Handle(DeviceCards.BoardKey, "Voltages");
+            var items = e.Canvas.HandlesOf(pc.Tile(DeviceCards.BoardKey))!.Items!;
+            e.Hold(handle, e.On(Gpu, gpu[0], 0.2));
+            Assert.Equal(["#voltages", .. pc.Of(DeviceCards.BoardKey).Entries.Where(x => x.Label is "+12V" or "+5V").Select(x => x.Id)],
+                pc.Of(DeviceCards.BoardKey).Entries.Where(x => items.ElementOf(x.Id)!.Opacity < 1).Select(x => x.Id)); // all of it is faint
+            e.Canvas.DropReading();
+            WpfApp.Settle();
+            Assert.Equal(gpu.Length + 3, pc.Of(Gpu).Entries.Count);
+            Assert.Equal("Voltages", pc.Of(Gpu).Entries[0].Label);
+            Assert.DoesNotContain("Voltages", Labels(pc.Of(DeviceCards.BoardKey)));
+            pc.Dashboards.UndoCommand.Execute(null);
+            Assert.Equal(start, pc.Saved);
+
+            var row = e.BottomRow;
+            e.Drag(e.Handle(DeviceCards.BoardKey, "Voltages"), e.FreeCell(1, row));
+            var made = Assert.Single(pc.Dashboard.Tiles, t => t.Spec.Only is not null);
+            Assert.Equal(("Voltages", 2), (made.Devices!.Title, made.Devices.Entries.Count));
+
+            // Its own arrow key: past the whole section above.
+            e.Canvas.ReadingKey(e.Handle(DeviceCards.BoardKey, "Fans and pump"), Key.Up, ModifierKeys.None);
+            Assert.Equal("Fans and pump", Labels(pc.Of(DeviceCards.BoardKey))[0]);
+            pc.Dashboards.UndoCommand.Execute(null);
+            pc.Dashboards.UndoCommand.Execute(null);
+            Assert.Equal((start, steps), (pc.Saved, pc.Dashboards.UndoText));
+        });
+    });
+
+    [Fact]
     public void TheCorner_ResizesInSteps_LiveAndAsOneStep() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(IntelPc());
@@ -256,6 +291,7 @@ public sealed partial class DevicesTileTests
     [InlineData("sensors gone")]
     [InlineData("undo")]
     [InlineData("done")]
+    [InlineData("gone")]
     [InlineData("other dashboard")]
     public void ADragThatIsBrokenOff_LeavesEverythingAsItWas(string how) => WpfApp.Run(true, () =>
     {
@@ -278,7 +314,9 @@ public sealed partial class DevicesTileTests
                 switch (how)
                 {
                     case "escape":
-                        Assert.True(e.Canvas.ReadingKey(handle, Key.Escape, ModifierKeys.None));
+                        Assert.True(e.Canvas.KeyWhileDragging(Key.Tab)); // the focus stays
+                        var elsewhere = All<Button>(e.Canvas).First(b => b.Name == "Surface" && b.DataContext != pc.Tile(Cpu));
+                        elsewhere.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(elsewhere)!, 0, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
                         break;
                     case "capture":
                         handle.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.LostMouseCaptureEvent });
@@ -292,6 +330,9 @@ public sealed partial class DevicesTileTests
                     case "undo":
                         pc.Dashboards.UndoCommand.Execute(null);
                         (saved, places) = (pc.Saved, Places());
+                        break;
+                    case "gone":
+                        e.Canvas.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent)); // another page
                         break;
                     case "done":
                         pc.Dashboards.IsEditing = false;
@@ -331,8 +372,14 @@ public sealed partial class DevicesTileTests
             Assert.IsType<ReadingHandle>(Hit(e.On(Cpu, "Temperature")));
             surface.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
             Assert.Equal(Visibility.Visible, e.Part<Border>("DropPlace").Visibility);
+            e.Canvas.UpdateLayout();
+            var backing = Assert.Single(All<Border>(e.Canvas), b => b.Name == "Backing");
+            Assert.Equal((pc.Tile(Cpu), surface.ActualWidth, surface.ActualHeight), (backing.DataContext, backing.ActualWidth, backing.ActualHeight)); // as far as its frame
+            Assert.True(e.Canvas.ReadingKey(e.Handle(Cpu, "Load"), Key.Right, ModifierKeys.None)); // no reading moves meanwhile
+            Assert.False(pc.Dashboard.HasUnsavedNudges);
             surface.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(surface)!, 0, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
             Assert.Equal(Visibility.Collapsed, e.Part<Border>("DropPlace").Visibility);
+            Assert.DoesNotContain(All<Border>(e.Canvas), b => b.Name == "Backing");
             Assert.Equal(saved, pc.Saved);
 
             DependencyObject? Hit(Point at)
@@ -357,6 +404,13 @@ public sealed partial class DevicesTileTests
         {
             e.Hold(e.Handle(Cpu, "Load"), e.On(Gpu, "Temperature"));
             pc.Read();
+            Assert.True(e.Canvas.IsReadingHeld);
+
+            // Nor is a card that looks for its rows again, also when it finds one more; the drop still goes where the mark is.
+            pc.Change(Chip + "/fan/system-fan-#3", 700);
+            pc.AMinuteLater();
+            pc.AMinuteLater();
+            Assert.Contains("System Fan #3", Labels(pc.Of(DeviceCards.BoardKey)));
             Assert.True(e.Canvas.IsReadingHeld);
             e.Canvas.DropReading();
             Assert.Contains(pc.Of(Gpu).Entries, x => x.Id.StartsWith(Cpu, StringComparison.Ordinal));
@@ -422,6 +476,42 @@ public sealed partial class DevicesTileTests
         });
     });
 
+    /// <summary>The chosen tile lies over the others, which used to make it the last one for Tab.</summary>
+    [Fact]
+    public void Tab_GoesOnToTheNextTile() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        Edit(pc, e =>
+        {
+            foreach (var (tile, next) in pc.Dashboard.Tiles.Zip(pc.Dashboard.Tiles.Skip(1)))
+            {
+                Assert.True(All<Button>(e.Canvas).First(b => b.Name == "Surface" && b.DataContext == tile).Focus());
+                e.Canvas.UpdateLayout();
+                Assert.True(All<Button>(e.Canvas).Last(b => b.Content as string == "Remove tile" && b.DataContext == tile).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
+                Assert.Same(next, ((FrameworkElement)Keyboard.FocusedElement).DataContext);
+            }
+        });
+    });
+
+    /// <summary>In the first row there is no room above a tile, and below is the next card's title.</summary>
+    [Fact]
+    public void TheButtonsOfTheChosenTile_CoverNoOtherCard() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        Edit(pc, e =>
+        {
+            var surface = All<Button>(e.Canvas).First(b => b.Name == "Surface" && b.DataContext == pc.Tile(Gpu));
+            surface.Focus();
+            e.Canvas.UpdateLayout();
+            var row = Assert.Single(All<Grid>(e.Canvas), g => g is { Name: "ToolRow", IsVisible: true });
+            var (tools, tile) = (new Rect(row.TranslatePoint(default, surface), row.RenderSize), new Rect(surface.RenderSize));
+            Assert.True(tile.Contains(tools), $"{tools} in {tile}");
+            Assert.True(tools.Right < tile.Right - 24 || tools.Bottom < tile.Bottom - 24, $"{tools} over the corner of {tile}");
+            var last = e.Canvas.HandlesOf(pc.Tile(Gpu))!.HandleOf(pc.Of(Gpu).Entries[^1].Id)!;
+            Assert.True(tools.Top >= last.TranslatePoint(new Point(0, last.ActualHeight), surface).Y - 1, $"{tools} over a reading");
+        });
+    });
+
     /// <summary>Outside edit mode there is nothing to drag with, nor in the dashboard's own window, which can't be edited; other tiles have no handles.</summary>
     [Fact]
     public void WithoutEditing_NothingMoves() => WpfApp.Run(true, () =>
@@ -476,6 +566,64 @@ public sealed partial class DevicesTileTests
             e.Drag(e.Handle(Cpu, "Load"), e.FreeCell(pc.Tile(Cpu).Col + 1, 7)); // below the tile, where cores would go on
             Assert.Equal(count + 1, pc.Dashboard.Tiles.Count);
             Assert.Equal(5, pc.Tile(Cpu).RowSpan);
+        });
+    });
+
+    /// <summary>The card itself gets no wheel while editing: its handles scroll it, and near its edge a drag does.</summary>
+    [Fact]
+    public void ACutOffCard_ScrollsWhileEditing() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        Edit(pc, e =>
+        {
+            var tile = pc.Tile(Cpu);
+            pc.Dashboard.CommitLayout(tile, tile.Cells with { RowSpan = 5 });
+            WpfApp.Settle();
+            var handle = e.Handle(Cpu, "Load");
+            var scroller = e.Canvas.HandlesOf(tile)!.Scroller!;
+            bool Wheel(int delta)
+            {
+                var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, delta) { RoutedEvent = UIElement.MouseWheelEvent };
+                handle.RaiseEvent(wheel);
+                e.Canvas.UpdateLayout();
+                return wheel.Handled && scroller.VerticalOffset > 0;
+            }
+
+            Assert.True(Wheel(-120));
+            Assert.Equal(e.On(handle).Y, e.Canvas.HandlesOf(tile)!.Items!.ElementOf(handle.Entry.Id)!.TranslatePoint(new Point(0, handle.ActualHeight / 2), e.Grid).Y, 0.5); // it goes along
+            for (var i = 0; i < 100; i++)
+            {
+                Wheel(-120);
+            }
+
+            Assert.Equal(scroller.ScrollableHeight, scroller.VerticalOffset, 0.5);
+            Assert.False(e.Canvas.HandlesOf(tile)!.ScrollBy(48)); // then the page
+            Assert.True(e.Canvas.ScrollCardAt(new Point(100, 10)));
+            Assert.False(e.Canvas.ScrollCardAt(new Point(100, 120)));
+            Assert.False(e.Canvas.ScrollCardAt(e.On(Gpu, "Temperature")));
+        });
+    });
+
+    /// <summary>The colors above the tiles are drawn at the same scale as they are: exactly as large as fits, with no need to scroll.</summary>
+    [Fact]
+    public void FitToHeight_CountsTheLegendAtItsScale() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        WpfApp.Show(() =>
+        {
+            var canvas = new DashboardCanvas { DataContext = pc.Dashboard, IsEditable = false };
+            canvas.SetContentSize(true, 1);
+            return canvas;
+        }, 1090, 760, view =>
+        {
+            var canvas = (DashboardCanvas)view;
+            canvas.SetContentSize(true, 1);
+            canvas.UpdateLayout();
+            var scroller = (ScrollViewer)canvas.FindName("Scroller");
+            Assert.InRange(canvas.EffectiveScale, 0.71, 0.99);
+            Assert.True(scroller.ScrollableHeight < 1, $"{canvas.EffectiveScale}: {scroller.ScrollableHeight}");
+            var free = scroller.ViewportHeight - ((FrameworkElement)scroller.Content).DesiredSize.Height;
+            Assert.InRange(free, 0, 8);
         });
     });
 

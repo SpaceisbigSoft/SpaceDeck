@@ -28,10 +28,16 @@ public partial class DashboardCanvas
     private DispatcherTimer? _noteTimer;
 
     /// <summary>What is going on with one reading, from the button going down until it is let go.</summary>
-    /// <param name="Watched">The cards that are there: when one of them changes by itself, nothing is where it was.</param>
-    private sealed record ReadingAction(TileViewModel Tile, DeviceCardEntry Entry, FrameworkElement? Drawn, DashboardDocumentViewModel Dashboard, IReadOnlyList<DevicesTile> Watched, ReadingDrag? Drag, ReadingResize? Resize)
+    /// <param name="Watched">The cards that are there: one of them can change by itself.</param>
+    private sealed record ReadingAction(TileViewModel Tile, DeviceCardEntry Entry, IReadOnlyList<FrameworkElement> Drawn, DashboardDocumentViewModel Dashboard, IReadOnlyList<DevicesTile> Watched, ReadingDrag? Drag, ReadingResize? Resize)
     {
         public CardSize? Size { get; set; } = Entry.Item.Size;
+
+        /// <summary>Where a tile of its own would end up when dropped as the drop says.</summary>
+        public (ReadingDrop Drop, CellRect? Cells)? Landing { get; set; }
+
+        /// <summary>It is all that its card shows.</summary>
+        public bool IsAlone { get; init; }
 
         /// <summary>A preview of its own draws the card anew too.</summary>
         public bool IsPreviewing { get; set; }
@@ -56,10 +62,13 @@ public partial class DashboardCanvas
 
         HideNote();
         dashboard.SaveNudges(); // what the arrow keys did is a step of its own
+        var moving = SectionOf(items.Plan.Cells, handle.Entry.Id);
+        var isAlone = moving.Count == items.Plan.Cells.Count;
         var (drag, resize) = onGrip
             ? ((ReadingDrag?)null, new ReadingResize(cell, items.Plan.Units, items.ActualWidth, ReadingBox.SkinScale, at))
-            : (new ReadingDrag(tile.Id, handle.Entry.Id, handle.IsHeading, at, _scale, devices.Entries.Count == 1 ? tile.Cells : null), null);
-        _reading = new ReadingAction(tile, handle.Entry, items.ElementOf(handle.Entry.Id), dashboard, [.. dashboard.Tiles.Select(t => t.Devices).OfType<DevicesTile>()], drag, resize);
+            : (new ReadingDrag(tile.Id, [.. moving.Select(c => c.Item.Id)], at, _scale, isAlone ? tile.Cells : null, RowsFor(moving)), null);
+        _reading = new ReadingAction(tile, handle.Entry, [.. moving.Select(c => items.ElementOf(c.Item.Id)).OfType<FrameworkElement>()], dashboard,
+            [.. dashboard.Tiles.Select(t => t.Devices).OfType<DevicesTile>()], drag, resize) { IsAlone = isAlone };
         foreach (var card in _reading.Watched)
         {
             card.Changed += OnCardChanged;
@@ -69,14 +78,48 @@ public partial class DashboardCanvas
         return true;
     }
 
+    /// <summary>A reading, or a heading with what stands below it up to the next heading.</summary>
+    private static IReadOnlyList<CardCell> SectionOf(IReadOnlyList<CardCell> cells, string id)
+    {
+        var from = cells.TakeWhile(c => c.Item.Id != id).Count();
+        return from == cells.Count ? [] : [cells[from], .. cells[from].Item.IsHeading ? cells.Skip(from + 1).TakeWhile(c => !c.Item.IsHeading) : []];
+    }
+
+    /// <summary>How high a tile of their own is: its heading is the card's.</summary>
+    private static int RowsFor(IReadOnlyList<CardCell> moving)
+    {
+        List<CardItem> items = [.. moving.Where(c => !c.Item.IsHeading).Select(c => moving.Count == 1 ? c.Item with { Size = null, IsCore = false } : c.Item)];
+        var height = DeviceTiles.HeadHeight + CardFlow.Place(items).Height + DeviceTiles.FootHeight;
+        return Math.Max(TileSpec.MinimumSize(WidgetType.Devices).RowSpan, (int)Math.Ceiling((height + GridLayout.GapPx) / GridLayout.RowPitchPx));
+    }
+
     internal void DragReading(MouseEventArgs e)
     {
         if (_reading is { Drag.IsStarted: true } or { Resize: not null })
         {
-            AutoScroll(e);
+            if (_reading.Drag is null || !ScrollCardAt(PointOnGrid(e)))
+            {
+                AutoScroll(e);
+            }
+
+            UpdateLayout(); // what is under the pointer now
         }
 
         DragReadingTo(PointOnGrid(e));
+    }
+
+    /// <summary>Near the upper or lower edge of a card that is higher than its tile the card scrolls, as far as it goes.</summary>
+    /// <param name="at">In the grid's coordinates.</param>
+    internal bool ScrollCardAt(Point at)
+    {
+        const double Margin = 24;
+        if (Document?.Tiles.FirstOrDefault(t => t.Devices is not null && _panel!.CellBounds(t.Cells).Contains(at)) is not { } tile || HandlesOf(tile) is not { Scroller: not null } handles)
+        {
+            return false;
+        }
+
+        var bounds = handles.TransformToVisual(_panel).TransformBounds(handles.Viewport);
+        return at.Y < bounds.Top + Margin ? handles.ScrollBy(-AutoScrollStep) : at.Y > bounds.Bottom - Margin && handles.ScrollBy(AutoScrollStep);
     }
 
     /// <summary>The pointer moved, with the button down.</summary>
@@ -103,8 +146,12 @@ public partial class DashboardCanvas
         }
         else if (reading.Drag!.Move(at, Scene))
         {
-            reading.Drawn?.SetCurrentValue(OpacityProperty, FaintOpacity);
-            ShowDrop(reading.Drag.Drop, reading.Tile);
+            foreach (var drawn in reading.Drawn)
+            {
+                drawn.SetCurrentValue(OpacityProperty, FaintOpacity);
+            }
+
+            ShowDrop(reading.Drag.Drop, reading);
             ShowNote(reading.Entry.Label, at);
         }
     }
@@ -131,10 +178,14 @@ public partial class DashboardCanvas
         var drop = reading.Drag!.Drop;
         if (drop.Cells is { } cells)
         {
-            // By itself on its tile it is the tile that moves, to exactly these cells; a new tile looks for its place from the pointer on.
-            var alone = tile.Devices!.Entries.Count == 1;
-            var (col, row) = alone ? (cells.Col, cells.Row) : drop.Pointer;
-            FocusReading(dashboard.SeparateReading(tile, id, col, row) ?? tile, id);
+            if (reading.IsAlone)
+            {
+                dashboard.CommitLayout(tile, cells);
+            }
+            else if (dashboard.SeparateReading(tile, id, drop.Pointer.Col, drop.Pointer.Row) is { } made)
+            {
+                FocusReading(made, id);
+            }
         }
         else if (drop.TileId == tile.Id)
         {
@@ -164,7 +215,11 @@ public partial class DashboardCanvas
         }
 
         reading.Dashboard.Tiles.CollectionChanged -= OnTilesChanged;
-        reading.Drawn?.ClearValue(OpacityProperty);
+        foreach (var drawn in reading.Drawn)
+        {
+            drawn.ClearValue(OpacityProperty);
+        }
+
         ReadingMark.Visibility = Visibility.Collapsed;
         ReadingCard.Visibility = Visibility.Collapsed;
         DropPlace.Visibility = Visibility.Collapsed;
@@ -183,9 +238,10 @@ public partial class DashboardCanvas
         return reading;
     }
 
+    /// <summary>A card looks for its rows again now and then, mostly with nothing new: the drag goes on while what is dragged is still there.</summary>
     private void OnCardChanged()
     {
-        if (_reading is { IsPreviewing: false })
+        if (_reading is { IsPreviewing: false } reading && !reading.Tile.Devices!.Entries.Any(e => e.Id == reading.Entry.Id))
         {
             CancelReading();
         }
@@ -216,11 +272,17 @@ public partial class DashboardCanvas
     }
 
     /// <summary>Marks where it goes: a line on the card, round another device's card a frame, or the place of a new tile.</summary>
-    private void ShowDrop(ReadingDrop drop, TileViewModel from)
+    private void ShowDrop(ReadingDrop drop, ReadingAction reading)
     {
+        var from = reading.Tile;
         if (drop.Cells is { } cells)
         {
-            ShowGhost(cells);
+            if (reading.Landing?.Drop != drop)
+            {
+                reading.Landing = (drop, reading.IsAlone ? reading.Dashboard.LandingOf(from, cells) : reading.Dashboard.LandingOf(from, reading.Entry.Id, drop.Pointer.Col, drop.Pointer.Row));
+            }
+
+            ShowGhost(reading.Landing?.Cells ?? cells);
         }
         else
         {
@@ -267,17 +329,32 @@ public partial class DashboardCanvas
 
     // ── The keyboard. ──
 
+    /// <summary>
+    /// While something is dragged, whatever has the focus: Escape lets go of it, and no other key moves the focus or changes a tile.
+    /// True = the key was for the drag.
+    /// </summary>
+    internal bool KeyWhileDragging(Key key)
+    {
+        if (_reading is null && _drag == DragKind.None)
+        {
+            return false;
+        }
+
+        if (key == Key.Escape)
+        {
+            CancelReading();
+            EndDrag(commit: false);
+        }
+
+        return key is Key.Escape or Key.Tab or Key.Left or Key.Right or Key.Up or Key.Down or Key.Enter or Key.Space or Key.Delete;
+    }
+
     /// <summary>A key on the chosen reading. True = it was for it.</summary>
     internal bool ReadingKey(ReadingHandle handle, Key key, ModifierKeys modifiers)
     {
-        if (_reading is not null)
+        if (KeyWhileDragging(key))
         {
-            if (key == Key.Escape)
-            {
-                CancelReading();
-            }
-
-            return key is Key.Escape or Key.Left or Key.Right or Key.Up or Key.Down;
+            return true;
         }
 
         var (dx, dy) = key switch
@@ -318,10 +395,18 @@ public partial class DashboardCanvas
         }
         else
         {
-            var to = Math.Clamp(at + dx + dy, 0, cells.Count - 1);
+            // A section goes past a whole other one.
+            var rest = cells.Except(SectionOf(cells, entry.Id)).ToList();
+            var to = at;
+            do
+            {
+                to += dx + dy;
+            }
+            while (handle.IsHeading && to > 0 && to < rest.Count && !rest[to].Item.IsHeading);
+
+            to = Math.Clamp(to, 0, rest.Count);
             if (to != at)
             {
-                var rest = cells.Where((_, i) => i != at).ToList();
                 dashboard.NudgeItem(tile, entry.Id, to < rest.Count ? rest[to].Item.Id : null);
             }
 
