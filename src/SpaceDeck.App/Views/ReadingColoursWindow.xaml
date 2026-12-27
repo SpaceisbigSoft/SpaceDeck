@@ -1,0 +1,107 @@
+<Window x:Class="SpaceDeck.App.Views.ReadingColoursWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="clr-namespace:SpaceDeck.App.Views"
+        Title="Colors" Width="540" SizeToContent="Height" MinHeight="240" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource Skin.Background}" Foreground="{DynamicResource Skin.Text}"
+        FontFamily="{DynamicResource Skin.Font.Body}">
+  <!-- DataContext: ReadingColoursViewModel. The dashboard behind it follows every change; Cancel puts it back. -->
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Styles/Colours.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <!-- A round color (Background); the chosen one has a ring. -->
+      <Style x:Key="Dot" TargetType="RadioButton">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="RadioButton">
+              <Grid Width="28" Height="28" Background="Transparent">
+                <Ellipse x:Name="Ring" StrokeThickness="2" Stroke="{DynamicResource Skin.Text}" Visibility="Hidden" />
+                <Ellipse Margin="4" Fill="{TemplateBinding Background}" />
+              </Grid>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+                  <Setter TargetName="Ring" Property="StrokeThickness" Value="1" />
+                </Trigger>
+                <Trigger Property="IsChecked" Value="True">
+                  <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+                  <Setter TargetName="Ring" Property="StrokeThickness" Value="2" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+    </ResourceDictionary>
+  </Window.Resources>
+  <Grid Margin="28,24,28,20">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <StackPanel>
+      <TextBlock Text="Colors" Style="{DynamicResource Ui.Heading}" />
+      <TextBlock Text="Each kind of reading has one color, the same on every device. Warnings and critical readings keep their own symbols and colors."
+                 Style="{DynamicResource Ui.Caption}" Margin="0,4,0,0" />
+      <DockPanel Margin="0,16,0,12">
+        <Button DockPanel.Dock="Right" Content="Reset colors" Command="{Binding ResetCommand}" Style="{DynamicResource Ui.Button.Small}" />
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <RadioButton Content="One color" IsChecked="{Binding PicksOne}" Style="{DynamicResource Ui.Radio}" />
+          <RadioButton x:Name="ByKind" Content="By kind of reading" IsChecked="{Binding PicksByKind}" Style="{DynamicResource Ui.Radio}" Margin="24,0,0,0" />
+        </StackPanel>
+      </DockPanel>
+    </StackPanel>
+
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <ItemsControl ItemsSource="{Binding Rows}" Focusable="False" Margin="0,0,18,0">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="0,1,0,0" Padding="4,7,4,7">
+              <StackPanel>
+                <TextBlock Text="{Binding Name}" Style="{DynamicResource Ui.Label}" FontWeight="{DynamicResource Skin.Weight.Strong}" />
+                <StackPanel Orientation="Horizontal" Margin="-4,3,0,0">
+                  <ItemsControl ItemsSource="{Binding Swatches}" Focusable="False" AutomationProperties.Name="{Binding Name}"
+                                KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <RadioButton Style="{StaticResource Dot}" Background="{Binding Brush}" GroupName="{Binding Group}" IsChecked="{Binding IsChosen}" Margin="0,0,6,0"
+                                     ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Spoken}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Text="Custom" Style="{DynamicResource Ui.Caption}" VerticalAlignment="Center" Margin="10,0,8,0" />
+                  <Grid>
+                    <Border Margin="-3" CornerRadius="6" BorderThickness="2" BorderBrush="{DynamicResource Skin.Text}"
+                            Visibility="{Binding IsOwn, Converter={StaticResource VisibleWhen}}" />
+                    <Button Style="{StaticResource Swatch}" Width="40" Height="24" Background="{Binding Brush}" Click="Own_Click" ToolTip="Choose any other color"
+                            AutomationProperties.Name="{Binding OwnSpoken}" />
+                  </Grid>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+    <TextBlock Grid.Row="2" Text="{Binding Note}" Style="{DynamicResource Ui.Caption}" Margin="0,8,0,0" Visibility="{Binding Note, Converter={StaticResource VisibleWhen}}" />
+
+    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+      <Button Content="Cancel" IsCancel="True" Style="{DynamicResource Ui.Button}" />
+      <Button Content="Done" IsDefault="True" Click="Done_Click" Style="{DynamicResource Ui.Button.Filled}" Margin="8,0,0,0" />
+    </StackPanel>
+    <v:ColourChooser x:Name="Chooser" />
+  </Grid>
+</Window>
