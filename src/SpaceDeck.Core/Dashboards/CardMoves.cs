@@ -204,7 +204,8 @@ public static class CardMoves
             (tile.Hardware, tile.HardwareName) = (home.Key, home.Name);
         }
 
-        if (holders.Exists(t => t.Hardware != home.Key || t.Only is not null))
+        // Only where it is seen: the old device's own tile may still say "Not found".
+        if (holders.Exists(t => (t.Hardware != home.Key || t.Only is not null) && DeviceCards.CardFor(sensors, t) is { } card && Shown(card).Contains(id)))
         {
             foreach (var own in doc.Tiles.Where(t => t.Type == WidgetType.Devices && t.Hardware == home.Key && t.Only is null))
             {
@@ -278,6 +279,11 @@ public static class CardMoves
     private static void Remove(IReadOnlyList<CardSensor> sensors, TileSpec from, DeviceCard card, IReadOnlyList<string> ids)
     {
         var before = NeededRows(card, from);
+
+        // Another card's heading goes with its last reading: it would take in what stands below.
+        var order = CardFlow.Order(card, from);
+        ids = [.. ids, .. order.Where(h => CardFlow.IsHeading(h) && card.OtherHeadings.ContainsKey(h) && !ids.Contains(h)
+            && CardFlow.Section(order, h) is var section && section.Intersect(ids).Any() && !section.Except(ids).Intersect(card.GuestIds).Any())];
         from.Rows = Without(from.Rows, ids);
         if (from.Only is { } only)
         {
@@ -304,7 +310,7 @@ public static class CardMoves
             CardFlow.Resize(from, id, null);
         }
 
-        if (from.RowOrder is { } order && DeviceCards.CardFor(sensors, from) is { } left && order.SequenceEqual(CardFlow.StandardOrder(left)))
+        if (from.RowOrder is { } saved && DeviceCards.CardFor(sensors, from) is { } left && saved.SequenceEqual(CardFlow.StandardOrder(left)))
         {
             from.RowOrder = null; // only the guests made it another one
         }

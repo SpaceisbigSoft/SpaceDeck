@@ -1098,7 +1098,10 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
                 TileDevices.Remember(spec, [sensor]);
             }
 
-            CardMoves.Rehome(Sensors, Document, newId);
+            if (changed)
+            {
+                CardMoves.Rehome(Sensors, Document, newId);
+            }
         }
 
         if (changed)

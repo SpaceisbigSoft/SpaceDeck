@@ -283,7 +283,14 @@ public static class DeviceTiles
     public static void NoteTiles(DashboardDocument doc)
     {
         ArgumentNullException.ThrowIfNull(doc);
-        if (doc.DeviceKeys is { } had && doc.Tiles.Where(t => t.Type == WidgetType.Devices).Select(t => t.Hardware).OfType<string>().Except(had).ToList() is { Count: > 0 } keys)
+        if (doc.DeviceKeys is not { } had)
+        {
+            return;
+        }
+
+        // By its name too where a device that is gone had the same id.
+        var devices = doc.Tiles.Where(t => t is { Type: WidgetType.Devices, Hardware: not null }).GroupBy(t => t.Hardware!, t => WithoutNumber(t.HardwareName ?? ""), StringComparer.Ordinal);
+        if (devices.SelectMany(d => d.Distinct().Skip(1).Any() ? d.Select(name => $"{d.Key}|{name}").Prepend(d.Key) : [d.Key]).Except(had).ToList() is { Count: > 0 } keys)
         {
             Note(doc, keys);
         }
