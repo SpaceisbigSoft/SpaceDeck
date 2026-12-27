@@ -32,17 +32,8 @@
   </UserControl.Resources>
 
   <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" PreviewMouseWheel="OnWheel">
-    <c:DeviceCardFrame AutomationProperties.Name="{Binding Devices.FullName}" ContextMenuOpening="Card_ContextMenuOpening">
-      <c:DeviceCardFrame.Style>
-        <Style TargetType="c:DeviceCardFrame">
-          <Style.Triggers>
-            <!-- The scroll bar lies on the content. -->
-            <DataTrigger Binding="{Binding ComputedVerticalScrollBarVisibility, ElementName=Scroller}" Value="Visible">
-              <Setter Property="Margin" Value="0,0,14,0" />
-            </DataTrigger>
-          </Style.Triggers>
-        </Style>
-      </c:DeviceCardFrame.Style>
+    <!-- Room at the right: cards beside each other stand further apart than their readings, and a scroll bar lies there. -->
+    <c:DeviceCardFrame Margin="0,0,14,0" AutomationProperties.Name="{Binding Devices.FullName}" ContextMenuOpening="Card_ContextMenuOpening">
       <StackPanel Background="Transparent">
         <Rectangle Height="2" Fill="{DynamicResource Skin.Text}" SnapsToDevicePixels="True" />
         <DockPanel MinHeight="44">

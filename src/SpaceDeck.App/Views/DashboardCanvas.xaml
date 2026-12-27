@@ -768,7 +768,7 @@
       <Border x:Name="ScaleHost" Margin="0,6,16,12">
         <DockPanel>
         <!-- What each color of the devices' tiles stands for. -->
-        <ItemsControl x:Name="Legend" DockPanel.Dock="Top" ItemsSource="{Binding Legend}" Focusable="False" HorizontalAlignment="Right" AutomationProperties.Name="Colors">
+        <ItemsControl x:Name="Legend" DockPanel.Dock="Top" ItemsSource="{Binding Legend}" Focusable="False" HorizontalAlignment="Right" Margin="0,0,14,0" AutomationProperties.Name="Colors">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <WrapPanel />
