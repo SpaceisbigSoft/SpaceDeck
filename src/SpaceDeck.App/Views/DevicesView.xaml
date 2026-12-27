@@ -85,6 +85,22 @@
       </StackPanel.Style>
       <TextBlock Text="{Binding Spec.Title, Mode=OneWay}" Style="{StaticResource Devices.Heading}" Margin="0,0,0,12"
                  Visibility="{Binding Spec.Title, Converter={StaticResource VisibleWhen}, Mode=OneWay}" />
+      <!-- What each colour stands for. -->
+      <ItemsControl ItemsSource="{Binding Devices.Legend}" Focusable="False" HorizontalAlignment="Right" AutomationProperties.Name="Colors">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <StackPanel Orientation="Horizontal" Margin="16,0,0,10">
+              <Rectangle Width="14" Height="2" Fill="{Binding Ink, Mode=OneTime}" VerticalAlignment="Center" Margin="0,0,6,0" SnapsToDevicePixels="True" />
+              <TextBlock Text="{Binding Name, Mode=OneTime}" Style="{StaticResource Devices.Small}" />
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
       <TextBlock Text="{Binding Devices.EmptyText}" Style="{StaticResource Devices.Text}" TextWrapping="Wrap" c:LiveRegion.Says="Polite"
                  Visibility="{Binding Devices.EmptyText, Converter={StaticResource VisibleWhen}}" />
       <ItemsControl x:Name="CardList" ItemsSource="{Binding Devices.Cards}" ItemTemplate="{StaticResource Devices.Card}" Focusable="False">
