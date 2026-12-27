@@ -716,7 +716,7 @@ internal sealed class Job
             {
                 var sensor = store.SensorsById[id];
                 var ink = new SolidColorBrush((Color)ColorConverter.ConvertFromString(ReadingColours.For(spec, sensor.Kind)));
-                return new ReadingDetailWindow(new ReadingDetailViewModel(store, sensor, ink) { EditLimits = _ => { }, OpenHistory = _ => { } });
+                return new ReadingDetailWindow(new ReadingDetailViewModel(store, sensor, ink) { EditLimits = _ => { } }, true);
             }, settle: 1200); // it asks for an hour of history
         }
     }
