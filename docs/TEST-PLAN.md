@@ -508,19 +508,20 @@ The look and the messages are in H6, 4 and 5; the switches for memory temperatur
       each part of this PC, none twice and none missing (drives and network only when they are switched on). Every core of the
       processor is there (24 on a 14900K). Compare five readings with All sensors: the same number, lowest and peak. In the
       classic look the starter isn't offered.
-- [ ] **Devices, colors (3 min):** temperature, load, power, voltage, fan speed and clock each have one color on every card; numbers
-      stay in the text's color. "Colors…": one color for everything, then by kind, then a color of your own; the cards follow while
-      the window is open. Cancel takes it back, Reset brings SpaceDeck's own colors. Look at it in a light skin and in High contrast too.
+- [ ] **Devices, colors (3 min):** temperature, load, power, voltage, fan speed and clock each have one color on every card, and the
+      line at the top right names those that are shown. Numbers and the line over each device stay in the text's color. "Colors…":
+      "One color" (the names at the top go), "By kind of reading", then "Custom"; the cards follow while the window is open. Cancel takes
+      it back, "Reset colors" brings SpaceDeck's own. A restart keeps what was applied. Look at it in a light skin and in High contrast too.
 - [ ] **Devices, choosing (5 min):** "Choose rows…" on the graphics card: switch one reading off and another on; the number beside
       "hidden" fits. In the card's "…" menu move it down, rename its heading, hide it and show it again. Restart SpaceDeck: all as you left it.
 - [ ] **Devices, one reading (3 min):** click a reading: its large graph opens, for 5 minutes and 1 hour, with the limits. "Limits…" and
       "Open in History" lead to this sensor. The same with the keyboard only: Tab, Enter, Esc.
-- [ ] **Devices, a limit (3 min):** set a warning limit just below a reading, then a critical one: triangle, then red circle, with words, and
-      number and graph in the warning's color; the status line says the same. Nothing else on the page moves. Put the limit back.
+- [ ] **Devices, a limit (3 min):** set a warning limit just below a reading, then a critical one: triangle, then red circle, with words
+      ("Warns at", "Critical from"), a dashed line at the limit and the graph in the warning's color; the same on a core; the status line says the same. Nothing else on the page moves. Put the limit back.
 - [ ] **Devices, no reading (2 min):** no load on the PC. Stop the service: no old number looks live, the graphs stop. Start it: they go on.
       With drives switched off (Settings → Troubleshooting) their cards go, with a quiet line at the end and no "Not found".
-- [ ] **Devices, width and load (5 min):** 960 pixels, full screen, 150 % and an own window: columns fit, no name or number runs into the
-      next one. Task Manager for two minutes, once on Main and once on Devices: write both down.
+- [ ] **Devices, width and load (5 min):** 960 pixels, full screen, 150 % and an own window: columns fit and end at about the same height, the
+      cores stand four in a row, no name or number runs into the next one (arrows stand for "Low" and "Peak" where there is no room). Task Manager for two minutes, once on Main and once on Devices: write both down.
 - [ ] **Devices and older versions:** 0.3.0 started with these settings shows the "Devices" tab empty, without an error; back in this
       version the cards are there with your choices. On the phone the tile says "Shown on the PC only."
 - [ ] **App and service of different versions:** the new app with the service of 0.3.0: everything works, only the two new
