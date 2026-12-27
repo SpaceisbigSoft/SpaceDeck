@@ -717,6 +717,7 @@ internal sealed class Job
 
         void Choose(bool isChosen)
         {
+            Panel.SetZIndex((UIElement)Tree.Of<ItemsControl>(Canvas()).First(i => i.Name == "TilesHost").ItemContainerGenerator.ContainerFromItem(chosen), isChosen ? 5 : 0);
             foreach (var part in Chrome(chosen).Children.OfType<FrameworkElement>().Where(p => p.Name is "Outline" or "Chosen" or "Tools"))
             {
                 part.ClearValue(UIElement.VisibilityProperty);
@@ -733,6 +734,10 @@ internal sealed class Job
             var canvas = Canvas();
             var surface = Tree.Of<Button>(Chrome(chosen)).First(b => b.Name == "Surface");
             surface.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+            var captured = typeof(DashboardCanvas).GetField("_captured", inside)!;
+            captured.SetValue(canvas, null); // else the drag ends with the capture, and with it the real mouse would move the tile
+            System.Windows.Input.Mouse.Capture(null);
+            Stage.Pump(100);
             var panel = Tree.Of<DashboardGridPanel>(canvas).First();
             var container = (FrameworkElement)typeof(DashboardCanvas).GetField("_container", inside)!.GetValue(canvas)!;
             container.RenderTransform = new TranslateTransform((columns * panel.ColumnPitch) + 21, (rows * DashboardGridPanel.RowPitch) - 17);
