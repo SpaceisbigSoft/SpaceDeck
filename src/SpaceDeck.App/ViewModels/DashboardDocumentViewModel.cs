@@ -739,7 +739,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     internal void PlaceNew(TileSpec spec)
     {
         var (colSpan, rowSpan) = TileSpec.DefaultSize(spec.Type, spec.Sensors.Count);
-        if (CardOf(spec) is { } card)
+        if (spec.Type == WidgetType.Devices && DeviceCards.CardFor(Sensors, spec) is { } card)
         {
             var usual = Core.Dashboards.DeviceTiles.TileFor(card, Document); // as high as its card, in the other devices' colors
             (colSpan, rowSpan, spec.KindColours, spec.OneColour) = (usual.ColSpan, usual.RowSpan, usual.KindColours, usual.OneColour);
