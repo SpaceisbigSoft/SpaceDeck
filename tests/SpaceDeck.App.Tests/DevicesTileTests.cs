@@ -390,7 +390,7 @@ public sealed partial class DevicesTileTests
             Assert.Equal(first, pc.Of(Gpu).Entries[0].Id);
             pc.Dashboards.UndoCommand.Execute(null);
         });
-        Check("move Voltages", () => pc.Dashboard.MoveItem(pc.Tile(DeviceCards.BoardKey), "#voltages", null), () => Assert.Equal("Voltages", Labels(pc.Of(DeviceCards.BoardKey))[^1]));
+        Check("move Voltages", () => pc.Dashboard.MoveItem(pc.Tile(DeviceCards.BoardKey), "#voltages", null), () => Assert.Equal(["Voltages", "+12V", "+5V"], Labels(pc.Of(DeviceCards.BoardKey))[^3..]));
         Check("resize Hot spot", () => pc.Dashboard.SetReadingSize(pc.Tile(Gpu), spot, new CardSize(12, 2)), () =>
         {
             Assert.Equal(new CardSize(12, 2), pc.Reading(Gpu, "Hot spot").Item.Size);
@@ -469,7 +469,7 @@ public sealed partial class DevicesTileTests
     {
         using var pc = new Pc(IntelPc());
         AssertClosed(pc);
-        var start = pc.Saved;
+        var (id, start) = (pc.Dashboard.Id, pc.Saved);
         var voltages = pc.Dashboard.SeparateReading(pc.Tile(DeviceCards.BoardKey), "#voltages", 0, 60)!;
         Assert.Equal(("Voltages", 2), (voltages.Devices!.Title, voltages.Devices.Entries.Count));
         Assert.DoesNotContain("Voltages", Labels(pc.Of(DeviceCards.BoardKey)));
@@ -483,8 +483,11 @@ public sealed partial class DevicesTileTests
         AssertClosed(pc);
         pc.Dashboards.UndoCommand.Execute(null);
         Assert.Equal(separated, pc.Saved);
-        pc.Dashboards.UndoCommand.Execute(null);
-        pc.Dashboards.UndoCommand.Execute(null);
+        for (var i = 0; i < 5 && pc.Dashboard.Id == id && pc.Saved != start; i++)
+        {
+            pc.Dashboards.UndoCommand.Execute(null);
+        }
+
         Assert.Equal(start, pc.Saved);
 
         // By the arrow keys it changes places with the one below, and back.

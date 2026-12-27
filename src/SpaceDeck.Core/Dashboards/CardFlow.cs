@@ -137,7 +137,7 @@ public static class CardFlow
             }
         }
 
-        // A closed group hides what stands under its heading: a core that was dragged somewhere else is seen.
+        // A closed group hides its own under its heading, as far as the next one: a core that was dragged somewhere else is seen.
         var result = new List<CardItem>();
         IReadOnlyList<string> closed = [];
         foreach (var item in Order(card, spec).Select(id => items[id]))
@@ -149,10 +149,6 @@ public static class CardFlow
             else if (closed.Contains(item.Id))
             {
                 continue;
-            }
-            else
-            {
-                closed = [];
             }
 
             result.Add(item);

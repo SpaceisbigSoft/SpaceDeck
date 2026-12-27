@@ -85,6 +85,59 @@ public sealed class DeviceTilesTests
         Assert.Equal((cpu.Col, cpu.Row + cpu.RowSpan), (tile.Col, tile.Row));
     }
 
+    private static CardSensor Named(string device, string name, SensorKind kind = SensorKind.Temperature) => new($"{device}/{kind}/1", device, name, HardwareKind.Storage, kind, kind == SensorKind.Load ? "Used Space" : "Temperature", kind == SensorKind.Load ? "Used Space" : "Temperature");
+
+    private const string Old = "Samsung SSD 980 1TB";
+    private const string New = "WD Black SN850X";
+
+    private static DashboardDocument WithDrive()
+    {
+        var doc = DashboardStarters.Create(DashboardStarter.AllDevices, [], devices: Cards([.. Pc(drives: 0), Named("ssd/0", Old), Named("ssd/0", Old, SensorKind.Load)])).Document;
+        var drive = doc.Tiles.Single(t => t.Hardware == "ssd/0");
+        (drive.Labels, drive.HiddenRows, drive.ReadingSizes, drive.RowOrder) = (new() { ["ssd/0"] = "Games" }, ["ssd/0/Load/1"], new() { ["ssd/0/Temperature/1"] = "6x1" }, ["ssd/0/Load/1", "ssd/0/Temperature/1"]);
+        doc.Tiles.Single(t => t.Hardware == Cpu).Rows = ["ssd/0/Load/1"];
+        return doc;
+    }
+
+    /// <summary>A second drive is put in, and Windows counts it first.</summary>
+    [Fact]
+    public void ARenumberedDrive_TakesItsTileAlong_AndTheNewOneGetsItsOwn()
+    {
+        var doc = WithDrive();
+        List<CardSensor> pc = [.. Pc(drives: 0), Named("ssd/0", New), Named("ssd/1", Old), Named("ssd/1", Old, SensorKind.Load)];
+        Assert.Null(DeviceCards.CardFor(pc, doc.Tiles.Single(t => t.Hardware == "ssd/0")));
+        Assert.Equal(2, DeviceTiles.FollowDevices(doc, Cards(pc)).Count);
+        var drive = doc.Tiles.Single(t => t.Hardware == "ssd/1");
+        Assert.Equal(("Games", "ssd/1/Load/1", "6x1"), (drive.Labels!["ssd/1"], Assert.Single(drive.HiddenRows!), drive.ReadingSizes!["ssd/1/Temperature/1"]));
+        Assert.Equal(["ssd/1/Load/1", "ssd/1/Temperature/1"], drive.RowOrder!);
+        Assert.Equal(["ssd/1/Load/1"], doc.Tiles.Single(t => t.Hardware == Cpu).Rows!); // also on another card
+        var added = Assert.Single(DeviceTiles.Missing(doc, Cards(pc)));
+        Assert.Equal(("ssd/0", New), (added.Hardware, added.HardwareName));
+        Assert.Empty(DeviceTiles.FollowDevices(doc, Cards(pc)));
+        Assert.Empty(DeviceTiles.Missing(doc, Cards(pc))); // it was removed
+    }
+
+    [Fact]
+    public void AnotherDriveInItsPlace_IsANewOne_Once()
+    {
+        var doc = WithDrive();
+        List<CardSensor> pc = [.. Pc(drives: 0), Named("ssd/0", New)];
+        Assert.Empty(DeviceTiles.FollowDevices(doc, Cards(pc)));
+        Assert.Equal("Games", doc.Tiles.Single(t => t.Hardware == "ssd/0").Labels!["ssd/0"]);
+        Assert.Equal(New, Assert.Single(DeviceTiles.Missing(doc, Cards(pc))).HardwareName);
+        Assert.Empty(DeviceTiles.Missing(doc, Cards(pc))); // removed by the user, while the old one's tile is still there
+    }
+
+    /// <summary>Two equal drives can't be told apart, and a name without a model says nothing: then the id counts.</summary>
+    [Fact]
+    public void WhatCantBeTold_StaysWhereItIs()
+    {
+        var doc = WithDrive();
+        Assert.Empty(DeviceTiles.FollowDevices(doc, Cards([.. Pc(drives: 0), Named("ssd/0", Old), Named("ssd/1", Old)])));
+        Assert.Empty(DeviceTiles.FollowDevices(doc, Cards([.. Pc(drives: 0), Named("ssd/0", New), Named("ssd/1", Old), Named("ssd/2", Old)])));
+        Assert.Empty(DeviceTiles.FollowDevices(doc, Cards([.. Pc(drives: 0), Named("ssd/0", "Generic drive")])));
+    }
+
     [Fact]
     public void Closed_TheColumnsHaveNoHoles()
     {
