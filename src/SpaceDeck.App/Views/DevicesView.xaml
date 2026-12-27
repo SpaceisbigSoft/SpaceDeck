@@ -55,7 +55,11 @@
             </Button>
             <DockPanel LastChildFill="False" VerticalAlignment="Center">
               <TextBlock DockPanel.Dock="Left" Text="{Binding Title}" ToolTip="{Binding Title}" Style="{StaticResource Devices.Heading}" AutomationProperties.HeadingLevel="Level2" />
-              <TextBlock DockPanel.Dock="Left" Text="{Binding KindText}" Style="{StaticResource Devices.Small}" Margin="9,0,0,1" VerticalAlignment="Bottom" />
+              <!-- Whole or not at all. -->
+              <c:FirstThatFits DockPanel.Dock="Left" Margin="9,0,0,1" VerticalAlignment="Bottom">
+                <TextBlock Text="{Binding KindText}" Style="{StaticResource Devices.Small}" />
+                <TextBlock Style="{StaticResource Devices.Small}" />
+              </c:FirstThatFits>
             </DockPanel>
           </DockPanel>
           <ItemsControl ItemsSource="{Binding Groups}" ItemTemplate="{StaticResource Devices.Group}" Focusable="False"
