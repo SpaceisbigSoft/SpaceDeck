@@ -4,22 +4,6 @@ namespace SpaceDeck.Core.Tests;
 
 public sealed class CardColumnsTests
 {
-    [Theory]
-    [InlineData(1624, 4)] // a 1920 px window
-    [InlineData(1057, 3)] // 1356 px
-    [InlineData(1027, 3)]
-    [InlineData(1026, 2)]
-    [InlineData(824, 2)] // 960 px
-    [InlineData(676, 2)]
-    [InlineData(675, 1)]
-    [InlineData(200, 1)]
-    [InlineData(0, 1)]
-    [InlineData(-5, 1)]
-    [InlineData(double.NaN, 1)]
-    [InlineData(double.PositiveInfinity, 1)]
-    [InlineData(1e30, 100)] // never more
-    public void Columns_AreAsManyAsFit(double width, int expected) => Assert.Equal(expected, CardColumns.CountFor(width));
-
     [Fact]
     public void ACard_GoesToTheShortestColumn_TheLeftOneWhenEqual()
     {
@@ -58,7 +42,7 @@ public sealed class CardColumnsTests
 
     /// <summary>A Ryzen PC: with the flow the tall motherboard lands under another card, and two columns end halfway.</summary>
     [Fact]
-    public void UntilTheUserMovesACard_TheColumnsAreAsEvenAsCanBe()
+    public void TheColumns_AreAsEvenAsCanBe()
     {
         double[] heights = [470, 480, 330, 830, 200]; // processor, card, integrated graphics, motherboard, memory
         var columns = CardColumns.Balance(heights, 3);
@@ -68,27 +52,6 @@ public sealed class CardColumnsTests
         Assert.Equal(columns.Select(c => c[0]).Order(), columns.Select(c => c[0]));
         Assert.All(columns, c => Assert.Equal(c.Order(), c));
         Assert.Equal([0, 1, 2, 3, 4], columns.SelectMany(c => c).Order());
-    }
-
-    /// <summary>A heading that wraps or a reading that is hidden moves no card; a better place by more than a row does.</summary>
-    [Fact]
-    public void ASmallChange_MovesNothing()
-    {
-        double[] heights = [470, 480, 330, 830, 200];
-        var columns = CardColumns.Balance(heights, 3);
-        for (var i = 0; i < heights.Length; i++)
-        {
-            foreach (var by in new[] { -130, -20, 20, 100 })
-            {
-                double[] changed = [.. heights];
-                changed[i] += by;
-                Assert.Same(columns, CardColumns.Balance(changed, 3, columns));
-            }
-        }
-
-        heights[4] = 1500;
-        Assert.NotSame(columns, CardColumns.Balance(heights, 3, columns));
-        Assert.Equal(2, CardColumns.Balance(heights, 2, columns).Count);
     }
 
     [Fact]

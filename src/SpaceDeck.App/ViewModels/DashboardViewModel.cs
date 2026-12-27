@@ -838,10 +838,9 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         doc.Name = UniqueName(doc.Name);
         doc.MoveGroups = doc.Screen is null ? MovesNewDashboards : null;
-        if (!_services.Store.IsSettling && doc.Tiles.Find(DeviceTiles.IsForAll) is { } all
-            && DeviceCards.Split(DeviceReadings.Of(_services.Store), all) is { Shown.Count: > 0 } devices)
+        if (doc.Tiles.Find(DeviceTiles.IsForAll) is { } all && DeviceCards.Split(DeviceReadings.Of(_services.Store), all) is { Shown.Count: > 0 } devices)
         {
-            DeviceTiles.Replace(doc, all, devices.Shown, devices.Hidden); // else once all are there
+            DeviceTiles.Replace(doc, all, devices.Shown, devices.Hidden); // at once: a device that comes later gets its tile then
         }
 
         AsStep($"add dashboard {doc.Name}", () => Selected = Add(doc));
