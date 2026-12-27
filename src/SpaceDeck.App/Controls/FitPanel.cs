@@ -8,12 +8,17 @@ namespace SpaceDeck.App.Controls;
 
 /// <summary>
 /// Equal columns of equally high items, only as many as fit whole; the rest isn't drawn. It says how many that are
-/// (<see cref="Fits"/>, bound OneWayToSource), so the view model can leave out the others and count them.
+/// (<see cref="Room"/>), so the view model can leave out the others and count them.
 /// </summary>
 public sealed class FitPanel : Panel
 {
     public static readonly DependencyProperty FitsProperty = DependencyProperty.Register(
         nameof(Fits), typeof(int), typeof(FitPanel), new FrameworkPropertyMetadata(0));
+
+    /// <summary>The tile's, which hears from each of its views how many fit there.</summary>
+    public static readonly DependencyProperty RoomProperty = DependencyProperty.Register(
+        nameof(Room), typeof(FitRoom), typeof(FitPanel), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsMeasure,
+            (d, e) => (e.OldValue as FitRoom)?.Forget(d))); // measured again, it tells the new one
 
     /// <summary>An item has less room than <see cref="RoomyWidth"/> by <see cref="RoomyHeight"/>: it can leave something out. Inherited by the items.</summary>
     public static readonly DependencyProperty IsTightProperty = DependencyProperty.RegisterAttached(
@@ -39,12 +44,23 @@ public sealed class FitPanel : Panel
     private double _itemHeight;
     private int _fits;
     private bool _isReporting;
+    private bool _isGone;
 
     public FitPanel()
     {
         ClipToBounds = true;
         SetResourceReference(FontProperty, "Skin.Font.Body");
         SetResourceReference(TextSizeProperty, "Skin.Size.Body");
+        Loaded += (_, _) =>
+        {
+            _isGone = false;
+            InvalidateMeasure(); // its room was forgotten when it went out of sight
+        };
+        Unloaded += (_, _) =>
+        {
+            _isGone = true;
+            Room?.Forget(this);
+        };
     }
 
     public double MinItemWidth { get; set; } = 120;
@@ -65,6 +81,12 @@ public sealed class FitPanel : Panel
     {
         get => (int)GetValue(FitsProperty);
         set => SetValue(FitsProperty, value);
+    }
+
+    public FitRoom? Room
+    {
+        get => (FitRoom?)GetValue(RoomProperty);
+        set => SetValue(RoomProperty, value);
     }
 
     public string? ItemsKey
@@ -147,6 +169,10 @@ public sealed class FitPanel : Panel
             _isReporting = false;
             // Without a key the items are equally high: what was measured holds, and keeping the lowest would only hide items.
             SetCurrentValue(FitsProperty, ItemsKey is { } key ? _steady.Next(_room.Width, _room.Height, key, _fits) : _fits);
+            if (!_isGone)
+            {
+                Room?.Set(this, Fits);
+            }
         });
     }
 

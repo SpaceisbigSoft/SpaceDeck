@@ -393,6 +393,89 @@ public sealed class LimitsTilesTests
         });
     });
 
+    /// <summary>
+    /// The same dashboard on the page and in a window of its own, one with less room: each wrote its own number over the other's
+    /// without end, and nothing else ran any more. "Closest to limit" goes by the larger one, the warnings by the smaller, so
+    /// that "2 more" counts all that are left out anywhere.
+    /// </summary>
+    [Theory]
+    [InlineData(WidgetType.ClosestToLimit, 590, 100, 250, 100)]
+    [InlineData(WidgetType.ActiveWarnings, 500, 300, 500, 120)]
+    public void ATileInTwoWindows_ComesToRest(WidgetType type, double width, double height, double otherWidth, double otherHeight) => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        using var tile = pc.Tile(type, 5, 5);
+        var changes = 0;
+        var views = new List<ContentControl>();
+        ContentControl Shown()
+        {
+            views.Add(View(tile));
+            return views[^1];
+        }
+
+        ((System.ComponentModel.INotifyPropertyChanged?)tile.Closest ?? tile.Warnings!).PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == "Fits" && ++changes == 60)
+            {
+                views.ForEach(v => v.Content = null); // or the test would never end
+            }
+        };
+        void Fill()
+        {
+            pc.Status.Alerts.Clear();
+            foreach (var id in new[] { Core, Vram, "problem:gpu" })
+            {
+                pc.Status.Alerts.Add(Row(id, AlertLevel.Warning, new(StatusActionKind.ShowChecks, "Show checks")));
+            }
+
+            tile.Warnings?.Refresh();
+        }
+
+        int Listed() => tile.Closest?.Fits ?? tile.Warnings!.Fits;
+
+        Fill();
+        WpfApp.Show(Shown, width, height, first =>
+        {
+            Fill();
+            WpfApp.Settle();
+            var alone = Listed();
+            WpfApp.Show(Shown, otherWidth, otherHeight, second =>
+            {
+                Fill();
+                WpfApp.Settle();
+                Assert.InRange(changes, 0, 8);
+                var (large, small) = (Below(first).OfType<FitPanel>().First().Fits, Below(second).OfType<FitPanel>().First().Fits);
+                Assert.True(large > small, $"{large} and {small}");
+                Assert.Equal(type == WidgetType.ClosestToLimit ? large : small, Listed());
+            });
+            WpfApp.Settle();
+            Assert.Equal(alone, Listed()); // the second one is closed
+        });
+    });
+
+    [Fact]
+    public void FitRoom_GoesByTheViewsThereAre()
+    {
+        var told = new List<int>();
+        object wide = new(), narrow = new();
+        var most = new FitRoom(takesMost: true, told.Add);
+        most.Set(narrow, 2);
+        most.Set(wide, 6);
+        most.Set(narrow, 3);
+        most.Set(narrow, 0); // not measured yet
+        most.Forget(wide);
+        most.Forget(narrow); // the last number stays
+        Assert.Equal([2, 6, 3], told);
+
+        told.Clear();
+        var least = new FitRoom(takesMost: false, told.Add);
+        least.Set(wide, 6);
+        least.Set(narrow, 2);
+        least.Set(wide, 6);
+        least.Forget(narrow);
+        Assert.Equal([6, 2, 6], told);
+    }
+
     private static ContentControl View(TileViewModel tile)
     {
         var view = new ContentControl { Focusable = false, Content = tile };

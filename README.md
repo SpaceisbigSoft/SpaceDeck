@@ -31,7 +31,7 @@ now. The look from before 0.3.0 is still in the Look list, as "classic".*
   fans, core maps, network and disk throughput, clocks, pictures and animated GIFs, the readings closest to their
   limits, what is wrong now), with an optional picture or GIF behind all tiles. Several dashboards as tabs, or each in
   its own window or overlay. Undo and redo while you edit.
-- **Every device on one page** (new look): the starter "All devices" makes a dashboard with a tile for each part of the PC:
+- **Every device on one page** (new look): the starter "Devices" makes a dashboard with a tile for each part of the PC:
   processor with every core, graphics card, motherboard, cooler, memory, drives. Move, resize or remove each like any other
   tile, and do the same with every single reading on it. Each reading has a graph, its lowest and its peak, and each kind of reading has its own color, which you can
   change. New hardware gets its tile by itself.
@@ -135,8 +135,8 @@ It closes SpaceDeck for everybody who is signed in to the PC; the others start i
 Windows Settings → Apps → SpaceDeck → Uninstall removes the program, the service and the "start with Windows" entry of
 the user who uninstalls. It leaves your data, PawnIO and the FanControl plugin. To remove those too:
 
-1. **Plugin** (only if you installed it): close FanControl and delete `FanControl.LianLi-SpaceDeck.dll` from its
-   `Plugins` folder. Its log and settings are in `%LocalAppData%\FanControl.LianLi`. FanControl then no longer controls
+1. **Plugin** (only if you installed it): close FanControl and delete the folder `LianLi-SpaceDeck` in its
+   `Plugins` folder (or `FanControl.LianLi-SpaceDeck.dll` there, if you copied it by hand). Its log and settings are in `%LocalAppData%\FanControl.LianLi`. FanControl then no longer controls
    the Lian Li fans: check that they and the pump still turn.
 2. **Your data:** `%AppData%\SpaceDeck` (settings, dashboards, recordings) and `%ProgramData%\SpaceDeck` (history, crash
    reports, logs).
@@ -277,8 +277,8 @@ dotnet run --project src/SpaceDeck.Cli -- fancontrol        # find FanControl an
 Release builds and the installer (Windows, needs nothing beyond the .NET SDK; WiX is restored from NuGet):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Installer.ps1 -Version 0.3.1
-# -> artifacts\installer\SpaceDeck-0.3.1-x64.msi and SHA256SUMS.txt
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Installer.ps1 -Version 0.3.2
+# -> artifacts\installer\SpaceDeck-0.3.2-x64.msi and SHA256SUMS.txt
 ```
 
 GitHub Actions builds, tests and packages every push. A push to `main` publishes the `<Version>` in

@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
@@ -89,6 +90,7 @@ public sealed partial class ClosestToLimitTile : ObservableObject, IDisposable
         ArgumentNullException.ThrowIfNull(store);
         _store = store;
         Shown = new(_shown);
+        Room = new FitRoom(takesMost: true, fits => Fits = fits);
         store.ValuesApplied += OnValues;
         store.CatalogApplied += Refresh;
         store.PropertyChanged += OnStoreChanged;
@@ -98,7 +100,10 @@ public sealed partial class ClosestToLimitTile : ObservableObject, IDisposable
     /// <summary>As many as fit, nearest first.</summary>
     public ReadOnlyObservableCollection<ClosestReading> Shown { get; }
 
-    /// <summary>How many the view has room for; it says so itself (<see cref="Controls.FitPanel.Fits"/>).</summary>
+    /// <summary>Where the views say how many they have room for.</summary>
+    public FitRoom Room { get; }
+
+    /// <summary>How many are listed at most (<see cref="Room"/>).</summary>
     public int Fits
     {
         get => _fits;

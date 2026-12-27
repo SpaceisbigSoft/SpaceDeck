@@ -6,6 +6,19 @@ Settings → About and updates (in the classic look About → Updates).
 
 ## [Unreleased]
 
+## [0.3.2] - unreleased
+
+One fix: SpaceDeck could freeze when the same dashboard was open twice.
+
+Good to know before you update:
+- **The FanControl plugin in this release is 2.0.242.** It is the one that came with 0.3.0 and 0.3.1: if you have it, there
+  is nothing to install.
+- The installer can say once or twice that a restart is required. In our test of 0.3.0 no restart was needed.
+
+### Fixed
+- SpaceDeck could freeze when a dashboard with the tile "Closest to limit" or "Warnings" was open twice, on the Dashboard page
+  and in a window of its own, and one of them had less room for the tile.
+
 ## [0.3.1] - 2026-12-27
 
 Steadier readings and a tidier new look. Numbers no longer drop out for a few seconds while the PC is busy, marks and colors
@@ -26,11 +39,11 @@ Good to know before you update:
 - The known problem of 0.3.0 is still there: moving pictures can hang the cooler's USB connection (Lian Li GA II LCD).
 - Going back to 0.3.0 keeps your dashboards, limits and history. Switch memory temperatures on again before you do: 0.3.0
   has no switch for them. Graphics cards that you switched off are read again there.
-  An "All devices" dashboard looks empty in 0.3.0, but it isn't lost.
+  A "Devices" dashboard looks empty in 0.3.0, but it isn't lost.
 - Coming from 0.2.x? Read the notes of 0.3.0 too: it brought new limits and the new look.
 
 ### Added
-- **All devices on one dashboard** (new look; New dashboard → All devices): a tile for every part of the PC with its
+- **All devices on one dashboard** (new look; New dashboard → Devices): a tile for every part of the PC with its
   readings, graphs, lows and peaks, and every processor core on its own. Move, resize and remove each like any other tile,
   or put one on another dashboard with "Add tile…". In "Edit layout" every single reading can be moved and resized too: on
   its tile, to another tile, or out onto the dashboard as a tile of its own. Each kind of reading has its own color, which
