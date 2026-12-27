@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Status;
@@ -101,6 +102,7 @@ public sealed partial class ActiveWarningsTile : ObservableObject, IDisposable
         ArgumentNullException.ThrowIfNull(store);
         _store = store;
         Shown = new(_shown);
+        Room = new FitRoom(takesMost: false, fits => Fits = fits); // "2 more" must count what any view leaves out
         Attached += Follow;
         Follow();
     }
@@ -123,7 +125,10 @@ public sealed partial class ActiveWarningsTile : ObservableObject, IDisposable
 
     public bool HasMore => MoreText.Length > 0;
 
-    /// <summary>How many the view has room for; it says so itself (<see cref="Controls.FitPanel.Fits"/>).</summary>
+    /// <summary>Where the views say how many they have room for.</summary>
+    public FitRoom Room { get; }
+
+    /// <summary>How many are listed at most (<see cref="Room"/>).</summary>
     public int Fits
     {
         get => _fits;

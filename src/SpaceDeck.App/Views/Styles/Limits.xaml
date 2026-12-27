@@ -75,7 +75,7 @@
           <ItemsControl ItemsSource="{Binding Closest.Shown}" ItemTemplate="{StaticResource Limits.Closest}" Focusable="False">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <c:FitPanel MinItemWidth="100" Gap="12" RowGap="8" RoomyHeight="46" Fits="{Binding Closest.Fits, Mode=OneWayToSource}" />
+                <c:FitPanel MinItemWidth="100" Gap="12" RowGap="8" RoomyHeight="46" Room="{Binding Closest.Room}" />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
           </ItemsControl>
@@ -156,7 +156,7 @@
           <ItemsControl ItemsSource="{Binding Warnings.Shown}" ItemTemplate="{StaticResource Limits.Warning}" Focusable="False">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <c:FitPanel MaxColumns="1" RowGap="6" RoomyWidth="380" RoomyHeight="47" ItemsKey="{Binding Warnings.Listed}" Fits="{Binding Warnings.Fits, Mode=OneWayToSource}" />
+                <c:FitPanel MaxColumns="1" RowGap="6" RoomyWidth="380" RoomyHeight="47" ItemsKey="{Binding Warnings.Listed}" Room="{Binding Warnings.Room}" />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
           </ItemsControl>

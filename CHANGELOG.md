@@ -6,6 +6,10 @@ Settings → About and updates (in the classic look About → Updates).
 
 ## [Unreleased]
 
+### Fixed
+- SpaceDeck could freeze when a dashboard with the tile "Closest to limit" or "Warnings" was open twice, on the Dashboard page
+  and in a window of its own, and one of them had less room for the tile.
+
 ## [0.3.1] - 2026-12-27
 
 Steadier readings and a tidier new look. Numbers no longer drop out for a few seconds while the PC is busy, marks and colors
