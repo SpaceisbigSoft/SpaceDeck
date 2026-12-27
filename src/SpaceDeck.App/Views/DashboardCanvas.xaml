@@ -690,6 +690,8 @@
                 Click="NewChrome_Click" PreviewKeyDown="NewChrome_KeyDown"
                 PreviewMouseLeftButtonDown="Move_MouseDown" PreviewMouseMove="Drag_MouseMove" PreviewMouseLeftButtonUp="Drag_MouseUp"
                 LostMouseCapture="Drag_LostCapture" />
+        <!-- On a device's card: a handle on every reading and heading. -->
+        <c:ReadingHandles x:Name="Readings" />
         <!-- Larger than what it shows. -->
         <Border Width="24" Height="24" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="Transparent"
                 Cursor="SizeNWSE" ToolTip="Drag to resize"
@@ -939,6 +941,17 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+
+          <!-- While a reading is dragged: the card it goes to, the place on it, and its name (or size) beside the pointer. -->
+          <Canvas x:Name="DragLayer" IsHitTestVisible="False">
+            <Border x:Name="ReadingCard" Visibility="Collapsed" BorderBrush="{DynamicResource Skin.Text}" BorderThickness="2" SnapsToDevicePixels="True" />
+            <Border x:Name="ReadingMark" Visibility="Collapsed" Background="{DynamicResource Skin.Text}" SnapsToDevicePixels="True" />
+            <Border x:Name="ReadingNote" Visibility="Collapsed" Background="{DynamicResource Skin.Surface}" BorderBrush="{DynamicResource Skin.Control.Edge}"
+                    BorderThickness="1" CornerRadius="4" Padding="8,4" SnapsToDevicePixels="True">
+              <TextBlock x:Name="ReadingNoteText" FontFamily="{DynamicResource Skin.Font.Body}" FontSize="{DynamicResource Skin.Size.Small}"
+                         Foreground="{DynamicResource Skin.Text}" c:LiveRegion.Says="Assertive" />
+            </Border>
+          </Canvas>
 
           <TextBlock FontSize="14" Margin="0,8,0,0" VerticalAlignment="Top" TextWrapping="Wrap" TextTrimming="None"
                      Visibility="{Binding IsEmpty, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}">

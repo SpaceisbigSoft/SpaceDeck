@@ -122,6 +122,11 @@ internal static class DeviceCardMenu
                 Add("Automatic size", () => dashboard.SetReadingSize(tile, entry.Id, null));
             }
 
+            if (devices.Entries.Count > 1)
+            {
+                Add("Make a separate tile", () => dashboard.SeparateReading(tile, entry.Id));
+            }
+
             items.Add(new Separator());
         }
 

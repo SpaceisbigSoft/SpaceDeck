@@ -22,10 +22,11 @@ internal sealed record ReadingScene(Rect Room, IReadOnlyList<CardSpot> Cards, IR
 /// <param name="BeforeId">On that card in front of this one; null = at the end.</param>
 /// <param name="Mark">The line that shows the place.</param>
 /// <param name="Cells">The place of a tile of its own.</param>
-internal sealed record ReadingDrop(string? TileId, string? BeforeId, Rect Mark, CellRect? Cells)
+/// <param name="Pointer">The cell the pointer is at, which that place is found by.</param>
+internal sealed record ReadingDrop(string? TileId, string? BeforeId, Rect Mark, CellRect? Cells = null, (int Col, int Row) Pointer = default)
 {
     /// <summary>Everything stays as it is.</summary>
-    public static readonly ReadingDrop None = new(null, null, Rect.Empty, null);
+    public static readonly ReadingDrop None = new(null, null, Rect.Empty);
 }
 
 /// <summary>A drag of one reading or heading: positions in, the drop out. Knows nothing of windows or of what is saved.</summary>
@@ -77,8 +78,8 @@ internal sealed class ReadingDrag(string tileId, string id, bool isHeading, Poin
         }
 
         var (colSpan, rowSpan) = alone is { } its ? (its.ColSpan, its.RowSpan) : (DeviceTiles.ColSpan, TileSpec.MinimumSize(WidgetType.Devices).RowSpan);
-        var cells = PlaceFor(taken, col, row, colSpan, rowSpan, scene.Columns);
-        return cells == alone ? ReadingDrop.None : new ReadingDrop(null, null, Rect.Empty, cells);
+        var cells = CardMoves.PlaceFor(taken, col, row, colSpan, rowSpan, scene.Columns);
+        return cells == alone ? ReadingDrop.None : new ReadingDrop(null, null, Rect.Empty, cells, (col, row));
     }
 
     private ReadingDrop OnCard(Point at, CardSpot card)
@@ -98,7 +99,7 @@ internal sealed class ReadingDrag(string tileId, string id, bool isHeading, Poin
             return ReadingDrop.None; // it stands there now
         }
 
-        return new ReadingDrop(card.TileId, before, MarkAt(card, on ?? items.LastOrDefault(), isAfter), null);
+        return new ReadingDrop(card.TileId, before, MarkAt(card, on ?? items.LastOrDefault(), isAfter));
     }
 
     /// <summary>The space between two belongs to the nearer one, and below a low one to it as far as its line goes.</summary>
@@ -112,22 +113,6 @@ internal sealed class ReadingDrag(string tileId, string id, bool isHeading, Poin
         item is null ? new Rect(card.Bounds.Left, card.Bounds.Top, card.Bounds.Width, MarkSize)
         : item.IsWide ? new Rect(item.Bounds.Left, (isAfter ? item.Bounds.Bottom : item.Bounds.Top) - (MarkSize / 2), item.Bounds.Width, MarkSize)
         : new Rect((isAfter ? item.Bounds.Right + (CardFlow.Gap / 2) : item.Bounds.Left - (CardFlow.Gap / 2)) - (MarkSize / 2), item.Bounds.Top, MarkSize, item.Bounds.Height);
-
-    /// <summary>
-    /// The place for a new tile dropped at a cell: around it, in columns where nothing is in the way if there are any near by; else
-    /// what is there gives way.
-    /// </summary>
-    internal static CellRect PlaceFor(IReadOnlyList<CellRect> tiles, int col, int row, int colSpan, int rowSpan, int columns = GridLayout.Columns)
-    {
-        colSpan = Math.Clamp(colSpan, 1, columns);
-        col = Math.Clamp(col, 0, columns - 1);
-        row = Math.Clamp(row, 0, GridLayout.MaxRow);
-        var last = columns - colSpan;
-        var middle = Math.Clamp(col - ((colSpan - 1) / 2), 0, last);
-        var free = Enumerable.Range(Math.Max(0, col - colSpan + 1), colSpan).Where(c => c <= last)
-            .Where(c => !tiles.Any(t => t.Overlaps(new CellRect(c, row, colSpan, rowSpan)))).OrderBy(c => Math.Abs(c - middle)).ThenBy(c => c).ToList();
-        return new CellRect(free.Count > 0 ? free[0] : middle, row, colSpan, rowSpan);
-    }
 }
 
 /// <summary>The size of one reading while its corner is dragged, or by the arrow keys: steps only, from the size it is shown with.</summary>

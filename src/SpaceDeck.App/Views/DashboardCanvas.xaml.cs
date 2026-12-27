@@ -187,6 +187,7 @@ public partial class DashboardCanvas : UserControl
         // A different dashboard starts at the top.
         DataContextChanged += (_, _) =>
         {
+            CancelReading();
             Scroller.ScrollToTop();
             Watch(DataContext as DashboardDocumentViewModel);
         };
@@ -470,6 +471,12 @@ public partial class DashboardCanvas : UserControl
             return;
         }
 
+        if (OpenCardMenu(e, dashboard))
+        {
+            e.Handled = true;
+            return;
+        }
+
         var (tile, row) = SectionRowMenu.Find(e.OriginalSource);
         if (tile is null || tile.Type != WidgetType.Section)
         {
@@ -694,6 +701,8 @@ public partial class DashboardCanvas : UserControl
         if (!EditMode)
         {
             EndDrag(commit: false);
+            CancelReading();
+            HideNote();
         }
 
         if (_panel is not null)
@@ -724,7 +733,7 @@ public partial class DashboardCanvas : UserControl
 
     private void BeginDrag(DragKind kind, object sender, MouseButtonEventArgs e)
     {
-        if (!EditMode || _panel is null || _drag != DragKind.None
+        if (!EditMode || _panel is null || _drag != DragKind.None || _reading is not null
             || sender is not FrameworkElement element || element.DataContext is not TileViewModel tile)
         {
             return;
@@ -944,7 +953,13 @@ public partial class DashboardCanvas : UserControl
 
     private void NewChrome_KeyDown(object sender, KeyEventArgs e)
     {
-        if (sender is not FrameworkElement { DataContext: TileViewModel tile } || Document is not { } dashboard || _drag != DragKind.None)
+        if (e.Key == Key.Escape && _drag != DragKind.None)
+        {
+            EndDrag(commit: false);
+            e.Handled = true;
+        }
+
+        if (sender is not FrameworkElement { DataContext: TileViewModel tile } || Document is not { } dashboard || _drag != DragKind.None || e.Handled)
         {
             return;
         }
