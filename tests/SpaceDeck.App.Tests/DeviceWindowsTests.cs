@@ -40,7 +40,7 @@ public sealed class DeviceWindowsTests
         {
             Assert.Equal(card.AllSensorIds.Order(), model.Groups.SelectMany(g => g.Rows).Select(r => r.Id).Order());
             model.ApplyTo(spec);
-            Assert.Equal((["gone/sensor"], ["gone/other"]), (spec.HiddenRows, spec.Rows)); // nothing touched
+            Assert.Equal(("gone/sensor", "gone/other"), (Assert.Single(spec.HiddenRows!), Assert.Single(spec.Rows!))); // nothing touched
 
             Row(model, on).IsShown = false;
             Row(model, off).IsShown = true;
@@ -69,6 +69,7 @@ public sealed class DeviceWindowsTests
         using var pc = new Pc();
         var spec = new TileSpec { Type = WidgetType.Devices };
         using var model = new ChooseReadingsViewModel(pc.Store, CpuCard(pc, spec), pc.Store.Sensors, spec);
+        Assert.Equal("Temperature", Row(model, Pc.Id(Cpu, "CPU Package", SensorKind.Temperature)).Name); // as on the card
         model.SelectAllCommand.Execute(null);
         Assert.All(model.Groups, g => Assert.True(g.All));
         var cores = model.Groups.Single(g => g.Name == "Cores");
@@ -114,6 +115,7 @@ public sealed class DeviceWindowsTests
         var spec = new TileSpec { Type = WidgetType.Devices, KindColours = new() { ["Later"] = "#123456", ["Fan"] = "#010203" } };
         var before = spec.KindColours;
         var previews = 0;
+        Assert.All(new ReadingColoursViewModel(new TileSpec(), () => { }).Rows, r => Assert.False(r.IsOwn)); // every default is one of the swatches
         var model = new ReadingColoursViewModel(spec, () => previews++);
         Assert.Equal(Enum.GetValues<ReadingColour>().Select(k => ReadingColours.NameOf(k)), model.Rows.Select(r => r.Name));
         var fan = model.Rows.Single(r => r.Kind == ReadingColour.Fan);
@@ -212,7 +214,7 @@ public sealed class DeviceWindowsTests
 
             Catalog(pc, 3, S("CPU Package", SensorKind.Temperature));
             var back = pc.Store.SensorsById[sensor.Id];
-            back.Update(71, 60, 71, DateTimeOffset.Now.ToUnixTimeMilliseconds());
+            back.Update(71, 60, 71, back.History.LastTime + 5000);
             Assert.Same(back, model.Sensor);
             Assert.Equal("", model.StateText);
             Assert.False(model.Lines[0].IsStopped);

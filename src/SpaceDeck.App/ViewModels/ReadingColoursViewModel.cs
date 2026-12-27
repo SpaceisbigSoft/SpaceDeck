@@ -40,10 +40,11 @@ public sealed class ReadingSwatch(ReadingColourRow row, string name, string hex)
 /// <summary>A kind of reading (or all of them) with its colour.</summary>
 public sealed class ReadingColourRow : ObservableObject
 {
-    private static readonly (string Name, string Hex)[] Palette =
+    /// <summary>The defaults of the kinds, so that each can be picked for any other.</summary>
+    private static readonly (string Name, ReadingColour Of)[] Palette =
     [
-        ("White", "#e9e9e9"), ("Blue", "#70baff"), ("Teal", "#61d6c1"), ("Green", "#a8d978"),
-        ("Lilac", "#d4a8ff"), ("Pink", "#ffa3c3"), ("Orange", "#efb577"), ("Periwinkle", "#a5b3ff"),
+        ("White", ReadingColour.Other), ("Blue", ReadingColour.Fan), ("Teal", ReadingColour.Clock), ("Green", ReadingColour.Load),
+        ("Lilac", ReadingColour.Power), ("Pink", ReadingColour.Voltage), ("Orange", ReadingColour.Temperature), ("Periwinkle", ReadingColour.Data),
     ];
 
     internal ReadingColourRow(ReadingColour? kind, string name, string original, string hex, Action changed)
@@ -56,7 +57,7 @@ public sealed class ReadingColourRow : ObservableObject
             Refresh();
             changed();
         });
-        Swatches = [.. Palette.Select(p => new ReadingSwatch(this, p.Name, p.Hex))];
+        Swatches = [.. Palette.Select(p => new ReadingSwatch(this, p.Name, ReadingColours.Default(p.Of)))];
     }
 
     /// <summary>Null = one colour for all.</summary>
