@@ -9,6 +9,8 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views;
+using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
@@ -670,5 +672,46 @@ public sealed partial class DevicesTileTests
         ReadingStates.Attach(pc.Store);
         pc.Find(RadeonWithMemory(400, total, name));
         Assert.Contains(pc.Of(Radeon).Groups.SelectMany(g => g.Readings), r => r.Label == "Memory used" && r.Sensor.Kind == SensorKind.SmallData && r.Sensor.Value == 400);
+    });
+
+    [Fact]
+    public void TheShareOfTheMemory_FollowsItsSource() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(RadeonWithMemory(8000, 16000));
+        ReadingStates.Attach(pc.Store);
+        pc.Find(RadeonWithMemory(8000, 16000));
+        pc.Read();
+        pc.Read();
+        SensorItem Share() => pc.Of(Radeon).Groups.SelectMany(g => g.Readings).Single(r => r.Label == "Memory used").Sensor;
+        var used = pc.Devices.Shown.Single(s => s.Kind == SensorKind.SmallData);
+        List<float> Seen()
+        {
+            List<float> seen = [];
+            Share().History.ForEach((_, v) => seen.Add(v));
+            return seen;
+        }
+
+        // The service corrects a reading in the middle.
+        List<long> times = [];
+        used.History.ForEach((t, _) => times.Add(t));
+        Assert.True(times.Count >= 3);
+        used.History.Backfill([.. times], [.. times.Select((_, i) => (float?)(i == 1 ? 4000 : 8000))]);
+        pc.Read();
+        Assert.Equal((50f, 25f, 50f), (Seen()[0], Seen()[1], Seen()[^1]));
+
+        // Limits count at once, without another reading.
+        used.Rule = new AlertRule { SensorId = used.Id, WarningAbove = 4000 };
+        Assert.Equal((25d, ValueLevel.Warning), (Share().Rule!.WarningAbove, Share().Level));
+
+        // A correction by the user: also for what was read before.
+        pc.Customizations.Set(used.Id, new SensorOverride { Scale = 0.5 });
+        Assert.Equal((25f, 12.5f), (Share().Value, Seen()[1]));
+
+        // Every new sensor list has new objects.
+        pc.Find(RadeonWithMemory(8000, 16000));
+        pc.Find(RadeonWithMemory(8000, 16000));
+        Assert.Equal(1, pc.Devices.ShareCount);
+        pc.Dashboard.SetCardHidden(pc.Tile, pc.Of(Radeon).Card, hidden: true);
+        Assert.Equal(0, pc.Devices.ShareCount);
     });
 }

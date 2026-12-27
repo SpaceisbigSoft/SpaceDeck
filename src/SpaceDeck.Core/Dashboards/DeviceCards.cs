@@ -550,21 +550,22 @@ public static partial class DeviceCards
     /// <summary>
     /// The core of each per-core reading. With both kinds of core, Intel's clocks and temperatures say which ("P-Core #1",
     /// "E-Core #1") while the loads count all cores through, P-cores first. Without the driver there are only loads, and nothing
-    /// says which kind a core is: they are "Core 1" to "Core 24". So they are where the two counts don't agree: then the loads
-    /// are the cores, or the longer count.
+    /// says which kind a core is: they are "Core 1" to "Core 24". So they are where the two counts don't agree: then the count
+    /// with more readings to show is taken, of two equal ones the loads.
     /// </summary>
     /// <param name="processor">All of its sensors, also those the user hid and those that haven't delivered: one that is late must not number the others anew.</param>
     private static Dictionary<string, Core> Cores(IEnumerable<CardSensor> processor)
     {
-        var parsed = processor.DistinctBy(s => s.Id, StringComparer.Ordinal).Select(s => (s.Id, Match: CoreName().Match(s.OriginalName))).Where(x => x.Match.Success)
-            .Select(x => (x.Id, Type: x.Match.Groups["type"].Value.ToUpperInvariant(), Number: Number(x.Match, "core"), Thread: Number(x.Match, "thread"))).ToList();
+        var parsed = processor.DistinctBy(s => s.Id, StringComparer.Ordinal).Select(s => (s.Id, Match: CoreName().Match(s.OriginalName), IsThere: s.HasDelivered && !s.IsAdvanced && CoreKinds.Contains(s.Kind))).Where(x => x.Match.Success)
+            .Select(x => (x.Id, x.IsThere, Type: x.Match.Groups["type"].Value.ToUpperInvariant(), Number: Number(x.Match, "core"), Thread: Number(x.Match, "thread"))).ToList();
         var plain = parsed.Where(x => x.Type.Length == 0).ToList();
         List<(string Type, int Number)> typed = [.. parsed.Where(x => x.Type.Length > 0).Select(x => (x.Type, x.Number)).Distinct()
             .OrderBy(c => c.Type switch { "P" => 0, "E" => 1, _ => 2 }).ThenBy(c => c.Number)];
         var places = typed.Select((c, i) => (c, i)).ToDictionary(x => x.c, x => x.i);
         var numbers = plain.Select(x => x.Number).Distinct().ToList();
         var agree = typed.Count > 0 && numbers.TrueForAll(n => n >= 1 && n <= typed.Count) && (numbers.Count == 0 || numbers.Count == typed.Count);
-        var plainIsWhole = numbers.Count >= typed.Count;
+        var plainIsWhole = plain.Where(x => x.IsThere).Select(x => x.Number).Distinct().Count()
+            >= parsed.Where(x => x.IsThere && x.Type.Length > 0).Select(x => (x.Type, x.Number)).Distinct().Count();
         return parsed.ToDictionary(x => x.Id, x =>
             x.Type.Length > 0 ? new Core(x.Type, x.Number, x.Thread, places[(x.Type, x.Number)], agree || !plainIsWhole)
             : agree ? new Core(typed[x.Number - 1].Type, typed[x.Number - 1].Number, x.Thread, x.Number - 1, true)

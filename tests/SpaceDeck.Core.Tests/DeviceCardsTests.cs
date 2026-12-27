@@ -391,6 +391,15 @@ public sealed class DeviceCardsTests
         Assert.EndsWith("Load/CPU Core #9", card.Groups[1].SensorIds[8], StringComparison.Ordinal);
     }
 
+    /// <summary>A few clocks with names of their own that never sent anything, beside loads that did: the loads are shown.</summary>
+    [Fact]
+    public void WhereTheNamedCoresAreSilent_TheLoadsAreShown()
+    {
+        var pc = Device(Cpu, "Intel Core Ultra", HardwareKind.Cpu, (SensorKind.Clock, ["P-Core #1", "P-Core #2", "E-Core #1"]), (SensorKind.Load, ["CPU Core #1", "CPU Core #2"]));
+        Assert.Equal(["Core 1", "Core 2"], LabelsOf(Card(pc.Select(s => s.Kind == SensorKind.Clock ? s with { HasDelivered = false } : s), Cpu)));
+        Assert.Equal(["P-core 1", "P-core 2", "E-core 1"], LabelsOf(Card(pc, Cpu)));
+    }
+
     /// <summary>One core hidden everywhere: the loads of the others keep their names.</summary>
     [Fact]
     public void AHiddenCore_DoesNotRenameTheOthers()

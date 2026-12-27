@@ -206,6 +206,9 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
     internal IReadOnlyList<DeviceCard> HiddenCards { get; private set; } = [];
 
     /// <summary>For tests.</summary>
+    internal int ShareCount => _shares.Count;
+
+    /// <summary>For tests.</summary>
     internal Func<long> ClockMs { get; set; } = () => Environment.TickCount64;
 
     /// <summary>Every reading on the cards, as the rest of the app knows it.</summary>
@@ -220,6 +223,7 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
         _store.ValuesApplied -= OnValues;
         _store.CatalogApplied -= Refresh;
         _store.CustomizationApplied -= OnCustomized;
+        _shares.ForEach(s => s.Dispose());
         _store.PropertyChanged -= OnStoreChanged;
     }
 
@@ -232,6 +236,13 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
         IsOrdered = _spec.RowOrder is { Count: > 0 };
         (var shown, HiddenCards) = DeviceCards.Split(sensors, _spec);
         KeyedRows.Sync(_cards, shown, row => row.Key, card => card.Key, card => new DeviceCardItem(card), (row, card) => row.Update(card, GroupsOf(card)));
+        var used = _cards.SelectMany(c => c.Groups).SelectMany(g => g.Readings).Select(r => r.Sensor).ToHashSet();
+        foreach (var old in _shares.Where(s => !used.Contains(s.Item)).ToList())
+        {
+            old.Dispose(); // the sensor has a new object, or isn't shown any more
+            _shares.Remove(old);
+        }
+
         RefreshLegend();
 
         HiddenText = HiddenCards.Count == 0 ? "" : $"Hidden: {string.Join(", ", HiddenCards.Select(c => c.Title))}.";
@@ -339,7 +350,11 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
         return facts.ToHashCode();
     }
 
-    private void OnCustomized(string? sensorId) => Refresh();
+    private void OnCustomized(string? sensorId)
+    {
+        Refresh();
+        _shares.ForEach(s => s.Update(isReading: false));
+    }
 
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
