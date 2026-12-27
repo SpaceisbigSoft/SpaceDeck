@@ -99,7 +99,13 @@ public sealed class DialogService
     public bool ChooseReadings(DeviceCard card, IReadOnlyList<SensorItem> all, TileSpec spec)
     {
         using var model = new ChooseReadingsViewModel(_store, card, all, spec);
-        return new ChooseReadingsWindow(model) { Owner = Owner }.ShowDialog() == true;
+        if (new ChooseReadingsWindow(model) { Owner = Owner }.ShowDialog() != true)
+        {
+            return false;
+        }
+
+        model.ApplyTo(spec);
+        return true;
     }
 
     /// <summary>"Colors…" of a Devices tile. The tile follows while the window is open; false = cancelled, and <paramref name="spec"/> is as before.</summary>
@@ -120,14 +126,20 @@ public sealed class DialogService
     /// <param name="ink">The colour of its kind on the dashboard.</param>
     public void ShowReading(SensorItem sensor, System.Windows.Media.Brush ink)
     {
-        using var model = new ReadingDetailViewModel(_store, sensor, ink) { EditLimits = LimitsOf, OpenHistory = HistoryOf };
-        new ReadingDetailWindow(model) { Owner = Owner }.ShowDialog();
+        using var model = new ReadingDetailViewModel(_store, sensor, ink) { EditLimits = _editLimits };
+        if (new ReadingDetailWindow(model, _openHistory is not null) { Owner = Owner }.ShowDialog() == true && model.Sensor is { } shown)
+        {
+            _openHistory?.Invoke(shown);
+        }
     }
 
-    /// <summary>Opens one sensor's limits, and its graph on the History page. Set at the start; null = no button for it.</summary>
-    internal Action<SensorItem>? LimitsOf { get; set; }
+    private Action<SensorItem>? _editLimits;
+    private Action<SensorItem>? _openHistory;
 
-    internal Action<SensorItem>? HistoryOf { get; set; }
+    /// <summary>Where the buttons of <see cref="ShowReading"/> lead. Without it (as in tests) they are left out.</summary>
+    /// <param name="editLimits">Opens the window with a sensor's limits.</param>
+    /// <param name="openHistory">Shows a sensor on the History page.</param>
+    public void Attach(Action<SensorItem> editLimits, Action<SensorItem> openHistory) => (_editLimits, _openHistory) = (editLimits, openHistory);
 
     /// <summary>The "Build sidebar" checklist. Returns the layout and whether it replaces <paramref name="existing"/>; null if cancelled.</summary>
     /// <param name="existing">The sidebar dashboard to update, or null for a new one.</param>

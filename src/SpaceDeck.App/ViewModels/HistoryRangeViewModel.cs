@@ -720,7 +720,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
         }
     }
 
-    private static IEnumerable<(SensorItem Sensor, double Value, bool IsCritical, bool IsBelow)> LimitsOf(SensorItem sensor)
+    internal static IEnumerable<(SensorItem Sensor, double Value, bool IsCritical, bool IsBelow)> LimitsOf(SensorItem sensor)
     {
         if (ReadingRules.LimitsOf(ReadingStates.FactsOf(sensor)) is not { Rule: var rule })
         {

@@ -7,6 +7,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Status;
 using SpaceDeck.Core.Storage;
 using SpaceDeck.Integrations.FanControl;
 
@@ -236,6 +237,13 @@ public partial class App : Application
             },
             sensor => _services.GetRequiredService<SensorsViewModel>().EditLimitCommand.Execute(sensor),
             _services.GetRequiredService<AlertsViewModel>().LimitsWithoutSensor);
+        _services.GetRequiredService<DialogService>().Attach(
+            sensor => _services.GetRequiredService<SensorsViewModel>().EditLimitCommand.Execute(sensor),
+            sensor =>
+            {
+                pages.RunStatusActionCommand.Execute(new StatusAction(StatusActionKind.ShowGraph, "", sensor.Id));
+                window.RestoreFromTray(); // the dashboard can be in a window of its own
+            });
         if (AppMode.IsReplay)
         {
             window.Title = $"SpaceDeck — replay of {AppMode.ReplayName}";
