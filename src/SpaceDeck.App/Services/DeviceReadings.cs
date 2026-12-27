@@ -14,6 +14,7 @@ internal static class DeviceReadings
         ArgumentNullException.ThrowIfNull(store);
         return
         [
+            // Name, not ListName: only the user's own and a stick's slot differ from the hardware's, and only those take the place of "Temperature".
             .. store.Sensors.Select(s => new CardSensor(
                 s.Id, s.HardwareId, s.GroupName, s.HardwareKind, s.Kind, s.OriginalName, s.Name, s.IsHidden, s.IsAdvanced, s.HasDelivered,
                 s.Kind == SensorKind.Fan ? Sections.HasTurned(s) : null, s.Nominal, store.MotherboardName)),
