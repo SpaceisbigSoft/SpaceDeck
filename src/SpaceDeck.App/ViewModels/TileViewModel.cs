@@ -155,6 +155,9 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
             case WidgetType.ActiveWarnings:
                 Warnings = new ActiveWarningsTile(store);
                 break;
+            case WidgetType.Devices:
+                Devices = new DevicesTile(spec, store);
+                break;
             case WidgetType.CoreMap:
                 CoreGroups = CoreMap.Build(store.Sensors, spec.Metric, store.Display);
                 break;
@@ -180,6 +183,9 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     /// <summary>The "Warnings" tile's content; null on every other kind.</summary>
     public ActiveWarningsTile? Warnings { get; }
 
+    /// <summary>The "All devices" tile's cards; null on every other kind.</summary>
+    public DevicesTile? Devices { get; }
+
     /// <summary>Section tile content (heading, hardware name, rows).</summary>
     public SectionTile? Section { get; }
 
@@ -187,7 +193,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     /// In a stacked layout (the sidebar) this tile is exactly as tall as its content. Until the sensors are known there are no
     /// rows: it then keeps its saved height, so the sidebar has its shape from the start (new look).
     /// </summary>
-    public bool FitsContent => Spec.Type == WidgetType.Section && !(SkinManager.NewLook && _store.Sensors.Count == 0);
+    public bool FitsContent => Spec.Type is WidgetType.Section or WidgetType.Devices && !(SkinManager.NewLook && _store.Sensors.Count == 0);
 
     public bool HasReadings => Readings.Count > 0;
 
@@ -273,6 +279,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         WidgetType.Image => "",
         WidgetType.ClosestToLimit => "Closest to limit",
         WidgetType.ActiveWarnings => "Warnings",
+        WidgetType.Devices => "All devices",
         WidgetType.Section => Section?.HardwareName ?? Sections.Find(Spec.Section)?.Title ?? "Section", // "Intel Core i9-14900K" beats "CPU"
         _ => (Reading is { } reading ? AutomaticName(reading.Sensor) : KeepsClassicWords ? null : AutomaticMissingName) ?? "Sensor",
     };
@@ -531,6 +538,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         Clock?.Dispose();
         Closest?.Dispose();
         Warnings?.Dispose();
+        Devices?.Dispose();
         Section?.Dispose();
         foreach (var cell in CoreGroups.SelectMany(g => g.Cells))
         {

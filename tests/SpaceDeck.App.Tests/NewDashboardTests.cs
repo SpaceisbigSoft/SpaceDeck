@@ -257,15 +257,15 @@ public sealed class NewDashboardTests
     {
         using var pc = new Pc();
         var model = new NewDashboardViewModel(pc.Store.Sensors, Unique);
-        Assert.Equal([DashboardStarter.WideScreen, DashboardStarter.TallScreen, DashboardStarter.SquareScreen, DashboardStarter.Empty], model.Choices.Select(c => c.Starter));
+        Assert.Equal([DashboardStarter.AllDevices, DashboardStarter.WideScreen, DashboardStarter.TallScreen, DashboardStarter.SquareScreen, DashboardStarter.Empty], model.Choices.Select(c => c.Starter));
         Assert.All(model.Choices, c => Assert.True(c.IsAvailable));
         Assert.Equal((DashboardStarter.Empty, "Dashboard 2", ""), (model.Selected.Starter, model.Name, model.NameHint));
 
-        model.Selected = model.Choices[1];
+        model.Selected = model.Choices[2];
         Assert.Equal("Tall small screen", model.Name);
 
         model.Name = "Dashboard";
-        model.Selected = model.Choices[2];
+        model.Selected = model.Choices[3];
         Assert.Equal("Dashboard", model.Name);
         Assert.Contains("Dashboard 2", model.NameHint, StringComparison.Ordinal);
         Assert.Equal("Dashboard 2", model.Create().Name);
@@ -500,11 +500,11 @@ public sealed class NewDashboardTests
         window.MaxHeight = 420;
         WpfApp.Settle();
         Assert.True(window.ActualHeight <= 420);
-        Assert.Equal(4, window.ChoiceList.Items.Count);
+        Assert.Equal(5, window.ChoiceList.Items.Count);
         Assert.True(window.ChoiceList.ActualHeight < 380); // it scrolls, and the buttons below it are inside the window
         window.ChoiceList.SelectedIndex = 0;
         WpfApp.Settle();
-        Assert.Equal((DashboardStarter.WideScreen, "Wide small screen"), (model.Selected.Starter, window.NameBox.Text));
+        Assert.Equal((DashboardStarter.AllDevices, "Devices"), (model.Selected.Starter, window.NameBox.Text));
         window.Close();
         if (newLook)
         {

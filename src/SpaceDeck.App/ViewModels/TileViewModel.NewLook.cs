@@ -36,8 +36,12 @@ public sealed partial class TileViewModel
         Reading?.Sensor is { } sensor && sensor.Kind == SensorKind.Fan && PumpNames.SaysPump(sensor.OriginalName)
             && Title == StatusNames.Pump(sensor.HardwareKind) ? StatusNames.ClassicPump(sensor.HardwareKind)! : Title;
 
-    /// <summary>A Cooling group: how many fans a PC has isn't known when a dashboard is made, so it is shown as high as its rows.</summary>
-    public bool GrowsWithRows => SkinManager.NewLook && Type == WidgetType.Section && Spec.Section == "cooling" && SectionLayouts.IsPart(Spec.Layout);
+    /// <summary>
+    /// A Cooling group or the devices' cards: how many fans or devices a PC has isn't known when a dashboard is made, so it is
+    /// shown as high as its rows.
+    /// </summary>
+    public bool GrowsWithRows => SkinManager.NewLook && (Type == WidgetType.Devices
+        || (Type == WidgetType.Section && Spec.Section == "cooling" && SectionLayouts.IsPart(Spec.Layout)));
 
     /// <summary>The user's own choices that decide how high it must be: after a change of these it takes its new height at once.</summary>
     internal string RowsSetup => $"{RowSpan}/{ColSpan}/{Spec.Rows?.Count}/{Spec.HiddenRows?.Count}/{Spec.BigRows?.Count}";
@@ -200,6 +204,7 @@ public sealed partial class TileViewModel
             .Select(s => (s, (TileSpec?)Spec, row.Total is { } parts && parts.All(p => p.Value is not null) ? parts.Sum(p => (double)p.Value!.Value) : (double?)null))),
         WidgetType.CoreMap => CoreGroups.SelectMany(g => g.Cells).Select(c => (c.Sensor, (TileSpec?)null, (double?)null)),
         WidgetType.Text => [], // words without marks
+        WidgetType.Devices => Devices!.Shown.Select(s => (s, (TileSpec?)null, (double?)null)), // the sensors' own limits
         _ => Readings.Select(r => (r.Sensor, (TileSpec?)Spec, (double?)null)),
     };
 
