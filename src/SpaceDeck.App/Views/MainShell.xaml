@@ -251,6 +251,9 @@
                          FontSize="{DynamicResource Skin.Size.Body}" Foreground="{DynamicResource Skin.TextMuted}"
                          Visibility="{Binding SelectedFanProfile, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
             </Grid>
+            <Button Content="Colors…" Command="{Binding Dashboards.Selected.ChooseReadingColoursCommand}" Style="{DynamicResource Ui.Button}" Margin="0,0,8,0"
+                    ToolTip="The colors of the graphs on this dashboard"
+                    Visibility="{Binding Dashboards.Selected.HasDevices, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
             <Button Content="Open in own window" Command="{Binding Dashboards.OpenWindowCommand}" Style="{DynamicResource Ui.Button}" Margin="0,0,8,0"
                     ToolTip="For a second monitor or full screen" />
             <Button Content="Edit layout" Command="{Binding Dashboards.ToggleEditCommand}" Style="{DynamicResource Ui.Button}" />

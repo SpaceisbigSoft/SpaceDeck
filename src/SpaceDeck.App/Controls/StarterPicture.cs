@@ -32,6 +32,7 @@ public sealed class StarterPicture : FrameworkElement, IPixelGridElement
         DashboardStarter.WideScreen => new Size(112, 28),
         DashboardStarter.TallScreen => new Size(20, 72),
         DashboardStarter.SquareScreen => new Size(56, 56),
+        DashboardStarter.AllDevices => new Size(112, 64),
         _ => new Size(96, 64),
     };
 
@@ -52,6 +53,19 @@ public sealed class StarterPicture : FrameworkElement, IPixelGridElement
                 break;
             case DashboardStarter.SquareScreen:
                 Fill(box, (0, 0, 56, 28), (0, 31, 27, 25), (29, 31, 27, 25));
+                break;
+            case DashboardStarter.AllDevices:
+                // Three columns of cards: a line, and readings of different number below it.
+                (double X, double Y, int Rows)[] cards = [(0, 0, 2), (0, 40, 1), (39, 0, 3), (78, 0, 1), (78, 26, 2)];
+                foreach (var (x, y, rows) in cards)
+                {
+                    Fill(edge, (x, y, 34, 2));
+                    for (var i = 0; i < rows * 3; i++)
+                    {
+                        Fill(box, (x + (i % 3 * 12), y + 6 + (i / 3 * 14), 10, 10));
+                    }
+                }
+
                 break;
             default:
                 // A dashed frame, from short lines so that they are whole pixels too.
