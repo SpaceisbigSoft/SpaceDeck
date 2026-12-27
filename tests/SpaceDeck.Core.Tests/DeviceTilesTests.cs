@@ -184,6 +184,14 @@ public sealed class DeviceTilesTests
         Assert.Equal("Games", doc.Tiles.Single(t => t.Hardware == "ssd/0").Labels!["ssd/0"]);
         Assert.Equal(New, Assert.Single(DeviceTiles.Missing(doc, Cards(pc))).HardwareName);
         Assert.Empty(DeviceTiles.Missing(doc, Cards(pc))); // removed by the user, while the old one's tile is still there
+
+        // The same when he added it himself before it came.
+        doc = WithDrive();
+        var added = DeviceTiles.TileFor(Cards(pc).Single(c => c.Key == "ssd/0"), doc);
+        doc.Tiles.Add(added);
+        DeviceTiles.NoteTiles(doc);
+        doc.Tiles.Remove(added);
+        Assert.Empty(DeviceTiles.Missing(doc, Cards(pc)));
     }
 
     /// <summary>Two equal drives can't be told apart, and a name without a model says nothing: then the id counts.</summary>

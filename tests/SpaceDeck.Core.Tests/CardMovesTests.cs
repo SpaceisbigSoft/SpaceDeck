@@ -246,6 +246,26 @@ public sealed class CardMovesTests
         Assert.Equal(Cpu, mixed.Hardware);
         Assert.Equal([Load, Warm], On(mixed));
         Assert.Equal([Used], On(drive));
+
+        // The old device's own tile has it and isn't there: then the new device shows it.
+        (doc.Tiles, drive) = ([new TileSpec { Type = WidgetType.Devices, Hardware = "old", HardwareName = "Old drive", Rows = ["old/x"] }, Tile(Drive)], doc.Tiles[2]);
+        doc.ReplaceSensor("old/x", Warm);
+        CardMoves.Rehome(Pc(), doc, Warm);
+        Assert.Equal([Warm, Used], On(doc.Tiles[1]));
+    }
+
+    [Fact]
+    public void AHeadingFromAnotherCard_GoesWithItsLastReading()
+    {
+        var (board, cpu) = (Tile(DeviceCards.BoardKey), Tile(Cpu));
+        var (boardStart, cpuStart) = (On(board), On(cpu));
+        CardMoves.MoveTo(Pc(), board, cpu, "#fans", Load);
+        CardMoves.MoveTo(Pc(), cpu, board, "chip/Pump Fan", null);
+        Assert.Equal([Package, "#fans@board", "chip/System Fan #1", Load], On(cpu)[..4]);
+        CardMoves.MoveTo(Pc(), cpu, board, "chip/System Fan #1", null);
+        Assert.Equal(cpuStart, On(cpu));
+        Assert.Null(cpu.RowOrder);
+        Assert.Equal(boardStart, On(board));
     }
 
     [Fact]
