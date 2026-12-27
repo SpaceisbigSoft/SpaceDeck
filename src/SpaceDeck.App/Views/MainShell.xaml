@@ -17,6 +17,15 @@
     <DataTemplate DataType="{x:Type vm:DashboardViewModel}"><v:DashboardPage /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:FanProfilesViewModel}"><v:FanProfilesView /></DataTemplate>
 
+    <!-- For the open dashboard, without editing it: the button with three dots, and a right-click on its tab. -->
+    <ContextMenu x:Key="DashboardMenu" x:Shared="False">
+      <MenuItem Header="Rename dashboard…" Command="{Binding Dashboards.RenameDashboardCommand}" />
+      <MenuItem Header="Duplicate dashboard" Command="{Binding Dashboards.DuplicateDashboardCommand}" />
+      <MenuItem Header="Export…" Command="{Binding Dashboards.ExportDashboardCommand}" />
+      <Separator />
+      <MenuItem Header="Delete dashboard…" Command="{Binding Dashboards.DeleteDashboardCommand}" />
+    </ContextMenu>
+
     <!-- Menu row: icon, title, and the mark on Alerts. -->
     <DataTemplate x:Key="MenuRow" DataType="{x:Type vm:MenuPage}">
       <StackPanel Orientation="Horizontal">
@@ -195,7 +204,8 @@
               <TextBlock Text="+ New dashboard" FontSize="{DynamicResource Skin.Size.Heading}" Foreground="{DynamicResource Skin.TextMuted}" />
             </Button>
             <c:NavList ItemsSource="{Binding Dashboards.Dashboards}" SelectedItem="{Binding Dashboards.Selected}"
-                       Style="{DynamicResource Ui.TabStrip}" VerticalAlignment="Bottom" TabIndex="0" AutomationProperties.Name="Dashboards">
+                       Style="{DynamicResource Ui.TabStrip}" VerticalAlignment="Bottom" TabIndex="0" AutomationProperties.Name="Dashboards"
+                       ContextMenu="{StaticResource DashboardMenu}" ContextMenuOpening="Tabs_ContextMenuOpening">
               <c:NavList.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:DashboardDocumentViewModel}">
                   <TextBlock Text="{Binding Name}" FontSize="{DynamicResource Skin.Size.Heading}" MaxWidth="240" TextTrimming="CharacterEllipsis" />
@@ -256,7 +266,11 @@
                     Visibility="{Binding Dashboards.Selected.HasDevices, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
             <Button Content="Open in own window" Command="{Binding Dashboards.OpenWindowCommand}" Style="{DynamicResource Ui.Button}" Margin="0,0,8,0"
                     ToolTip="For a second monitor or full screen" />
-            <Button Content="Edit layout" Command="{Binding Dashboards.ToggleEditCommand}" Style="{DynamicResource Ui.Button}" />
+            <Button Content="Edit layout" Command="{Binding Dashboards.ToggleEditCommand}" Style="{DynamicResource Ui.Button}" Margin="0,0,8,0" />
+            <Button x:Name="DashboardMore" Click="DashboardMore_Click" Style="{DynamicResource Ui.Button}" ContextMenu="{StaticResource DashboardMenu}"
+                    ToolTip="Rename, duplicate, export or delete this dashboard" AutomationProperties.Name="More for this dashboard: rename, duplicate, export, delete">
+              <TextBlock Text="&#xE712;" FontFamily="{StaticResource IconFont}" />
+            </Button>
           </WrapPanel>
           <WrapPanel>
             <WrapPanel.Style>

@@ -28,8 +28,9 @@
 
     <SummaryInformation Description="SpaceDeck hardware monitor" />
 
-    <!-- Remove the old version before installing the new one, so files and the service are always replaced cleanly. -->
-    <MajorUpgrade Schedule="afterInstallInitialize"
+    <!-- Remove the old version before installing the new one, so files and the service are always replaced cleanly.
+         Also a test build with the same number, or both would be listed in Apps. -->
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of SpaceDeck is already installed. Uninstall it first to go back to an older version. Then check in its Settings that it starts with Windows, if you want that." />
 
     <!--
@@ -38,6 +39,15 @@
       would be skipped, then removed with the old version, and be missing. Only our own folder is concerned.
     -->
     <Property Id="REINSTALLMODE" Value="amus" />
+
+    <!--
+      No "restart required" that isn't. Windows' Restart Manager can't close the collector's GPU reader (a program of the
+      service, in another session: RmRebootReasonSessionMismatch, measured 2026-12-27) and asked for a restart twice on every
+      upgrade, although stopping the service ends it before a file is replaced. The app is closed below, as before.
+      Should a file really be in use, Windows replaces it at the next restart, without asking for one.
+    -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <Property Id="REBOOT" Value="ReallySuppress" />
 
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
