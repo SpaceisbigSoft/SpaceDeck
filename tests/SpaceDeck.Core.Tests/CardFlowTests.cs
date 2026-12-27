@@ -55,6 +55,8 @@ public sealed class CardFlowTests
         var spec = Spec();
         spec.RowOrder = [.. CardFlow.Move(CardFlow.Order(card, spec), "c7", "a")];
         Assert.Equal(["c7", "a", "#cores"], CardFlow.Items(card, spec).Select(i => i.Id)); // dragged out: always there
+        spec.RowOrder = [.. CardFlow.Move(CardFlow.StandardOrder(card), "a", "c9")]; // among them: the ones behind it close too
+        Assert.Equal(["#cores", "a"], CardFlow.Items(card, spec).Select(i => i.Id));
     }
 
     [Theory]

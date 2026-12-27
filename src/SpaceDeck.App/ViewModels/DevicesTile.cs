@@ -188,7 +188,8 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
         Title = Card?.Title ?? spec.Labels?.GetValueOrDefault(spec.Hardware ?? "") ?? spec.HardwareName ?? "All devices";
         KindText = Card?.KindText ?? "";
         HiddenText = Card is null || spec.Only is not null ? "" : Card.HiddenCount == 0 ? "All readings shown" : string.Create(CultureInfo.CurrentCulture, $"{Card.HiddenCount} hidden");
-        StateText = Card is not null ? "" : StateOf(spec);
+        StateText = Card is null ? StateOf(spec)
+            : Entries.Count == 0 && spec.Only?.Find(id => !_store.SensorsById.ContainsKey(id)) is { } gone ? _store.StateOfMissing(ReadingState.KindOfId(gone), null).Text : "";
         Changed?.Invoke();
     }
 

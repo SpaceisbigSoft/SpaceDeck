@@ -1,3 +1,5 @@
+using SpaceDeck.Core.Customization;
+
 namespace SpaceDeck.Core.Dashboards;
 
 /// <summary>The tiles of a dashboard with a tile per device ("All devices"): where they go, and which are missing. Pure.</summary>
@@ -132,6 +134,80 @@ public static class DeviceTiles
         return tile;
     }
 
+    /// <summary>The tile's device had this id, and now another one has it: the drives are numbered anew when one is added or taken out.</summary>
+    internal static bool IsAnother(TileSpec tile, DeviceCard card) =>
+        tile.HardwareName is { } name && card.Key == tile.Hardware && HasNumber(card.Key) && !TiedHardware.IsSame(WithoutNumber(name), WithoutNumber(card.Name));
+
+    /// <summary>There is one motherboard and one memory, whatever it is called.</summary>
+    private static bool HasNumber(string key) => key is not (DeviceCards.BoardKey or DeviceCards.MemoryKey);
+
+    /// <summary>"Samsung SSD 980 1TB #2" is told from its twin by a number that comes and goes with the other one.</summary>
+    private static string WithoutNumber(string name) =>
+        name.LastIndexOf(" #", StringComparison.Ordinal) is > 0 and var at && name.AsSpan(at + 2) is { Length: > 0 } number && !number.ContainsAnyExceptInRange('0', '9') ? name[..at] : name;
+
+    /// <summary>
+    /// A device that has another id now takes its tiles along, with all they have saved. One that is gone leaves its tile, and
+    /// what has its id now is a new device (<see cref="Missing"/>). For any dashboard.
+    /// </summary>
+    /// <returns>The tiles that changed.</returns>
+    public static IReadOnlyList<TileSpec> FollowDevices(DashboardDocument doc, IReadOnlyList<DeviceCard> cards)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(cards);
+        var tiles = doc.Tiles.Where(t => t is { Type: WidgetType.Devices, Hardware: { } key } && HasNumber(key)).ToList();
+        DeviceCard? Now(TileSpec tile) => cards.FirstOrDefault(c => c.Key == tile.Hardware);
+        var staying = tiles.Where(t => Now(t) is { } card && !IsAnother(t, card)).Select(t => t.Hardware!).ToHashSet(StringComparer.Ordinal);
+
+        // By its name, when it says which model it is and only one that nobody has a tile for fits.
+        var moved = new Dictionary<TileSpec, string>();
+        foreach (var tile in tiles.Where(t => !staying.Contains(t.Hardware!) || (Now(t) is { } card && IsAnother(t, card))))
+        {
+            var name = tile.HardwareName is null ? "" : WithoutNumber(tile.HardwareName);
+            if (TiedHardware.IsRealName(name)
+                && cards.Where(c => c.Key != tile.Hardware && !staying.Contains(c.Key) && TiedHardware.IsRealName(c.Name) && TiedHardware.IsSame(name, WithoutNumber(c.Name))).ToList() is [var its])
+            {
+                moved[tile] = its.Key;
+            }
+        }
+
+        var changed = new List<TileSpec>();
+        foreach (var tile in doc.Tiles.Where(t => t.Type == WidgetType.Devices))
+        {
+            // Its own readings; and those of other devices on it when all of that one's tiles have moved.
+            var ids = moved.Where(m => m.Key == tile || (m.Key.Hardware != tile.Hardware && !staying.Contains(m.Key.Hardware!))).Select(m => (From: m.Key.Hardware!, To: m.Value)).Distinct().ToList();
+            if (ids.Count > 0 && Rename(tile, id => ids.Where(m => id == m.From || id.StartsWith(m.From + "/", StringComparison.Ordinal)).Select(m => m.To + id[m.From.Length..]).FirstOrDefault() ?? id))
+            {
+                changed.Add(tile);
+            }
+        }
+
+        foreach (var (tile, key) in moved)
+        {
+            if (!staying.Contains(tile.Hardware!))
+            {
+                doc.DeviceKeys?.Remove(tile.Hardware!); // free: what has it now is new here
+            }
+
+            tile.Hardware = key;
+        }
+
+        return changed;
+    }
+
+    /// <summary>Gives the sensors and the device other ids. False = none of them is here.</summary>
+    private static bool Rename(TileSpec tile, Func<string, string> to)
+    {
+        var before = (tile.Rows, tile.HiddenRows, tile.Only, tile.RowOrder, tile.ReadingSizes, tile.Labels);
+        List<string>? All(List<string>? ids) => ids is null ? null : [.. ids.Select(to)];
+        Dictionary<string, string>? Keys(Dictionary<string, string>? map) => map?.ToDictionary(p => to(p.Key), p => p.Value, StringComparer.Ordinal);
+        (tile.Rows, tile.HiddenRows, tile.Only, tile.RowOrder) = (All(tile.Rows), All(tile.HiddenRows), All(tile.Only), All(tile.RowOrder));
+        (tile.ReadingSizes, tile.Labels) = (Keys(tile.ReadingSizes), Keys(tile.Labels));
+        return to(tile.Hardware!) != tile.Hardware || !Same(before.Rows, tile.Rows) || !Same(before.HiddenRows, tile.HiddenRows) || !Same(before.Only, tile.Only)
+            || !Same(before.RowOrder, tile.RowOrder) || !Same(before.ReadingSizes?.Keys, tile.ReadingSizes?.Keys);
+
+        static bool Same(IEnumerable<string>? a, IEnumerable<string>? b) => (a ?? []).SequenceEqual(b ?? []);
+    }
+
     /// <summary>
     /// The tiles for devices that this dashboard hasn't had yet: only on one with <see cref="DashboardDocument.DeviceKeys"/>,
     /// where they are noted. The tiles still have to be added, and to make room: one that had a place among the others before
@@ -147,9 +223,11 @@ public static class DeviceTiles
             return [];
         }
 
-        var had = doc.DeviceKeys.Concat(doc.Tiles.Where(t => t.Type == WidgetType.Devices).Select(t => t.Hardware!)).ToHashSet(StringComparer.Ordinal);
+        // Noted by its id; where another device's tile has that id, also by its name.
+        var its = doc.Tiles.Where(t => t.Type == WidgetType.Devices).ToLookup(t => t.Hardware!, StringComparer.Ordinal);
+        bool IsNew(DeviceCard card) => !its[card.Key].Any(t => !IsAnother(t, card)) && !doc.DeviceKeys.Contains(its[card.Key].Any() ? NamedKey(card) : card.Key);
         List<TileSpec> tiles = [.. doc.Tiles];
-        foreach (var card in cards.Where(c => !had.Contains(c.Key)))
+        foreach (var card in cards.Where(IsNew).ToList())
         {
             var tile = TileFor(card, tiles);
             if (doc.LateDevices is { } late)
@@ -167,9 +245,11 @@ public static class DeviceTiles
             tiles.Add(tile);
         }
 
-        Note(doc, cards.Select(c => c.Key));
+        Note(doc, [.. cards.Select(c => c.Key), .. cards.Where(c => its[c.Key].Any(t => IsAnother(t, c))).Select(NamedKey)]);
         return tiles[doc.Tiles.Count..];
     }
+
+    private static string NamedKey(DeviceCard card) => $"{card.Key}|{WithoutNumber(card.Name)}";
 
     /// <summary>Notes the devices that have a tile, however they got it: removed they don't come back by themselves.</summary>
     public static void NoteTiles(DashboardDocument doc)

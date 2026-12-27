@@ -210,6 +210,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         SaveNudges();
         _history.Undo(changes => ApplyChanges(changes, reopenWindows: true));
+        TakeDevices(isUndo: true);
         ShowLayoutSaved = false; // offered once
         OnHistoryChanged();
     }
@@ -219,6 +220,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         SaveNudges();
         _history.Redo(changes => ApplyChanges(changes, reopenWindows: true));
+        TakeDevices(isUndo: true);
         ShowLayoutSaved = false;
         OnHistoryChanged();
     }
@@ -613,9 +615,10 @@ public sealed partial class DashboardViewModel : ObservableObject
     /// for all. Not in the first half minute, when some are still to come, nor while somebody is about to change something; else
     /// once a minute, as a device counts only when it has given a reading.
     /// </summary>
-    private void TakeDevices()
+    /// <param name="isUndo">At once, also while editing: the state from before a device came must not take its tile away.</param>
+    private void TakeDevices(bool isUndo = false)
     {
-        if (_services.Store.IsSettling || IsEditing || _busy || ClockMs() - _devicesLookedMs < 60_000 || System.Windows.Interop.ComponentDispatcher.IsThreadModal
+        if (_services.Store.IsSettling || (IsEditing && !isUndo) || _busy || ClockMs() - _devicesLookedMs < 60_000 || System.Windows.Interop.ComponentDispatcher.IsThreadModal
             || !Dashboards.Any(d => d.AwaitsDevices) || Dashboards.Any(d => d.HasUnsavedNudges))
         {
             return;
