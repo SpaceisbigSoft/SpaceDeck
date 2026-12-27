@@ -746,6 +746,7 @@
           <Setter TargetName="ToolRow" Property="Canvas.Top" Value="-38" />
           <Setter TargetName="ToolRow" Property="Canvas.Left" Value="5" />
           <Setter TargetName="ToolRow" Property="MinWidth" Value="0" />
+          <Setter TargetName="ToolRow" Property="Background" Value="{DynamicResource Skin.Background}" />
         </MultiDataTrigger>
         <Trigger SourceName="Chrome" Property="IsMouseOver" Value="True">
           <Setter TargetName="Outline" Property="Stroke" Value="{DynamicResource Skin.Text}" />

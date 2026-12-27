@@ -897,7 +897,14 @@ public partial class DashboardCanvas : UserControl
     }
 
     /// <summary>The place where the dragged tile ends up.</summary>
-    private void ShowTarget() => ShowGhost(_tile is { } tile && Document is { } dashboard ? dashboard.LandingOf(tile, _target) : _target);
+    private void ShowTarget() => ShowGhost(_tile is { } tile && Document is { } dashboard ? InSight(dashboard.LandingOf(tile, _target), _target) : _target);
+
+    /// <summary>Where it ends up, or while that is scrolled out of sight the place at the pointer: a drag always shows one.</summary>
+    private CellRect InSight(CellRect landing, CellRect target)
+    {
+        var bounds = _panel!.TransformToVisual(Scroller).TransformBounds(_panel.CellBounds(landing));
+        return bounds.Bottom > 0 && bounds.Top < Scroller.ActualHeight ? landing : target;
+    }
 
     private void ShowGhost(CellRect cells)
     {

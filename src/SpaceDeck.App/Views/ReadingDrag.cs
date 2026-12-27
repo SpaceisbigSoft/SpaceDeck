@@ -9,7 +9,11 @@ namespace SpaceDeck.App.Views;
 internal sealed record ReadingSpot(string Id, Rect Bounds, bool IsHeading, bool IsWide);
 
 /// <summary>A device's card with what is on it, in its order.</summary>
-internal sealed record CardSpot(string TileId, Rect Bounds, IReadOnlyList<ReadingSpot> Items);
+internal sealed record CardSpot(string TileId, Rect Bounds, IReadOnlyList<ReadingSpot> Items)
+{
+    /// <summary>The part where its readings are seen: a card higher than its tile scrolls in it.</summary>
+    public Rect View { get; init; } = Bounds;
+}
 
 /// <summary>Where everything is at one moment of a drag, in the coordinates of the dashboard's grid: scrolling and the content size don't matter.</summary>
 /// <param name="Room">The grid with the free rows below it.</param>
@@ -86,7 +90,7 @@ internal sealed class ReadingDrag(string tileId, IReadOnlyList<string> ids, Poin
     private ReadingDrop OnCard(Point at, CardSpot card)
     {
         var items = card.Items;
-        var on = items.FirstOrDefault(i => IsOn(at, i, items));
+        var on = card.View.Contains(at) ? items.FirstOrDefault(i => IsOn(at, i, items)) : null;
         bool IsMoving(ReadingSpot item) => card.TileId == tileId && ids.Contains(item.Id);
         if (on is not null && IsMoving(on))
         {
@@ -115,9 +119,9 @@ internal sealed class ReadingDrag(string tileId, IReadOnlyList<string> ids, Poin
     private static Rect MarkAt(CardSpot card, ReadingSpot? item, bool isAfter)
     {
         var mark = LineAt(card, item, isAfter);
-        var (top, bottom) = (Math.Max(mark.Top, card.Bounds.Top), Math.Min(mark.Bottom, card.Bounds.Bottom));
+        var (top, bottom) = (Math.Max(mark.Top, card.View.Top), Math.Min(mark.Bottom, card.View.Bottom));
         return bottom > top ? new Rect(mark.Left, top, mark.Width, bottom - top)
-            : new Rect(card.Bounds.Left, mark.Top < card.Bounds.Top ? card.Bounds.Top : card.Bounds.Bottom - MarkSize, card.Bounds.Width, MarkSize);
+            : new Rect(card.View.Left, mark.Top < card.View.Top ? card.View.Top : card.View.Bottom - MarkSize, card.View.Width, MarkSize);
     }
 
     private static Rect LineAt(CardSpot card, ReadingSpot? item, bool isAfter) =>
@@ -131,7 +135,7 @@ internal sealed class ReadingResize
 {
     private readonly CardSize? _own;
     private readonly CardSize _shown;
-    private readonly bool _isBeside;
+    private readonly Func<int, bool> _isBeside;
     private readonly int _units;
     private readonly double _unitWidth;
     private readonly double _textScale;
@@ -140,14 +144,15 @@ internal sealed class ReadingResize
     /// <param name="units">Of a line on this card (<see cref="CardPlan.Units"/>).</param>
     /// <param name="cardWidth">What a line has for its readings.</param>
     /// <param name="textScale">Larger text makes the heights larger.</param>
-    public ReadingResize(CardCell cell, int units, double cardWidth, double textScale = 1, Point start = default)
+    /// <param name="isBeside">Whether it has its graph beside it when normal at a width; null = as it is shown, at that width.</param>
+    public ReadingResize(CardCell cell, int units, double cardWidth, double textScale = 1, Point start = default, Func<int, bool>? isBeside = null)
     {
         (_own, _units, _textScale, _start) = (cell.Item.Size, units, textScale, start);
         _unitWidth = Math.Max(1, (cardWidth + CardFlow.Gap) / units);
-        _isBeside = cell.Look == CardItemLook.Beside;
         _shown = new CardSize(
             cell.Units >= units ? CardFlow.Units : Widths.MinBy(w => Math.Abs(w - cell.Units)),
             cell.Look switch { CardItemLook.Small => 0, CardItemLook.Large => 2, _ => 1 });
+        _isBeside = isBeside ?? (width => cell.Look == CardItemLook.Beside && width == _shown.Units);
     }
 
     /// <summary>A narrow card has fewer; the whole line is always one of them.</summary>
@@ -160,7 +165,7 @@ internal sealed class ReadingResize
         var width = Widths.MinBy(w => Math.Abs(Shown(w) - units));
 
         // Wide, with its graph beside it, a normal one is lower; made narrower the graph goes below again.
-        double[] heights = [CardFlow.SmallHeight, _isBeside && width == _shown.Units ? CardFlow.BesideHeight : CardFlow.NormalHeight, CardFlow.LargeHeight];
+        double[] heights = [CardFlow.SmallHeight, _isBeside(width) ? CardFlow.BesideHeight : CardFlow.NormalHeight, CardFlow.LargeHeight];
         var height = heights[_shown.Step] + ((at.Y - _start.Y) / _textScale);
         return Chosen(new CardSize(width, Enumerable.Range(0, heights.Length).MinBy(s => Math.Abs(heights[s] - height))));
     }
