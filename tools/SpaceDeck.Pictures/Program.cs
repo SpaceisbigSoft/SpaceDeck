@@ -648,6 +648,15 @@ internal sealed class Job
             dashboards.Selected = made;
         }
 
+        void Remove() => Guard("removing the Devices dashboard", () =>
+        {
+            Open(parts, "overview");
+            dashboards.Selected = dashboards.Dashboards.First(d => d != made);
+            Stage.Pump(50);
+            dashboards.Dashboards.Remove(made);
+            made.Dispose();
+        });
+
         foreach (var width in isFirst ? new double[] { 1356, 960, 768, 1920 } : [1356, 960])
         {
             Take(main, $"{width}-devices", width, 985, Show, isWhole: true);
@@ -662,8 +671,7 @@ internal sealed class Job
                 dashboards.IsEditing = true;
             });
             Guard("leaving edit mode", () => dashboards.IsEditing = false);
-            Guard("one color", () => made.Document.Tiles[0].OneColour = "#70baff");
-            TakeOwn("devices-own-window-one-color", 1356, 985, () => new DashboardWindow(new DashboardWindowState(), () => { }, made, () => dashboards.Dashboards, parts.Store));
+            TakeOwn("devices-own-window", 1356, 985, () => new DashboardWindow(new DashboardWindowState(), () => { }, made, () => dashboards.Dashboards, parts.Store));
         }
 
         if (!ReportPc.IsOn)
@@ -671,14 +679,16 @@ internal sealed class Job
             DeviceWindows(parts);
         }
 
-        Guard("removing the Devices dashboard", () =>
+        Remove();
+        if (isFirst)
         {
-            Open(parts, "overview");
-            dashboards.Selected = dashboards.Dashboards.First(d => d != made);
-            Stage.Pump(50);
-            dashboards.Dashboards.Remove(made);
-            made.Dispose();
-        });
+            // With one color for everything, chosen before the tiles are made, as after a start.
+            var plain = document.Clone();
+            (plain.Id, plain.Tiles[0].OneColour) = ("devices-one", "#70baff");
+            Guard("adding the one with one color", () => made = dashboards.AddDashboard(plain));
+            Take(main, "1356-devices-one-color", 1356, 985, Show);
+            Remove();
+        }
     }
 #endif
 

@@ -516,8 +516,8 @@ The look and the messages are in H6, 4 and 5; the switches for memory temperatur
       "hidden" fits. In the card's "…" menu move it down, rename its heading, hide it and show it again. Restart SpaceDeck: all as you left it.
 - [ ] **Devices, one reading (3 min):** click a reading: its large graph opens, for 5 minutes and 1 hour, with the limits. "Limits…" and
       "Open in History" lead to this sensor. The same with the keyboard only: Tab, Enter, Esc.
-- [ ] **Devices, a limit (3 min):** set a warning limit just below a reading, then a critical one: triangle, then red circle, with words
-      ("Warns at", "Critical from"), a dashed line at the limit and the graph in the warning's color; the same on a core; the status line says the same. Nothing else on the page moves. Put the limit back.
+- [ ] **Devices, a limit (3 min):** set a warning limit just below a reading, then a critical one: triangle, then red octagon, with words
+      ("Warns at", "Critical from"), a dashed line at the limit, and number and graph in the warning's color; the same on a core; the status line says the same. Nothing else on the page moves. Put the limit back.
 - [ ] **Devices, no reading (2 min):** no load on the PC. Stop the service: no old number looks live, the graphs stop. Start it: they go on.
       With drives switched off (Settings → Troubleshooting) their cards go, with a quiet line at the end and no "Not found".
 - [ ] **Devices, width and load (5 min):** 960 pixels, full screen, 150 % and an own window: columns fit and end at about the same height, the
