@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A tiny program inside the MSI, run by it and never installed (Package.wxs, PauseGpuReader). For .NET Framework 4.8,
+    which every Windows it installs on has: SpaceDeck's own .NET isn't there yet on a first installation.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <RootNamespace>SpaceDeck.InstallHelper</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+</Project>

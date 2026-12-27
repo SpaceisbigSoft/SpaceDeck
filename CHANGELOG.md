@@ -14,7 +14,7 @@ asks for a restart that isn't needed.
 Good to know before you update:
 - **The FanControl plugin in this release is 2.0.242.** It is the one that came with 0.3.0 and 0.3.1: if you have it, there
   is nothing to install.
-- Updating from an older version, the installer may ask for a restart one last time. It isn't needed.
+- Updating from 0.3.0 or older, the installer may still say that a restart is required. It isn't.
 
 ### Added
 - **Rename, duplicate, export or delete a dashboard without editing it** (new look): the button with three dots beside "Edit
@@ -24,7 +24,7 @@ Good to know before you update:
 - SpaceDeck could freeze when a dashboard with the tile "Closest to limit" or "Warnings" was open twice, on the Dashboard page
   and in a window of its own, and one of them had less room for the tile.
 - The installer no longer says that a restart is required. Windows couldn't close SpaceDeck's graphics card reader by itself and
-  asked for one, although the installer stops it anyway.
+  asked for one. Now the installer stops the reader first.
 
 ## [0.3.1] - 2026-12-27
 

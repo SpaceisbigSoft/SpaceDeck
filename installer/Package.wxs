@@ -41,13 +41,16 @@
     <Property Id="REINSTALLMODE" Value="amus" />
 
     <!--
-      No "restart required" that isn't. Windows' Restart Manager can't close the collector's GPU reader (a program of the
-      service, in another session: RmRebootReasonSessionMismatch, measured 2026-12-27) and asked for a restart twice on every
-      upgrade, although stopping the service ends it before a file is replaced. The app is closed below, as before.
-      Should a file really be in use, Windows replaces it at the next restart, without asking for one.
+      No "restart required" that isn't. Windows' Restart Manager can't close the service's GPU reader (a program in another
+      session: RmRebootReasonSessionMismatch, measured 2026-12-27) and asked for a restart twice on every upgrade, although
+      stopping the service ends it before a file is replaced. So the service is asked to stop it before InstallValidate looks
+      (installer/Helper), also one of 0.3.1; the service that is started afterwards reads the graphics card again. Turning the
+      Restart Manager off instead (MSIRESTARTMANAGERCONTROL) took minutes and still asked.
     -->
-    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
-    <Property Id="REBOOT" Value="ReallySuppress" />
+    <Binary Id="InstallHelper" SourceFile="$(var.HelperExe)" />
+    <CustomAction Id="PauseGpuReader" BinaryRef="InstallHelper" ExeCommand="pause" Execute="immediate" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="ResumeGpuReader" BinaryRef="InstallHelper" ExeCommand="resume" Execute="immediate" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="ResumeGpuReaderAfterError" BinaryRef="InstallHelper" ExeCommand="resume" Execute="immediate" Impersonate="yes" Return="ignore" />
 
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
@@ -123,6 +126,9 @@
                  Before="RemoveStartupEntry" Sequence="execute" Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     <CustomAction Id="RemoveStartupEntry" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="immediate" Return="ignore" Impersonate="yes" />
     <InstallExecuteSequence>
+      <Custom Action="PauseGpuReader" Before="InstallValidate" Condition="NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="ResumeGpuReader" OnExit="cancel" Condition="NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="ResumeGpuReaderAfterError" OnExit="error" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RemoveStartupEntry" After="InstallFinalize" Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
 
