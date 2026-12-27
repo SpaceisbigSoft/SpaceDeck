@@ -1,10 +1,10 @@
 namespace SpaceDeck.Core.Dashboards;
 
-/// <summary>The user's order of the cards on a <see cref="WidgetType.Devices"/> tile. Pure.</summary>
+/// <summary>The user's order of what is on a <see cref="WidgetType.Devices"/> tile. Pure.</summary>
 public static class CardOrder
 {
     /// <summary>
-    /// The cards in the user's order. One he never had when he moved the last card (a new drive) takes the place beside the card it
+    /// They in the user's order. One that wasn't there when he last moved something (a new fan) takes the place beside the one it
     /// usually follows.
     /// </summary>
     public static IReadOnlyList<T> Sort<T>(IReadOnlyList<T> cards, Func<T, string> key, IReadOnlyList<string>? order)
@@ -40,23 +40,6 @@ public static class CardOrder
         }
 
         return result;
-    }
-
-    /// <summary>Puts a card in the place of another one; a device that isn't there now keeps its place in the order.</summary>
-    /// <param name="cards">The keys of all devices there are, also hidden ones, in the order they have now.</param>
-    /// <param name="saved">The saved order.</param>
-    public static List<string> Move(IReadOnlyList<string> cards, IReadOnlyList<string>? saved, string key, string target)
-    {
-        ArgumentNullException.ThrowIfNull(cards);
-        var order = cards.ToList();
-        var (from, to) = (order.IndexOf(key), order.IndexOf(target));
-        if (from >= 0 && to >= 0)
-        {
-            order.RemoveAt(from);
-            order.Insert(to, key);
-        }
-
-        return WithGone(order, saved);
     }
 
     /// <summary>The order with those of the saved one that aren't there now, each after the one it stood behind.</summary>

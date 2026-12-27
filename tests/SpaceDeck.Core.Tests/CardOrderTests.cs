@@ -4,24 +4,14 @@ namespace SpaceDeck.Core.Tests;
 
 public sealed class CardOrderTests
 {
-    [Fact]
-    public void ACard_TakesThePlaceOfTheOther()
-    {
-        Assert.Equal(["b", "a", "c"], CardOrder.Move(["a", "b", "c"], null, "b", "a"));
-        Assert.Equal(["b", "a", "c"], CardOrder.Move(["a", "b", "c"], null, "a", "b"));
-        Assert.Equal(["hidden", "b", "a"], CardOrder.Move(["a", "hidden", "b"], null, "a", "b"));
-    }
-
     /// <summary>A drive that is unplugged now comes back where it was.</summary>
     [Fact]
-    public void ADeviceThatIsAway_KeepsItsPlace()
+    public void WhatIsAway_KeepsItsPlace()
     {
-        Assert.Equal(["cpu", "gpu", "usb", "ram"], CardOrder.Move(["cpu", "ram", "gpu"], ["cpu", "gpu", "usb", "ram"], "gpu", "ram"));
-        Assert.Equal(["usb", "ram", "cpu"], CardOrder.Move(["cpu", "ram"], ["usb", "cpu", "ram"], "ram", "cpu"));
+        Assert.Equal(["cpu", "gpu", "usb", "ram"], CardOrder.WithGone(["cpu", "gpu", "ram"], ["cpu", "gpu", "usb", "ram"]));
+        Assert.Equal(["usb", "ram", "cpu"], CardOrder.WithGone(["ram", "cpu"], ["usb", "cpu", "ram"]));
+        Assert.Equal(["a", "b"], CardOrder.WithGone(["a", "b"], null));
     }
-
-    [Fact]
-    public void AnUnknownCard_ChangesNothing() => Assert.Equal(["a", "b"], CardOrder.Move(["a", "b"], null, "x", "a"));
 
     /// <summary>New hardware after a move: beside the card it usually follows, not at the end.</summary>
     [Theory]
