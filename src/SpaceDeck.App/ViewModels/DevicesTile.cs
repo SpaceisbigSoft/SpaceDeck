@@ -218,6 +218,10 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>The first of the cores behind a closed heading: what is put right below the heading goes in front of it. Null = nothing is closed there.</summary>
+    internal string? HiddenBelow(CardItem heading) =>
+        heading.FoldedCount > 0 && !_open.Contains(heading.Id) && Card is { } card ? CardFlow.Section(CardFlow.Order(card, _preview ?? _spec), heading.Id).Skip(1).FirstOrDefault() : null;
+
     internal string FoldTextOf(CardItem heading) =>
         _open.Contains(heading.Id) ? "Hide cores" : string.Create(CultureInfo.CurrentCulture, $"Show {heading.FoldedCount} cores");
 

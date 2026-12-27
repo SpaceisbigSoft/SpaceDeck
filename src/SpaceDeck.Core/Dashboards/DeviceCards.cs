@@ -51,7 +51,7 @@ public sealed record DeviceCard(string Key, string Title, string KindText, IRead
     /// <summary>Readings of other devices that the user put on it, also those switched off there.</summary>
     public IReadOnlyList<string> GuestIds { get; init; } = [];
 
-    /// <summary>The headings of all devices by their key ("#fans"): one that was dragged here with its readings has none of its own on this card.</summary>
+    /// <summary>The headings of the other devices by their key ("#fans@board"): one that was dragged here with its readings has none of its own on this card.</summary>
     public IReadOnlyDictionary<string, string> OtherHeadings { get; init; } = new Dictionary<string, string>();
 
     /// <summary>The readings it has when nobody chose ("Standard selection").</summary>
@@ -130,7 +130,7 @@ public static partial class DeviceCards
         var own = card.AllSensorIds.ToHashSet(StringComparer.Ordinal);
         var off = (spec.HiddenRows ?? []).ToHashSet(StringComparer.Ordinal);
         var guests = (spec.Rows ?? []).Distinct(StringComparer.Ordinal).Where(id => !own.Contains(id))
-            .Select(id => (Id: id, Home: cards.Find(c => c.AllSensorIds.Contains(id)))).Where(g => g.Home is not null).ToList();
+            .Select(id => (Id: id, Home: cards.Find(c => c.AllSensorIds.Contains(id)))).Where(g => g.Home is not null && !DeviceTiles.IsAnother(spec, g.Id, g.Home)).ToList();
         if (spec.Only is { } only)
         {
             // It has no headings, and one core by itself isn't small.
@@ -153,7 +153,9 @@ public static partial class DeviceCards
             card = heading is null ? card : card with { Title = heading, KindText = card.Name };
         }
 
-        var headings = cards.SelectMany(c => c.Groups).Where(g => g.Heading is not null).DistinctBy(CardFlow.KeyOf).ToDictionary(CardFlow.KeyOf, g => g.Heading!, StringComparer.Ordinal);
+        // By their device too: two of them can have a heading of the same kind.
+        var headings = cards.Where(c => c.Key != key).SelectMany(c => c.Groups.Where(g => g.Heading is not null).Select(g => (Key: CardFlow.KeyOf(g, c), g.Heading)))
+            .DistinctBy(h => h.Key).ToDictionary(h => h.Key, h => h.Heading!, StringComparer.Ordinal);
         card = card with { OtherHeadings = headings };
         if (guests.Count == 0)
         {

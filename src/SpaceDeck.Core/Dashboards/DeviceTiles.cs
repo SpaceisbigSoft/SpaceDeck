@@ -29,6 +29,7 @@ public static class DeviceTiles
         {
             var tile = New(card);
             TakeOver(tile, card, all);
+            TakeColours(tile, all);
             return tile;
         })];
 
@@ -55,7 +56,6 @@ public static class DeviceTiles
         tile.Rows = Own(all.Rows);
         tile.HiddenRows = Own(all.HiddenRows);
         tile.Labels = all.Labels?.GetValueOrDefault(card.Key) is { } heading ? new(StringComparer.Ordinal) { [card.Key] = heading } : null;
-        TakeColours(tile, all);
     }
 
     private static void TakeColours(TileSpec tile, TileSpec from)
@@ -114,7 +114,15 @@ public static class DeviceTiles
         if (new[] { all.Rows, all.HiddenRows, all.RowOrder, all.Labels?.Keys.ToList() }.Any(ids => ids?.Exists(IsLate) == true))
         {
             doc.LateDevices = all.Clone();
+            known.ForEach(c => Taken(doc.LateDevices, c));
         }
+    }
+
+    /// <summary>What was taken over for a device isn't taken a second time: the user may have changed it since.</summary>
+    private static void Taken(TileSpec late, DeviceCard card)
+    {
+        late.Rows?.RemoveAll(id => IsOf(card, id));
+        late.HiddenRows?.RemoveAll(id => IsOf(card, id));
     }
 
     /// <summary>A tile for a device in the column that ends first, below everything there, in the colours of the dashboard's other device tiles.</summary>
@@ -138,6 +146,10 @@ public static class DeviceTiles
     internal static bool IsAnother(TileSpec tile, DeviceCard card) =>
         tile.HardwareName is { } name && card.Key == tile.Hardware && HasNumber(card.Key) && !TiedHardware.IsSame(WithoutNumber(name), WithoutNumber(card.Name));
 
+    /// <summary>The same for a reading of another device on a card, which is known by the name its device had when it came there.</summary>
+    internal static bool IsAnother(TileSpec tile, string guestId, DeviceCard home) =>
+        tile.SensorDevices?.GetValueOrDefault(guestId) is { } name && HasNumber(home.Key) && !TiedHardware.IsSame(WithoutNumber(name), WithoutNumber(home.Name));
+
     /// <summary>There is one motherboard and one memory, whatever it is called.</summary>
     private static bool HasNumber(string key) => key is not (DeviceCards.BoardKey or DeviceCards.MemoryKey);
 
@@ -155,58 +167,45 @@ public static class DeviceTiles
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(cards);
         var tiles = doc.Tiles.Where(t => t is { Type: WidgetType.Devices, Hardware: { } key } && HasNumber(key)).ToList();
-        DeviceCard? Now(TileSpec tile) => cards.FirstOrDefault(c => c.Key == tile.Hardware);
-        var staying = tiles.Where(t => Now(t) is { } card && !IsAnother(t, card)).Select(t => t.Hardware!).ToHashSet(StringComparer.Ordinal);
+        var taken = tiles.Where(t => cards.Any(c => c.Key == t.Hardware && !IsAnother(t, c))).Select(t => t.Hardware!).ToHashSet(StringComparer.Ordinal);
 
-        // By its name, when it says which model it is and only one that nobody has a tile for fits.
-        var moved = new Dictionary<TileSpec, string>();
-        foreach (var tile in tiles.Where(t => !staying.Contains(t.Hardware!) || (Now(t) is { } card && IsAnother(t, card))))
+        // Only what can't be mistaken: one old device, by a name that says the model, for one new one, and neither id is in use for another.
+        // Whatever isn't clear stays "Not found", which loses nothing.
+        var free = cards.Where(c => HasNumber(c.Key) && !taken.Contains(c.Key) && TiedHardware.IsRealName(c.Name)).ToList();
+        var pairs = tiles.GroupBy(t => t.Hardware!, StringComparer.Ordinal).Where(g => !taken.Contains(g.Key) && g.Select(t => t.HardwareName).Distinct().Count() == 1)
+            .Select(g => (From: g.Key, Name: g.First().HardwareName ?? "")).Where(old => TiedHardware.IsRealName(WithoutNumber(old.Name)))
+            .SelectMany(old => free.Where(c => c.Key != old.From && TiedHardware.IsSame(WithoutNumber(old.Name), WithoutNumber(c.Name))).Select(c => (old.From, To: c.Key))).ToList();
+        pairs = [.. pairs.Where(p => pairs.Count(o => o.From == p.From) == 1 && pairs.Count(o => o.To == p.To) == 1)];
+        while (pairs.Find(p => !pairs.Exists(o => o.From == p.To) && doc.Tiles.Exists(t => t.Hardware != p.To && Ids(t).Any(id => IsUnder(id, p.To)))) is { From: not null } mixed)
         {
-            var name = tile.HardwareName is null ? "" : WithoutNumber(tile.HardwareName);
-            if (TiedHardware.IsRealName(name)
-                && cards.Where(c => c.Key != tile.Hardware && !staying.Contains(c.Key) && TiedHardware.IsRealName(c.Name) && TiedHardware.IsSame(name, WithoutNumber(c.Name))).ToList() is [var its])
-            {
-                moved[tile] = its.Key;
-            }
+            pairs.Remove(mixed); // readings of what had that id before are still on other cards
         }
 
-        var changed = new List<TileSpec>();
-        foreach (var tile in doc.Tiles.Where(t => t.Type == WidgetType.Devices))
+        if (pairs.Count == 0)
         {
-            // Its own readings; and those of other devices on it when all of that one's tiles have moved.
-            var ids = moved.Where(m => m.Key == tile || (m.Key.Hardware != tile.Hardware && !staying.Contains(m.Key.Hardware!))).Select(m => (From: m.Key.Hardware!, To: m.Value)).Distinct().ToList();
-            if (ids.Count > 0 && Rename(tile, id => ids.Where(m => id == m.From || id.StartsWith(m.From + "/", StringComparison.Ordinal)).Select(m => m.To + id[m.From.Length..]).FirstOrDefault() ?? id))
-            {
-                changed.Add(tile);
-            }
+            return [];
         }
 
-        foreach (var (tile, key) in moved)
+        string To(string id) => pairs.Find(p => IsUnder(id, p.From)) is { From: { } from, To: var to } ? to + id[from.Length..] : id;
+        var changed = doc.Tiles.Where(t => t.Type == WidgetType.Devices && Ids(t).Any(id => To(id) != id)).ToList();
+        foreach (var tile in changed)
         {
-            if (!staying.Contains(tile.Hardware!))
-            {
-                doc.DeviceKeys?.Remove(tile.Hardware!); // free: what has it now is new here
-            }
-
-            tile.Hardware = key;
+            (tile.Rows, tile.HiddenRows, tile.Only, tile.RowOrder) = (All(tile.Rows), All(tile.HiddenRows), All(tile.Only), All(tile.RowOrder));
+            (tile.ReadingSizes, tile.Labels, tile.SensorDevices, tile.Hardware) = (Keys(tile.ReadingSizes), Keys(tile.Labels), Keys(tile.SensorDevices), To(tile.Hardware!));
         }
 
+        doc.DeviceKeys?.RemoveAll(k => pairs.Exists(p => p.From == k)); // free: what has it now is new here
         return changed;
+
+        List<string>? All(List<string>? ids) => ids?.Select(To).Distinct(StringComparer.Ordinal).ToList();
+        Dictionary<string, string>? Keys(Dictionary<string, string>? map) => map?.DistinctBy(p => To(p.Key)).ToDictionary(p => To(p.Key), p => p.Value, StringComparer.Ordinal);
     }
 
-    /// <summary>Gives the sensors and the device other ids. False = none of them is here.</summary>
-    private static bool Rename(TileSpec tile, Func<string, string> to)
-    {
-        var before = (tile.Rows, tile.HiddenRows, tile.Only, tile.RowOrder, tile.ReadingSizes, tile.Labels);
-        List<string>? All(List<string>? ids) => ids is null ? null : [.. ids.Select(to)];
-        Dictionary<string, string>? Keys(Dictionary<string, string>? map) => map?.ToDictionary(p => to(p.Key), p => p.Value, StringComparer.Ordinal);
-        (tile.Rows, tile.HiddenRows, tile.Only, tile.RowOrder) = (All(tile.Rows), All(tile.HiddenRows), All(tile.Only), All(tile.RowOrder));
-        (tile.ReadingSizes, tile.Labels) = (Keys(tile.ReadingSizes), Keys(tile.Labels));
-        return to(tile.Hardware!) != tile.Hardware || !Same(before.Rows, tile.Rows) || !Same(before.HiddenRows, tile.HiddenRows) || !Same(before.Only, tile.Only)
-            || !Same(before.RowOrder, tile.RowOrder) || !Same(before.ReadingSizes?.Keys, tile.ReadingSizes?.Keys);
+    private static bool IsUnder(string id, string hardware) => id == hardware || id.StartsWith(hardware + "/", StringComparison.Ordinal);
 
-        static bool Same(IEnumerable<string>? a, IEnumerable<string>? b) => (a ?? []).SequenceEqual(b ?? []);
-    }
+    /// <summary>Every device and sensor a tile names.</summary>
+    private static IEnumerable<string> Ids(TileSpec tile) => tile.Type != WidgetType.Devices ? []
+        : new[] { tile.Rows, tile.HiddenRows, tile.Only, tile.RowOrder, tile.ReadingSizes?.Keys.ToList(), tile.Labels?.Keys.ToList(), tile.SensorDevices?.Keys.ToList() }.SelectMany(ids => ids ?? []).Append(tile.Hardware ?? "");
 
     /// <summary>
     /// The tiles for devices that this dashboard hasn't had yet: only on one with <see cref="DashboardDocument.DeviceKeys"/>,
@@ -214,7 +213,8 @@ public static class DeviceTiles
     /// (<see cref="DashboardDocument.LateDevices"/>) stands below the one it followed.
     /// </summary>
     /// <param name="cards">All devices there are, with their standard selection.</param>
-    public static IReadOnlyList<TileSpec> Missing(DashboardDocument doc, IReadOnlyList<DeviceCard> cards)
+    /// <param name="cardFor">The card of a tile with its choices, for its height.</param>
+    public static IReadOnlyList<TileSpec> Missing(DashboardDocument doc, IReadOnlyList<DeviceCard> cards, Func<TileSpec, DeviceCard?>? cardFor = null)
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(cards);
@@ -233,7 +233,13 @@ public static class DeviceTiles
             if (doc.LateDevices is { } late)
             {
                 TakeOver(tile, card, late);
-                tile.RowSpan = RowsFor(card, tile, CardWidth);
+                Taken(late, card);
+                if (!tiles.Exists(t => t.Type == WidgetType.Devices))
+                {
+                    TakeColours(tile, late); // else those of the others, which the user may have changed since
+                }
+
+                tile.RowSpan = RowsFor(cardFor?.Invoke(tile) ?? card, tile, CardWidth);
                 if (late.RowOrder?.IndexOf(card.Key) is >= 0 and var place)
                 {
                     var before = late.RowOrder.Take(place).Reverse().Select(key => tiles.Find(t => t.Type == WidgetType.Devices && t.Hardware == key && t.Only is null)).FirstOrDefault(t => t is not null);
@@ -245,8 +251,30 @@ public static class DeviceTiles
             tiles.Add(tile);
         }
 
+        TakeLateReadings(doc, cards, cardFor);
         Note(doc, [.. cards.Select(c => c.Key), .. cards.Where(c => its[c.Key].Any(t => IsAnother(t, c))).Select(NamedKey)]);
         return tiles[doc.Tiles.Count..];
+    }
+
+    /// <summary>A part of a card that came late: the motherboard's second chip. Its card has a tile already.</summary>
+    private static void TakeLateReadings(DashboardDocument doc, IReadOnlyList<DeviceCard> cards, Func<TileSpec, DeviceCard?>? cardFor)
+    {
+        foreach (var card in doc.LateDevices is null ? [] : cards)
+        {
+            var late = doc.LateDevices!;
+            var (rows, hidden) = ((late.Rows ?? []).Where(id => IsOf(card, id)).ToList(), (late.HiddenRows ?? []).Where(id => IsOf(card, id)).ToList());
+            if (rows.Count + hidden.Count == 0 || doc.Tiles.Find(t => t.Type == WidgetType.Devices && t.Hardware == card.Key && t.Only is null) is not { } tile)
+            {
+                continue;
+            }
+
+            int? Needed() => cardFor?.Invoke(tile) is { } now ? RowsFor(now, tile, CardWidth) : null;
+            var before = Needed();
+            tile.Rows = [.. (tile.Rows ?? []).Union(rows)];
+            tile.HiddenRows = [.. (tile.HiddenRows ?? []).Union(hidden)];
+            tile.RowSpan = tile.RowSpan == before && Needed() is { } needed ? needed : tile.RowSpan;
+            Taken(late, card);
+        }
     }
 
     private static string NamedKey(DeviceCard card) => $"{card.Key}|{WithoutNumber(card.Name)}";

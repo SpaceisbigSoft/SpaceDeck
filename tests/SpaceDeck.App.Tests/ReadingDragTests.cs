@@ -77,6 +77,24 @@ public sealed class ReadingDragTests
     [InlineData("#cores", 100, 130)] // behind what it stands behind
     public void NothingChanges(string id, double x, double y) => Assert.Equal(ReadingDrop.None, Drop(id, x, y));
 
+    /// <summary>Behind a closed heading are readings that aren't seen: right below it is in front of them.</summary>
+    [Fact]
+    public void BelowAClosedHeading_ItGoesBeforeWhatIsHidden()
+    {
+        var card = new CardSpot("one", new Rect(0, 0, 332, 200),
+            [new("x", new Rect(0, 0, 332, 40), false, true), new("#cores", new Rect(0, 40, 332, 40), true, true, "c1"), new("#more", new Rect(0, 80, 332, 40), true, true), new("y", new Rect(0, 120, 332, 40), false, true)]);
+        string? Before(string[] ids, double y)
+        {
+            var drag = new ReadingDrag("one", ids, new Point(-500, -500));
+            drag.Move(new Point(50, y), () => Scene() with { Cards = [card] });
+            return drag.Drop.BeforeId;
+        }
+
+        Assert.Equal(("c1", "c1", "#cores"), (Before(["x"], 75), Before(["x"], 85), Before(["y"], 45)));
+        Assert.Equal("#cores", Before(["#more", "y"], 45));
+        Assert.Null(Before(["#more", "y"], 75)); // a section stays out of another one
+    }
+
     [Fact]
     public void OnAnotherCard_ItGoesThere()
     {

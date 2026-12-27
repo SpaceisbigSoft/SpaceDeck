@@ -536,6 +536,22 @@ public sealed partial class DevicesTileTests
         pc.Dashboard.SaveNudges();
     });
 
+    /// <summary>A gap there was before (the tiles of the first version began lower) isn't closed by a new name or order.</summary>
+    [Fact]
+    public void ANewHeading_MovesNoTile() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        pc.Dashboard.Tiles.ToList().ForEach(t => t.Row += 3);
+        pc.Dashboard.Save();
+        var places = pc.Dashboard.Tiles.Select(t => t.Cells).ToList();
+        pc.Dashboard.DeviceDialogs = NoDialogs with { Prompt = (_, _, _) => "Mine" };
+        pc.Dashboard.RenameCard(pc.Tile(Cpu));
+        pc.Dashboard.MoveItem(pc.Tile(Gpu), pc.Of(Gpu).Entries[1].Id, pc.Of(Gpu).Entries[0].Id);
+        Assert.Equal(places, pc.Dashboard.Tiles.Select(t => t.Cells));
+        pc.Dashboard.SetReadingSize(pc.Tile(Gpu), pc.Of(Gpu).Entries[0].Id, new CardSize(12, 2));
+        AssertClosed(pc);
+    });
+
     /// <summary>On a dashboard without its own tiles for all devices free places stay.</summary>
     [Fact]
     public void OnAnotherDashboard_AMovedTileStaysWhereItWasPut() => WpfApp.Run(true, () =>

@@ -30,12 +30,17 @@ public sealed partial class DashboardDocumentViewModel
         }
 
         SyncSpecs();
+        var before = CellRect.Of(now.Spec);
         if (!change(Sensors, now.Spec))
         {
             return false;
         }
 
-        Settle(Document.Tiles, now.Spec);
+        if (CellRect.Of(now.Spec) != before)
+        {
+            Settle(Document.Tiles, now.Spec);
+        }
+
         foreach (var each in Tiles)
         {
             each.LoadPosition();
