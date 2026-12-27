@@ -77,6 +77,8 @@
         <Button Content="Delete dashboard…" Command="{Binding DeleteDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" />
       </WrapPanel>
       <TextBlock Text="Click a tile for its buttons. Drag it to move it, or its lower right corner to resize it." Style="{DynamicResource Ui.Caption}" Margin="0,8,0,0" />
+      <TextBlock Text="On a device’s tile: drag a reading or a heading to move it, or a reading’s lower right corner to resize it. Drag the tile by its title line."
+                 Style="{DynamicResource Ui.Caption}" Margin="0,2,0,0" Visibility="{Binding Selected.HasDevices, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
     </StackPanel>
 
     <!-- ── Tiles ─────────────────────────────────────────────────── -->

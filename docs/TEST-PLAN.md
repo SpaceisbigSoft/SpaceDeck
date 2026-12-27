@@ -511,6 +511,14 @@ The look and the messages are in H6, 4 and 5; the switches for memory temperatur
 - [ ] **Devices, every tile by itself (5 min):** Edit layout: a click frames one device only, and the picture is as high as before.
       Drag the memory to the top, make the graphics card wider, remove a drive, undo and redo each. While dragging nothing is
       written through the readings. Done, restart SpaceDeck: all as you left it, and the removed drive doesn't come back.
+- [ ] **Devices, every reading by itself (10 min):** Edit layout, on the processor: drag Load in front of Temperature (a label follows the
+      pointer, the place is marked, the rest closes up), then "Cores" above it. Drag the coolant onto the processor's tile, and a fan
+      out onto the dashboard: it gets a tile of its own, named after the fan with its device beside it. Make Temperature the full
+      width and large by its lower right corner; the text says the size meanwhile. Undo and redo each: one step per drop. Esc while
+      dragging takes it back. Keyboard: arrows move the chosen reading, Shift and arrows resize it. A tile left empty goes. Done:
+      a click opens the graph and nothing moves any more. Restart SpaceDeck: all as you left it.
+- [ ] **Devices, readings back in order (2 min):** "Automatic size" on a reading and "Standard order" on its tile bring back the picture
+      it started with. "Choose rows…" still lists every reading, also those that live on another tile.
 - [ ] **Devices, Add tile (3 min):** Edit layout → "Add tile…" → "Device" starts with one that has no tile here. Add the processor to
       "Main" too: it lies free among the other tiles. "Change…" on it: another device keeps the place and the colors.
 - [ ] **Devices, from the first test version (2 min):** a "Devices" dashboard made as one big tile becomes separate tiles by itself

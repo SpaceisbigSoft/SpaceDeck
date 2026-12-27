@@ -33,6 +33,24 @@ public sealed class DeviceTileEditorTests
     });
 
     [Fact]
+    public void ANewTile_IsAsHighAsItsCard_InTheOtherDevicesColors_InAFreePlace() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var first = new TileSpec { Type = WidgetType.Devices, Hardware = Cpu, ColSpan = 4, RowSpan = 6, OneColour = "#445566" };
+        var dashboard = pc.Dashboards.AddDashboard(new DashboardDocument { Name = "Test", Tiles = [first] });
+        var added = Added(pc, [Cpu]);
+        dashboard.PlaceNew(added);
+        Assert.Equal((4, 0, 4, "#445566"), (added.Col, added.Row, added.ColSpan, added.OneColour));
+        var card = DeviceCards.Build(DeviceReadings.Of(pc.Store), new TileSpec { Type = WidgetType.Devices }).First(c => c.Key == Gpu);
+        Assert.Equal(DeviceTiles.TileFor(card, dashboard.Document).RowSpan, added.RowSpan);
+
+        // On its own dashboard as well as among other tiles, and without any device there.
+        var alone = Added(pc, []);
+        pc.Dashboards.AddDashboard(new DashboardDocument { Name = "Other" }).PlaceNew(alone);
+        Assert.Equal((0, 0, null), (alone.Col, alone.Row, alone.OneColour));
+    });
+
+    [Fact]
     public void WithoutSensors_ThereIsNothingToAdd() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(hasSensors: false);

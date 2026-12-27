@@ -33,7 +33,7 @@ now. The look from before 0.3.0 is still in the Look list, as "classic".*
   its own window or overlay. Undo and redo while you edit.
 - **Every device on one page** (new look): the starter "All devices" makes a dashboard with a tile for each part of the PC:
   processor with every core, graphics card, motherboard, cooler, memory, drives. Move, resize or remove each like any other
-  tile. Each reading has a graph, its lowest and its peak, and each kind of reading has its own color, which you can
+  tile, and do the same with every single reading on it. Each reading has a graph, its lowest and its peak, and each kind of reading has its own color, which you can
   change. New hardware gets its tile by itself.
 - **Ready-made layouts for small screens** (new look): 1920 × 480, 480 × 1920 and 480 × 480, made from the readings your
   PC has, with one group for each part of the PC. For each section you choose the rows, their order, and which have a
