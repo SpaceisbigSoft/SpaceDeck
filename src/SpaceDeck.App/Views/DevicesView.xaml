@@ -38,7 +38,18 @@
         <Button Content="{Binding FoldText}" Command="{Binding FoldCommand}" Style="{DynamicResource Ui.Button.Small}" HorizontalAlignment="Left" Margin="0,0,0,8"
                 Visibility="{Binding CanFold, Converter={StaticResource VisibleWhen}, Mode=OneTime}" />
         <c:ReadingRowsPanel Visibility="{Binding IsFolded, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" Group="{Binding Mode=OneTime}" Inks="{Binding DataContext.Devices.Inks, ElementName=Root}"
-                            DeviceName="{Binding DataContext.Title, RelativeSource={RelativeSource AncestorType=c:DeviceCardFrame}}" />
+                            DeviceName="{Binding DataContext.Title, RelativeSource={RelativeSource AncestorType=c:DeviceCardFrame}}">
+          <c:ReadingRowsPanel.Style>
+            <Style TargetType="c:ReadingRowsPanel">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding DataContext.CanFold, RelativeSource={RelativeSource AncestorType=c:DeviceCardFrame}}" Value="True">
+                  <Setter Property="KeyboardNavigation.TabNavigation" Value="Once" />
+                  <Setter Property="KeyboardNavigation.DirectionalNavigation" Value="Contained" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </c:ReadingRowsPanel.Style>
+        </c:ReadingRowsPanel>
       </StackPanel>
     </DataTemplate>
 
@@ -62,8 +73,21 @@
               </c:FirstThatFits>
             </DockPanel>
           </DockPanel>
-          <ItemsControl ItemsSource="{Binding Groups}" ItemTemplate="{StaticResource Devices.Group}" Focusable="False"
-                        KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained" />
+          <ItemsControl ItemsSource="{Binding Groups}" ItemTemplate="{StaticResource Devices.Group}" Focusable="False">
+            <ItemsControl.Style>
+              <Style TargetType="ItemsControl">
+                <Setter Property="KeyboardNavigation.TabNavigation" Value="Once" />
+                <Setter Property="KeyboardNavigation.DirectionalNavigation" Value="Contained" />
+                <Style.Triggers>
+                  <!-- Readings, the button for the cores, the cores: a stop each. -->
+                  <DataTrigger Binding="{Binding CanFold}" Value="True">
+                    <Setter Property="KeyboardNavigation.TabNavigation" Value="Continue" />
+                    <Setter Property="KeyboardNavigation.DirectionalNavigation" Value="Continue" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </ItemsControl.Style>
+          </ItemsControl>
           <DockPanel MinHeight="34">
             <Button DockPanel.Dock="Left" Style="{DynamicResource Ui.Button.Quiet.Small}" Margin="-8,0,0,0" VerticalAlignment="Center" Click="Choose_Click"
                     AutomationProperties.Name="{Binding ChooseName}">
@@ -81,7 +105,7 @@
     </DataTemplate>
   </UserControl.Resources>
 
-  <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+  <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" PreviewMouseWheel="OnWheel">
     <StackPanel>
       <StackPanel.Style>
         <Style TargetType="StackPanel">
@@ -116,7 +140,7 @@
       <ItemsControl x:Name="CardList" ItemsSource="{Binding Devices.Cards}" ItemTemplate="{StaticResource Devices.Card}" Focusable="False">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
-            <c:CardColumnsPanel />
+            <c:CardColumnsPanel IsOrdered="{Binding Devices.IsOrdered}" />
           </ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
       </ItemsControl>

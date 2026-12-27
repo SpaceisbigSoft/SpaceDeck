@@ -273,7 +273,15 @@ public sealed class DeviceCardsTests
         Assert.Equal(["sio/Temperature/CPU", "ec/Temperature/Chipset"], card.Groups[0].SensorIds);
         Assert.Equal(["sio/Fan/CPU Fan"], card.Groups[1].SensorIds);
         Assert.DoesNotContain("ec/Temperature/Water In", card.AllSensorIds);
-        Assert.Equal((0, 3), (card.HiddenCount, card.AllSensorIds.Count)); // the same reading isn't counted twice
+        Assert.Equal((0, 5), (card.HiddenCount, card.AllSensorIds.Count)); // the same reading isn't counted twice, but can be chosen
+        Assert.Equal("CPU Fan (ASUS EC)", card.Labels["ec/Fan/CPU Fan"]);
+        var spec = Spec();
+        spec.Rows = ["ec/Fan/CPU Fan"];
+        Assert.Equal(["sio/Fan/CPU Fan", "ec/Fan/CPU Fan"], Card(pc, DeviceCards.BoardKey, spec).Groups[1].SensorIds);
+
+        // The chip's input reads nothing and the controller sees a fan turning.
+        var still = pc.Select(s => s.Id == "sio/Fan/CPU Fan" ? s with { HasTurned = false } : s);
+        Assert.Equal(["ec/Fan/CPU Fan"], Card(still, DeviceCards.BoardKey).Groups[1].SensorIds);
 
         // Hidden by the user on the chip: the controller's doesn't come in its place.
         pc[0] = pc[0] with { IsHidden = true };
@@ -372,6 +380,95 @@ public sealed class DeviceCardsTests
         Assert.Equal([Gpu], spec.HiddenRows);
     }
 
+    /// <summary>The first temperature is there and the others are late: every core still has its own entry, under its own name.</summary>
+    [Fact]
+    public void WhileTemperaturesAreLate_NoCoreIsMissing()
+    {
+        var pc = Intel().Select(s => s.Kind is SensorKind.Temperature or SensorKind.Clock && s.OriginalName != "P-Core #1" ? s with { HasDelivered = false } : s).ToList();
+        var card = Card(pc, Cpu);
+        Assert.Equal([.. Many(8, n => $"P-core {n}"), .. Many(16, n => $"E-core {n}")], LabelsOf(card, 1));
+        Assert.EndsWith("Temperature/P-Core #1", card.Groups[1].SensorIds[0], StringComparison.Ordinal);
+        Assert.EndsWith("Load/CPU Core #9", card.Groups[1].SensorIds[8], StringComparison.Ordinal);
+    }
+
+    /// <summary>One core hidden everywhere: the loads of the others keep their names.</summary>
+    [Fact]
+    public void AHiddenCore_DoesNotRenameTheOthers()
+    {
+        var pc = Intel().Select(s => s.OriginalName.StartsWith("P-Core #1", StringComparison.Ordinal) ? s with { IsHidden = true } : s).ToList();
+        var card = Card(pc, Cpu);
+        Assert.Equal("P-core 2 load", card.Labels[$"{Cpu}/Load/CPU Core #2 Thread #1"]);
+        Assert.Equal("E-core 16 load", card.Labels[$"{Cpu}/Load/CPU Core #24"]);
+        Assert.Equal(23, card.Groups[1].SensorIds.Count);
+    }
+
+    /// <summary>The processor names only some of its cores by their kind: the loads, which count them all, are the entries.</summary>
+    [Fact]
+    public void WhereTheTwoCountsDisagree_TheWholeOneCounts()
+    {
+        var pc = Intel().Where(s => s.OriginalName != "P-Core #3").ToList();
+        Assert.Equal(Many(24, n => $"Core {n}"), LabelsOf(Card(pc, Cpu), 1));
+        pc = [.. Intel().Where(s => s.Kind != SensorKind.Load || s.OriginalName == "CPU Core #1 Thread #1")];
+        Assert.Equal(24, Card(pc, Cpu).Groups[1].SensorIds.Count);
+    }
+
+    /// <summary>A fan is hidden, then it stands still after a restart: another choice on the card doesn't bring it back when it turns.</summary>
+    [Fact]
+    public void AnEarlierChoice_SurvivesOneForAnotherReading()
+    {
+        var fan = $"{Chip}/Fan/System Fan #1";
+        var spec = Spec();
+        spec.HiddenRows = [fan];
+        var still = Owner().Select(s => s.Id == fan ? s with { HasTurned = false } : s).ToList();
+        var card = Card(still, DeviceCards.BoardKey, spec);
+        var shown = card.Groups.SelectMany(g => g.SensorIds).ToList();
+        DeviceCards.Choose(spec, card, shown.Skip(1));
+        Assert.Equal([fan, shown[0]], spec.HiddenRows);
+        Assert.DoesNotContain(fan, Card(Owner(), DeviceCards.BoardKey, spec).Groups.SelectMany(g => g.SensorIds));
+    }
+
+    /// <summary>The thirteenth reading was switched on by hand. While another one is late it is among the first twelve; it must not lose its place.</summary>
+    [Fact]
+    public void AReadingSwitchedOnByHand_StaysOn()
+    {
+        var pc = Device("x", "Box", HardwareKind.Other, (SensorKind.Level, Many(13, n => $"L{n}")));
+        var spec = Spec();
+        spec.Rows = ["x/Level/L13"];
+        var card = Card(pc.Select(s => s.OriginalName == "L1" ? s with { HasDelivered = false } : s), "x", spec);
+        Assert.Contains("x/Level/L13", card.StandardSensorIds);
+        DeviceCards.Choose(spec, card, card.StandardSensorIds.Where(id => id != "x/Level/L5"));
+        Assert.Contains("x/Level/L13", Card(pc, "x", spec).Groups[0].SensorIds);
+        Assert.DoesNotContain("x/Level/L5", Card(pc, "x", spec).Groups[0].SensorIds);
+    }
+
+    [Fact]
+    public void AnAdvancedReading_NeverTakesThePlaceOfAnOrdinaryOne()
+    {
+        List<CardSensor> Doubled(HardwareKind kind, params (SensorKind, string[])[] readings) =>
+            [.. Device("d", "Device", kind, readings).SelectMany(s => new[] { s with { Id = s.Id + "!", IsAdvanced = true }, s })];
+        foreach (var pc in new[]
+        {
+            Doubled(HardwareKind.Battery, (SensorKind.Power, ["Discharge Rate"]), (SensorKind.Level, ["Charge Level"]), (SensorKind.TimeSpan, ["Remaining"])),
+            Doubled(HardwareKind.Storage, (SensorKind.Load, ["Used Space"]), (SensorKind.Throughput, ["Read Rate", "Write Rate"])),
+            Doubled(HardwareKind.Gpu, (SensorKind.Control, ["GPU Fan"])),
+            Doubled(HardwareKind.Memory, (SensorKind.Load, ["Memory"])),
+        })
+        {
+            var card = Assert.Single(DeviceCards.Build(pc, Spec()));
+            Assert.NotEmpty(card.StandardSensorIds);
+            Assert.All(card.StandardSensorIds, id => Assert.False(id.EndsWith('!')));
+        }
+    }
+
+    [Fact]
+    public void WithThePumpHidden_TheHeadingSaysFans()
+    {
+        var spec = Spec();
+        Assert.Equal("Fans and pump", Card(Owner(), DeviceCards.BoardKey, spec).Groups[2].Heading);
+        spec.HiddenRows = [$"{Chip}/Fan/Pump Fan"];
+        Assert.Equal("Fans", Card(Owner(), DeviceCards.BoardKey, spec).Groups[2].Heading);
+    }
+
     [Fact]
     public void AFurtherThreadsLoad_StandsBesideItsCore()
     {
@@ -405,7 +502,7 @@ public sealed class DeviceCardsTests
         spec.RowOrder = ["gone", DeviceCards.MemoryKey, Gpu];
         spec.Labels = new() { [Gpu] = " My card ", [Cpu] = " " };
         var cards = DeviceCards.Build(Owner(), spec);
-        Assert.Equal(["Memory", "My card", "Core i9-14900K"], cards.Take(3).Select(c => c.Title)); // the rest in its usual order
+        Assert.Equal(["Memory", "Samsung SSD 980 1TB", "Realtek Gaming 2.5GbE Family Controller", "Core i9-14900K", "My card"], cards.Take(5).Select(c => c.Title)); // the others beside their usual neighbours
     }
 
     [Fact]
@@ -415,6 +512,8 @@ public sealed class DeviceCardsTests
         Assert.Equal(["RTX 3060 Ti #1", "RTX 3060 Ti #2"], DeviceCards.Build(cards, Spec()).Select(c => c.Title));
         List<CardSensor> pc = [.. Drive(0), .. Drive(1), .. Drive(2, "WD Black")];
         Assert.Equal(["Samsung SSD 980 1TB #1", "Samsung SSD 980 1TB #2", "WD Black"], DeviceCards.Build(pc, Spec()).Select(c => c.Title));
+        pc = [.. Drive(10), .. Drive(1), .. Drive(0)]; // listed the other way round
+        Assert.Equal([("lhm:/nvme/10", " #3"), ("lhm:/nvme/1", " #2"), ("lhm:/nvme/0", " #1")], DeviceCards.Build(pc, Spec()).Select(c => (c.Key, c.Title[^3..])));
     }
 
     [Theory]

@@ -92,9 +92,18 @@ public static partial class DeviceCards
         return [.. All(sensors, spec).Where(c => spec.HiddenRows?.Contains(c.Key) == true)];
     }
 
+    /// <summary><see cref="Build"/> and <see cref="Hidden"/> at once.</summary>
+    public static (IReadOnlyList<DeviceCard> Shown, IReadOnlyList<DeviceCard> Hidden) Split(IReadOnlyList<CardSensor> sensors, TileSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        var cards = All(sensors, spec).ToLookup(c => spec.HiddenRows?.Contains(c.Key) == true);
+        return ([.. cards[false]], [.. cards[true]]);
+    }
+
     /// <summary>
     /// Saves which of a card's readings are shown: only what differs from the standard selection, so a later reading of the device
-    /// (a fan that turns for the first time) still appears by itself. Other cards' choices, and those for sensors that aren't there now, stay.
+    /// (a fan that turns for the first time) still appears by itself. What was chosen before for a reading that isn't changed now
+    /// stays, also while it makes no difference: the standard selection is another one when a sensor is late or a fan stands still.
     /// </summary>
     public static void Choose(TileSpec spec, DeviceCard card, IEnumerable<string> shownIds)
     {
@@ -102,10 +111,12 @@ public static partial class DeviceCards
         ArgumentNullException.ThrowIfNull(card);
         ArgumentNullException.ThrowIfNull(shownIds);
         var shown = shownIds.ToHashSet(StringComparer.Ordinal);
-        var all = card.AllSensorIds.ToHashSet(StringComparer.Ordinal);
+        var before = card.Groups.SelectMany(g => g.SensorIds).ToHashSet(StringComparer.Ordinal);
         var standard = card.StandardSensorIds.ToHashSet(StringComparer.Ordinal);
-        List<string> rows = [.. (spec.Rows ?? []).Where(id => !all.Contains(id)), .. card.AllSensorIds.Where(id => shown.Contains(id) && !standard.Contains(id))];
-        List<string> hidden = [.. (spec.HiddenRows ?? []).Where(id => !all.Contains(id)), .. card.StandardSensorIds.Where(id => !shown.Contains(id))];
+        var on = card.AllSensorIds.Where(id => shown.Contains(id) && !before.Contains(id)).ToHashSet(StringComparer.Ordinal);
+        var off = before.Where(id => !shown.Contains(id)).ToHashSet(StringComparer.Ordinal);
+        List<string> rows = [.. (spec.Rows ?? []).Where(id => !off.Contains(id)).Union(card.AllSensorIds.Where(id => on.Contains(id) && !standard.Contains(id)))];
+        List<string> hidden = [.. (spec.HiddenRows ?? []).Where(id => !on.Contains(id)).Union(card.StandardSensorIds.Where(off.Contains))];
         spec.Rows = rows.Count > 0 ? rows : null;
         spec.HiddenRows = hidden.Count > 0 ? hidden : null;
     }
@@ -135,18 +146,22 @@ public static partial class DeviceCards
             there.Where(s => kinds.Contains(s.HardwareKind) && s.HardwareId != CalculatedId).GroupBy(s => s.HardwareId, StringComparer.Ordinal).Select(g => g.ToList());
 
         var cards = new List<DeviceCard>();
-        void Add(string key, string title, string kindText, List<CardSensor> device, List<CardSensor> standard, Func<CardSensor, int>? groupOf = null, string?[]? headings = null)
+        void Add(string key, string title, string kindText, List<CardSensor> device, List<CardSensor> standard, Func<CardSensor, int>? groupOf = null, string?[]? headings = null, HashSet<string>? twice = null)
         {
             if (device.Count > 0)
             {
-                cards.Add(Card(key, title, kindText, device, standard, ticked, off, groupOf, headings));
+                // The names of all its sensors, also hidden and silent ones, say which cores there are.
+                var cores = device[0].HardwareKind != HardwareKind.Cpu ? [] : Cores(sensors.Where(s => s.HardwareId == device[0].HardwareId));
+                cards.Add(Card(key, title, kindText, device, standard, cores, ticked, off, groupOf, headings, twice));
             }
         }
 
-        // What the board's chip reads under the same name stays the chip's, also when the user hid it: not the same thing twice.
-        var ofTheChip = sensors.Where(s => s.HardwareKind == HardwareKind.SuperIo && s.HasDelivered).Select(s => (s.Kind, s.OriginalName)).ToHashSet();
-        var board = there.Where(s => s.HardwareKind is HardwareKind.Motherboard or HardwareKind.SuperIo
-            || (s.HardwareKind == HardwareKind.EmbeddedController && !ofTheChip.Contains((s.Kind, s.OriginalName)))).ToList();
+        // What the board's chip reads under the same name stays the chip's, also when the user hid it: not the same thing twice by
+        // itself. It can be chosen, and a fan that only the controller sees turning is the controller's.
+        var ofTheChip = sensors.Where(s => s.HardwareKind == HardwareKind.SuperIo && s.HasDelivered && s is not { Kind: SensorKind.Fan, HasTurned: false })
+            .Select(s => (s.Kind, s.OriginalName)).ToHashSet();
+        var board = there.Where(s => s.HardwareKind is HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController).ToList();
+        var twice = board.Where(s => s.HardwareKind == HardwareKind.EmbeddedController && ofTheChip.Contains((s.Kind, s.OriginalName))).Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
         var boardVcore = Pick(board.Where(s => s.HardwareKind == HardwareKind.SuperIo), SensorKind.Voltage, BoardVcoreNames);
 
         foreach (var cpu in Each(HardwareKind.Cpu))
@@ -163,8 +178,8 @@ public static partial class DeviceCards
         {
             var name = sensors.Select(s => s.BoardName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n))
                 ?? sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Motherboard)?.HardwareName;
-            var standard = Board(board, boardVcore);
-            var hasPump = standard.Exists(IsPump) || board.Exists(s => ticked.Contains(s.Id) && IsPump(s));
+            var standard = Board([.. board.Where(s => !twice.Contains(s.Id))], boardVcore);
+            var hasPump = standard.Concat(board.Where(s => ticked.Contains(s.Id))).Any(s => IsPump(s) && !off.Contains(s.Id));
             Add(BoardKey, name ?? "Motherboard", name is null ? "" : "Motherboard", board, standard,
                 s => s.Kind switch
                 {
@@ -173,7 +188,7 @@ public static partial class DeviceCards
                     SensorKind.Fan or SensorKind.Control => 2,
                     _ => 3,
                 },
-                ["System", "Voltages", hasPump ? "Fans and pump" : "Fans", "Other"]);
+                ["System", "Voltages", hasPump ? "Fans and pump" : "Fans", "Other"], twice);
         }
 
         foreach (var cooler in Each(HardwareKind.Cooler))
@@ -213,22 +228,21 @@ public static partial class DeviceCards
         var calculated = there.Where(s => s.HardwareId == CalculatedId).ToList();
         Add(CalculatedId, "Calculated", "", calculated, Everything(calculated, byKind: false));
 
-        return [.. SectionRowOrder.Sort(Named(cards, spec), c => c.Key, _ => false, spec.RowOrder)];
+        return [.. CardOrder.Sort(Named(cards, spec), c => c.Key, spec.RowOrder)];
     }
 
-    /// <summary>The user's headings; two devices of one name (two equal drives) are numbered.</summary>
+    /// <summary>The user's headings; two devices of one name (two equal drives) are numbered by their ids, however the PC lists them.</summary>
     private static List<DeviceCard> Named(List<DeviceCard> cards, TileSpec spec)
     {
         var numbers = cards.GroupBy(c => c.Title, StringComparer.Ordinal).Where(g => g.Count() > 1)
-            .SelectMany(g => g.Select((c, i) => (c.Key, Number: i + 1))).ToDictionary(x => x.Key, x => x.Number, StringComparer.Ordinal);
+            .SelectMany(g => g.OrderBy(c => c.Key.Length).ThenBy(c => c.Key, StringComparer.Ordinal).Select((c, i) => (c.Key, Number: i + 1))).ToDictionary(x => x.Key, x => x.Number, StringComparer.Ordinal);
         return [.. cards.Select(c => spec.Labels is { } labels && labels.TryGetValue(c.Key, out var own) && !string.IsNullOrWhiteSpace(own) ? c with { Title = own.Trim() }
             : numbers.TryGetValue(c.Key, out var n) ? c with { Title = string.Create(CultureInfo.InvariantCulture, $"{c.Title} #{n}") } : c)];
     }
 
-    private static DeviceCard Card(string key, string title, string kindText, List<CardSensor> device, List<CardSensor> standard,
-        HashSet<string> ticked, HashSet<string> off, Func<CardSensor, int>? groupOf, string?[]? headings)
+    private static DeviceCard Card(string key, string title, string kindText, List<CardSensor> device, List<CardSensor> standard, Dictionary<string, Core> cores,
+        HashSet<string> ticked, HashSet<string> off, Func<CardSensor, int>? groupOf, string?[]? headings, HashSet<string>? twice)
     {
-        var cores = Cores(device);
         var standardIds = standard.Select(s => s.Id).ToList();
         var shown = standard.Concat(device.Where(s => ticked.Contains(s.Id) && !standardIds.Contains(s.Id))).Where(s => !off.Contains(s.Id)).ToList();
 
@@ -246,7 +260,7 @@ public static partial class DeviceCards
         }
 
         var shownIds = shown.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
-        return new DeviceCard(key, title, kindText, groups, [.. device.Select(s => s.Id)], device.Count(s => IsUsable(s) && !shownIds.Contains(s.Id)))
+        return new DeviceCard(key, title, kindText, groups, [.. device.Select(s => s.Id)], device.Count(s => IsUsable(s) && !shownIds.Contains(s.Id) && twice?.Contains(s.Id) != true))
         {
             StandardSensorIds = standardIds,
             Labels = LabelsOf(device, standardIds.ToHashSet(StringComparer.Ordinal), cores),
@@ -285,7 +299,7 @@ public static partial class DeviceCards
 
         // Every core, by its best reading. Of its threads' loads the first: the app shows the busiest thread's in its place.
         var withHidden = all.Where(s => s.HardwareId == cpu[0].HardwareId && s.HasDelivered && !s.IsAdvanced).DistinctBy(s => s.Id, StringComparer.Ordinal).ToList();
-        var cores = Cores(withHidden);
+        var cores = Cores(all.Where(s => s.HardwareId == cpu[0].HardwareId));
         var entries = withHidden.Where(s => cores.TryGetValue(s.Id, out var core) && core.IsCertain && CoreKinds.Contains(s.Kind))
             .GroupBy(s => cores[s.Id].Order).OrderBy(g => g.Key)
             .Select(g => g.OrderBy(s => Array.IndexOf(CoreKinds, s.Kind)).ThenBy(s => cores[s.Id].Thread).First())
@@ -311,7 +325,7 @@ public static partial class DeviceCards
             GpuMemory(gpu),
             GpuPower(gpu),
             Pick(gpu, SensorKind.Clock, "GPU Core"),
-            .. fans.Count > 0 ? fans : gpu.Where(s => s.Kind == SensorKind.Control),
+            .. fans.Count > 0 ? fans : gpu.Where(s => s.Kind == SensorKind.Control && IsMeasured(s)),
         ]);
     }
 
@@ -349,16 +363,16 @@ public static partial class DeviceCards
 
     private static List<CardSensor> Memory(List<CardSensor> memory) => Few(
     [
-        memory.Find(s => s.Kind == SensorKind.Load) ?? memory.Find(IsUsedMemory),
+        memory.Find(s => s.Kind == SensorKind.Load && IsMeasured(s)) ?? memory.Find(IsUsedMemory),
         .. memory.Where(s => s.Kind == SensorKind.Temperature && IsMeasured(s)).GroupBy(s => s.HardwareId, StringComparer.Ordinal).Select(g => g.MinBy(s => s.OriginalName.Length)),
     ]);
 
     private static List<CardSensor> Drive(List<CardSensor> drive) => Few(
     [
         Pick(drive, SensorKind.Temperature, "Composite Temperature", "Temperature") ?? drive.Find(s => s.Kind == SensorKind.Temperature && IsMeasured(s)),
-        drive.Find(s => s.Kind == SensorKind.Load && Has(s, "Used")),
-        drive.Find(s => s.Kind == SensorKind.Throughput && Has(s, "Read")),
-        drive.Find(s => s.Kind == SensorKind.Throughput && Has(s, "Write")),
+        drive.Find(s => s.Kind == SensorKind.Load && IsMeasured(s) && Has(s, "Used")),
+        drive.Find(s => s.Kind == SensorKind.Throughput && IsMeasured(s) && Has(s, "Read")),
+        drive.Find(s => s.Kind == SensorKind.Throughput && IsMeasured(s) && Has(s, "Write")),
     ]);
 
     private static List<CardSensor> Adapter(List<CardSensor> adapter) => Few(
@@ -369,10 +383,10 @@ public static partial class DeviceCards
 
     private static List<CardSensor> Battery(List<CardSensor> battery) => Few(
     [
-        battery.Find(s => s.Kind == SensorKind.Level && Has(s, "Charge")),
-        battery.Find(s => s.Kind == SensorKind.Power),
-        battery.Find(s => s.Kind == SensorKind.TimeSpan),
-        battery.Find(s => s.Kind == SensorKind.Level && Has(s, "Degradation")),
+        battery.Find(s => s.Kind == SensorKind.Level && IsMeasured(s) && Has(s, "Charge")),
+        battery.Find(s => s.Kind == SensorKind.Power && IsMeasured(s)),
+        battery.Find(s => s.Kind == SensorKind.TimeSpan && IsMeasured(s)),
+        battery.Find(s => s.Kind == SensorKind.Level && IsMeasured(s) && Has(s, "Degradation")),
     ]);
 
     /// <summary>All there is, up to <see cref="MostReadings"/>; without the duty of a fan whose speed is there, and without running times.</summary>
@@ -530,33 +544,31 @@ public static partial class DeviceCards
     // ── The cores. ──
 
     /// <param name="Order">P-cores first, then E-cores.</param>
-    /// <param name="IsCertain">False for a load whose number is past the last core.</param>
+    /// <param name="IsCertain">False for a reading of the count that doesn't agree with the other one: such a core would be there twice.</param>
     private readonly record struct Core(string Type, int Number, int Thread, int Order, bool IsCertain);
 
     /// <summary>
     /// The core of each per-core reading. With both kinds of core, Intel's clocks and temperatures say which ("P-Core #1",
     /// "E-Core #1") while the loads count all cores through, P-cores first. Without the driver there are only loads, and nothing
-    /// says which kind a core is: they are "Core 1" to "Core 24".
+    /// says which kind a core is: they are "Core 1" to "Core 24". So they are where the two counts don't agree: then the loads
+    /// are the cores, or the longer count.
     /// </summary>
-    private static Dictionary<string, Core> Cores(List<CardSensor> device)
+    /// <param name="processor">All of its sensors, also those the user hid and those that haven't delivered: one that is late must not number the others anew.</param>
+    private static Dictionary<string, Core> Cores(IEnumerable<CardSensor> processor)
     {
-        var parsed = device.Where(s => s.HardwareKind == HardwareKind.Cpu).Select(s => (s.Id, Match: CoreName().Match(s.OriginalName))).Where(x => x.Match.Success)
+        var parsed = processor.DistinctBy(s => s.Id, StringComparer.Ordinal).Select(s => (s.Id, Match: CoreName().Match(s.OriginalName))).Where(x => x.Match.Success)
             .Select(x => (x.Id, Type: x.Match.Groups["type"].Value.ToUpperInvariant(), Number: Number(x.Match, "core"), Thread: Number(x.Match, "thread"))).ToList();
         var plain = parsed.Where(x => x.Type.Length == 0).ToList();
         List<(string Type, int Number)> typed = [.. parsed.Where(x => x.Type.Length > 0).Select(x => (x.Type, x.Number)).Distinct()
             .OrderBy(c => c.Type switch { "P" => 0, "E" => 1, _ => 2 }).ThenBy(c => c.Number)];
-        if (typed.Count > 0)
-        {
-            return parsed.ToDictionary(x => x.Id, x =>
-            {
-                var place = x.Type.Length > 0 ? typed.IndexOf((x.Type, x.Number)) : x.Number - 1;
-                return place >= 0 && place < typed.Count
-                    ? new Core(typed[place].Type, typed[place].Number, x.Thread, place, true)
-                    : new Core("", x.Number, x.Thread, x.Number, false);
-            }, StringComparer.Ordinal);
-        }
-
-        return plain.ToDictionary(x => x.Id, x => new Core("", x.Number, x.Thread, x.Number, true), StringComparer.Ordinal);
+        var places = typed.Select((c, i) => (c, i)).ToDictionary(x => x.c, x => x.i);
+        var numbers = plain.Select(x => x.Number).Distinct().ToList();
+        var agree = typed.Count > 0 && numbers.TrueForAll(n => n >= 1 && n <= typed.Count) && (numbers.Count == 0 || numbers.Count == typed.Count);
+        var plainIsWhole = numbers.Count >= typed.Count;
+        return parsed.ToDictionary(x => x.Id, x =>
+            x.Type.Length > 0 ? new Core(x.Type, x.Number, x.Thread, places[(x.Type, x.Number)], agree || !plainIsWhole)
+            : agree ? new Core(typed[x.Number - 1].Type, typed[x.Number - 1].Number, x.Thread, x.Number - 1, true)
+            : new Core("", x.Number, x.Thread, x.Number, plainIsWhole), StringComparer.Ordinal);
     }
 
     private static string CoreText(string type, int number, int thread) =>

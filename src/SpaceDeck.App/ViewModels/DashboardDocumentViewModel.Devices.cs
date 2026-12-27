@@ -40,7 +40,8 @@ public sealed partial class DashboardDocumentViewModel
     }
 
     /// <summary>A reading as a large graph.</summary>
-    internal void ShowReading(TileViewModel tile, SensorItem sensor) => DeviceDialogs.ShowReading(sensor, tile.Devices!.Inks.Of(sensor.Kind));
+    internal void ShowReading(TileViewModel tile, DeviceCardReading reading) =>
+        DeviceDialogs.ShowReading(tile.Devices!.SourceOf(reading), tile.Devices.Inks.Of(reading.Sensor.Kind));
 
     /// <summary>"Choose rows…" of one card.</summary>
     internal void ChooseReadings(TileViewModel tile, DeviceCardItem card)
@@ -73,7 +74,7 @@ public sealed partial class DashboardDocumentViewModel
 
         var chosen = first.Spec.Clone();
         var isDone = DeviceDialogs.ChooseColours(chosen, () => Show(chosen));
-        if (isDone && DeviceTiles.Any() && !(SameColours(chosen.KindColours, first.Spec.KindColours) && chosen.OneColour == first.Spec.OneColour))
+        if (isDone && DeviceTiles.Any(t => !SameColours(chosen.KindColours, t.Spec.KindColours) || chosen.OneColour != t.Spec.OneColour))
         {
             SaveNudges();
             foreach (var tile in DeviceTiles)
@@ -91,7 +92,11 @@ public sealed partial class DashboardDocumentViewModel
     /// <summary>One place forward or back among the cards that are shown.</summary>
     internal void MoveCard(TileViewModel tile, string key, int by)
     {
-        var devices = tile.Devices!;
+        if (Now(tile)?.Devices is not { } devices)
+        {
+            return;
+        }
+
         var shown = devices.Cards.Select(c => c.Key).ToList();
         var at = shown.IndexOf(key);
         if (at < 0 || at + by < 0 || at + by >= shown.Count)
@@ -105,9 +110,9 @@ public sealed partial class DashboardDocumentViewModel
     /// <summary>Asks for the card's heading.</summary>
     internal void RenameCard(TileViewModel tile, DeviceCardItem card)
     {
-        if (DeviceDialogs.Prompt("Rename heading", "Heading", card.Title) is { } name && name.Trim() is { Length: > 0 } heading && heading != card.Title && Now(tile) is { } now)
+        if (DeviceDialogs.Prompt("Rename heading", "Heading", card.Title) is { } name && name.Trim() is { Length: > 0 } heading && heading != card.Title)
         {
-            SetHeading(now, card, heading);
+            SetHeading(tile, card, heading);
         }
     }
 
@@ -143,7 +148,7 @@ public sealed partial class DashboardDocumentViewModel
 
     internal void ShowAllCards(TileViewModel tile)
     {
-        var hidden = tile.Devices!.HiddenCards.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
+        var hidden = (Now(tile)?.Devices?.HiddenCards ?? []).Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
         Change(tile, "show hidden devices", spec => spec.HiddenRows = OrNull(spec.HiddenRows?.Where(r => !hidden.Contains(r)).ToList()));
     }
 
@@ -151,8 +156,13 @@ public sealed partial class DashboardDocumentViewModel
     private void Change(TileViewModel tile, string step, Action<TileSpec> change)
     {
         SaveNudges();
-        change(tile.Spec);
-        tile.Devices!.Refresh();
+        if (Now(tile) is not { } now)
+        {
+            return;
+        }
+
+        change(now.Spec);
+        now.Devices!.Refresh();
         Save(step);
     }
 
