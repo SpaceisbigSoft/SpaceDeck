@@ -109,7 +109,7 @@ public sealed class ReadingDragTests
     public void TheMark_StaysOnTheCard()
     {
         var bounds = new Rect(0, 0, 332, 150);
-        var scene = Scene() with { Cards = [Scene().Cards[0] with { TileId = "cut", Bounds = bounds }] };
+        var scene = Scene() with { Cards = [Scene().Cards[0] with { TileId = "cut", Bounds = bounds, View = bounds }] };
         var drag = new ReadingDrag("one", ["x"], new Point(-500, -500));
         drag.Move(new Point(100, 20), () => scene);
         Assert.Equal(("cut", null), (drag.Drop.TileId, drag.Drop.BeforeId));
@@ -126,6 +126,19 @@ public sealed class ReadingDragTests
         // The only one of its card takes the tile along, as large as that is, and the tile isn't in its own way.
         var own = new CellRect(4, 0, 4, 4);
         Assert.Equal(new CellRect(4, 3, 4, 4), Drop("c", (5 * Pitch) + 3, (4 * Row) - 3, own, "two").Cells);
+    }
+
+    /// <summary>What is scrolled out of sight lies under the title and the last line: a drop there is on the card's free room.</summary>
+    [Fact]
+    public void AReadingOutOfSight_IsNoTarget()
+    {
+        var cut = Scene().Cards[0] with { TileId = "cut", View = new Rect(0, 150, 332, 100) };
+        var drag = new ReadingDrag("one", ["x"], new Point(-500, -500));
+        drag.Move(new Point(20, 60), () => Scene() with { Cards = [cut] }); // over "wide", which isn't seen
+        Assert.Equal(("cut", null), (drag.Drop.TileId, drag.Drop.BeforeId));
+        Assert.True(cut.View.Contains(drag.Drop.Mark), $"{drag.Drop.Mark}");
+        drag.Move(new Point(20, 200), () => Scene() with { Cards = [cut] });
+        Assert.Equal("a", drag.Drop.BeforeId);
     }
 
     // ── Sizes. ──
@@ -154,6 +167,11 @@ public sealed class ReadingDragTests
         Assert.Equal(new CardSize(12, 2), beside.At(new Point(100, 160)));
         Assert.Equal(new CardSize(6, 1), beside.At(new Point(100 - (6 * unit), 100)));
         Assert.Equal(new CardSize(6, 2), Resize(6, CardItemLook.Large, new(6, 2)).At(new Point(100, 100)));
+
+        // Alone in its line a small or large one has as far to a normal one as that is then high.
+        var small = new ReadingResize(new CardCell(new CardItem("a", Size: new(12, 0)), 0, 12, 0, 0, 0, CardItemLook.Small), 12, 332, 1, new Point(100, 100), w => w >= 8);
+        Assert.Equal(new CardSize(12, 1), small.At(new Point(100, 120)));
+        Assert.Equal(new CardSize(6, 0), small.At(new Point(100 - (6 * unit), 120)));
 
         // Twice the text, twice the way.
         Assert.Null(Resize(4, CardItemLook.Normal, scale: 2).At(new Point(100, 165)));

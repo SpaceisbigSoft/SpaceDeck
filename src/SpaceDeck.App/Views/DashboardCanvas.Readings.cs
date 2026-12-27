@@ -36,6 +36,9 @@ public partial class DashboardCanvas
         /// <summary>Where a tile of its own would end up when dropped as the drop says.</summary>
         public (ReadingDrop Drop, CellRect? Cells)? Landing { get; set; }
 
+        /// <summary>What moves: the reading, or the heading with its section.</summary>
+        public IReadOnlyList<string> Moving { get; init; } = [];
+
         /// <summary>It is all that its card shows.</summary>
         public bool IsAlone { get; init; }
 
@@ -65,10 +68,10 @@ public partial class DashboardCanvas
         var moving = SectionOf(items.Plan.Cells, handle.Entry.Id);
         var isAlone = moving.Count == items.Plan.Cells.Count;
         var (drag, resize) = onGrip
-            ? ((ReadingDrag?)null, new ReadingResize(cell, items.Plan.Units, items.ActualWidth, ReadingBox.SkinScale, at))
+            ? ((ReadingDrag?)null, new ReadingResize(cell, items.Plan.Units, items.ActualWidth, ReadingBox.SkinScale, at, IsBeside(items.Plan, handle.Entry.Id)))
             : (new ReadingDrag(tile.Id, [.. moving.Select(c => c.Item.Id)], at, _scale, isAlone ? tile.Cells : null, RowsFor(moving)), null);
         _reading = new ReadingAction(tile, handle.Entry, [.. moving.Select(c => items.ElementOf(c.Item.Id)).OfType<FrameworkElement>()], dashboard,
-            [.. dashboard.Tiles.Select(t => t.Devices).OfType<DevicesTile>()], drag, resize) { IsAlone = isAlone };
+            [.. dashboard.Tiles.Select(t => t.Devices).OfType<DevicesTile>()], drag, resize) { Moving = [.. moving.Select(c => c.Item.Id)], IsAlone = isAlone };
         foreach (var card in _reading.Watched)
         {
             card.Changed += OnCardChanged;
@@ -84,6 +87,10 @@ public partial class DashboardCanvas
         var from = cells.TakeWhile(c => c.Item.Id != id).Count();
         return from == cells.Count ? [] : [cells[from], .. cells[from].Item.IsHeading ? cells.Skip(from + 1).TakeWhile(c => !c.Item.IsHeading) : []];
     }
+
+    /// <summary>Whether a reading made normal at this width has its graph beside it: then it is lower.</summary>
+    private static Func<int, bool> IsBeside(CardPlan plan, string id) => units =>
+        CardFlow.Place([.. plan.Cells.Select(c => c.Item.Id == id ? c.Item with { Size = new CardSize(units, 1) } : c.Item)], plan.Units).Cells.First(c => c.Item.Id == id).Look == CardItemLook.Beside;
 
     /// <summary>How high a tile of their own is: its heading is the card's.</summary>
     private static int RowsFor(IReadOnlyList<CardCell> moving)
@@ -238,10 +245,18 @@ public partial class DashboardCanvas
         return reading;
     }
 
-    /// <summary>A card looks for its rows again now and then, mostly with nothing new: the drag goes on while what is dragged is still there.</summary>
+    /// <summary>A card looks for its rows again now and then, mostly with nothing new: the drag goes on while exactly what is dragged is still there.</summary>
     private void OnCardChanged()
     {
-        if (_reading is { IsPreviewing: false } reading && !reading.Tile.Devices!.Entries.Any(e => e.Id == reading.Entry.Id))
+        if (_reading is not { IsPreviewing: false } reading)
+        {
+            return;
+        }
+
+        reading.Landing = null;
+        var entries = reading.Tile.Devices!.Entries;
+        var moving = CardFlow.Section([.. entries.Select(e => e.Id)], reading.Entry.Id);
+        if (!moving.SequenceEqual(reading.Moving) || (moving.Count == entries.Count) != reading.IsAlone)
         {
             CancelReading();
         }
@@ -262,7 +277,7 @@ public partial class DashboardCanvas
                 var places = handles.TransformToVisual(_panel);
                 var bounds = places.TransformBounds(handles.Viewport);
                 cards.Add(new CardSpot(tile.Id, Rect.Union(bounds, _panel!.CellBounds(tile.Cells)), [.. items.Plan.Cells.Select(c => new ReadingSpot(
-                    c.Item.Id, items.TransformToVisual(_panel).TransformBounds(items.BoundsOf(c)), c.Item.IsHeading, c.Item.IsHeading || c.Units >= items.Plan.Units, tile.Devices.HiddenBelow(c.Item)))]));
+                    c.Item.Id, items.TransformToVisual(_panel).TransformBounds(items.BoundsOf(c)), c.Item.IsHeading, c.Item.IsHeading || c.Units >= items.Plan.Units, tile.Devices.HiddenBelow(c.Item)))]) { View = bounds });
             }
 
             others.Add(tile.Cells);
@@ -282,7 +297,7 @@ public partial class DashboardCanvas
                 reading.Landing = (drop, reading.IsAlone ? reading.Dashboard.LandingOf(from, cells) : reading.Dashboard.LandingOf(from, reading.Entry.Id, drop.Pointer.Col, drop.Pointer.Row));
             }
 
-            ShowGhost(reading.Landing?.Cells ?? cells);
+            ShowGhost(InSight(reading.Landing?.Cells ?? cells, cells));
         }
         else
         {
@@ -438,13 +453,17 @@ public partial class DashboardCanvas
         }
     }, DispatcherPriority.Loaded);
 
-    /// <summary>A reading that went to another tile is still the chosen one.</summary>
+    /// <summary>A reading that went to another tile is still the chosen one, and is seen: its tile may have closed up far above.</summary>
     private void FocusReading(TileViewModel tile, string id) => Dispatcher.InvokeAsync(() =>
     {
         if (EditMode)
         {
             UpdateLayout();
-            HandlesOf(tile)?.HandleOf(id)?.Focus();
+            if (HandlesOf(tile) is { } handles && (handles.HandleOf(id) ?? handles.Children.OfType<ReadingHandle>().FirstOrDefault()) is { } handle)
+            {
+                handle.Focus();
+                ShowReading(handle);
+            }
         }
     }, DispatcherPriority.Loaded);
 

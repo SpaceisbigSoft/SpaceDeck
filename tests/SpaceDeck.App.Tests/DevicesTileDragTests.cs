@@ -242,6 +242,70 @@ public sealed partial class DevicesTileTests
         });
     });
 
+    /// <summary>The tiles close up, so what is dropped at the end of a scrolled dashboard can land out of sight: the frame is seen all the same, and then the tile.</summary>
+    [Fact]
+    public void ATileThatLandsOutOfSight_IsShown() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        Edit(pc, e =>
+        {
+            var scroller = e.Part<ScrollViewer>("Scroller");
+            Rect Seen(FrameworkElement part) => Rect.Intersect(new Rect(part.TranslatePoint(default, scroller), part.RenderSize), new Rect(scroller.RenderSize));
+            var handle = e.Handle(Cpu, "Load");
+            scroller.ScrollToEnd();
+            e.Canvas.UpdateLayout();
+            e.Hold(handle, e.FreeCell(5, e.BottomRow + 4));
+            e.Canvas.UpdateLayout();
+            Assert.True(Seen(e.Part<Border>("DropPlace")) is { IsEmpty: false, Height: > 20 });
+            e.Canvas.DropReading();
+            WpfApp.Settle();
+            WpfApp.Settle();
+            var made = Assert.Single(pc.Dashboard.Tiles, t => t.Spec.Only is not null);
+            Assert.True(Seen(e.Handle(made, "Load")) is { IsEmpty: false, Height: > 20 }, $"{made.Cells}, {scroller.VerticalOffset}");
+        }, height: 300);
+    });
+
+    /// <summary>A reading that shows up during a drag would move along unseen: with the heading above it, or with the tile that had only the dragged one.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OneMoreReading_InWhatIsDragged_EndsTheDrag(bool isHeading) => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        Edit(pc, e =>
+        {
+            var board = pc.Tile(DeviceCards.BoardKey);
+            if (!isHeading)
+            {
+                foreach (var other in pc.Of(DeviceCards.BoardKey).Entries.Where(x => x.Sensor is not null && x.Label != "System Fan #1").ToList())
+                {
+                    pc.Dashboard.HideReading(board, other);
+                }
+            }
+
+            var saved = pc.Saved;
+            var fans = pc.Of(DeviceCards.BoardKey).Entries.First(x => x.Id == "#fans").Label;
+            e.Hold(e.Handle(DeviceCards.BoardKey, isHeading ? fans : "System Fan #1"), e.FreeCell(5, e.BottomRow + 1));
+            Assert.True(e.Canvas.IsReadingHeld);
+            pc.Change(Chip + "/fan/system-fan-#3", 700);
+            pc.AMinuteLater();
+            pc.AMinuteLater();
+            Assert.Contains("System Fan #3", Labels(pc.Of(DeviceCards.BoardKey)));
+            Assert.Equal(!isHeading, e.Canvas.IsReadingHeld); // the one below a heading isn't alone: it goes by itself
+            e.Canvas.CancelReading();
+            Assert.Equal(saved, pc.Saved);
+
+            // The only one of its card.
+            var tile = pc.Dashboard.SeparateReading(board, pc.Reading(DeviceCards.BoardKey, "System Fan #1").Id, 5, 90)!;
+            WpfApp.Settle();
+            saved = pc.Saved;
+            e.Hold(e.Handle(tile, tile.Devices!.Entries[0].Label), e.FreeCell(1, e.BottomRow + 1));
+            tile.Spec.Rows = [Chip + "/fan/pump-fan"]; // as if another one had come back
+            tile.Devices.Refresh();
+            Assert.False(e.Canvas.IsReadingHeld);
+        });
+    });
+
     [Fact]
     public void TheCorner_ResizesInSteps_LiveAndAsOneStep() => WpfApp.Run(true, () =>
     {
