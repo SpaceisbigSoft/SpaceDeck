@@ -301,8 +301,6 @@ public sealed class ReadingBoxTests
             var dot = Assert.Single(Flat(graph.Drawing).OfType<GeometryDrawing>(), d => d.Geometry is EllipseGeometry);
             Assert.InRange(dot.Bounds.Right, 196, 200);
         });
-
-        static IEnumerable<Drawing> Flat(DrawingGroup group) => group.Children.SelectMany(d => d is DrawingGroup inner ? Flat(inner) : [d]);
     });
 
     /// <summary>The points of a graph stay where they are while time goes on: the line moves, it doesn't wobble.</summary>
@@ -316,7 +314,7 @@ public sealed class ReadingBoxTests
         }
 
         var (times, values) = (new long[60], new float[60]);
-        var count = series.Thin(700_000, 6000, times, values);
+        var count = series.Thin(700_000, 6000, 10, times, values);
         Assert.InRange(count, 50, 53);
         Assert.Equal((1_000_000, 1000 % 7), (times[count - 1], values[count - 1]));
         Assert.True(times.Take(count).Zip(times.Take(count).Skip(1)).All(p => p.First < p.Second));
@@ -324,12 +322,190 @@ public sealed class ReadingBoxTests
         var before = times.Take(count - 2).Zip(values).Skip(2).ToList();
 
         series.Add(1_001_000, 5);
-        count = series.Thin(701_000, 6000, times, values);
+        count = series.Thin(701_000, 6000, 10, times, values);
         Assert.Subset(times.Take(count).Zip(values).ToHashSet(), before.ToHashSet());
 
         series.AddGap(); // the readings stopped: no point stands for "now"
-        count = series.Thin(701_000, 6000, times, values);
+        count = series.Thin(701_000, 6000, 10, times, values);
         Assert.NotEqual(series.LastTime, times[count - 1]);
-        Assert.Equal(0, new TimeSeries(10).Thin(0, 1000, times, values));
+        Assert.Equal(0, new TimeSeries(10).Thin(0, 1000, 0, times, values));
     }
+
+    /// <summary>One second at 95 °C in five minutes at 45: in the graph and its scale at once, and for as long as it is in the window.</summary>
+    [Fact]
+    public void AShortPeak_IsInTheGraph_AndInItsScale() => WpfApp.Run(true, () =>
+    {
+        var sensor = Sensor("spike", "GPU Core", SensorKind.Temperature, HardwareKind.Gpu, 45, 45, 45);
+        var box = Box(sensor, width: 200);
+        Show(box, () =>
+        {
+            Assert.True(box.DrawnRange!.Value.High < 60);
+            sensor.Update(95, 45, 95, 301_000);
+            for (var s = 302; s <= 590; s++)
+            {
+                WpfApp.Settle();
+                var (low, high) = box.DrawnRange!.Value;
+                Assert.True(high >= 95, $"{s}: {high}");
+                Assert.Equal(65 + 31 - ((95 - low) / (high - low) * 31), LineOf(box).Bounds.Top, 1.0);
+                sensor.Update(45, 45, 95, s * 1000);
+            }
+
+            sensor.Update(45, 45, 95, 605_000);
+            WpfApp.Settle();
+            Assert.True(box.DrawnRange!.Value.High < 60); // it has left the window
+        });
+    });
+
+    private static Geometry LineOf(ReadingBox box) =>
+        Flat(((DrawingVisual)VisualTreeHelper.GetChild(box, 0)).Drawing).OfType<GeometryDrawing>().Select(d => d.Geometry).OfType<StreamGeometry>().Single();
+
+    private static IEnumerable<Drawing> Flat(DrawingGroup group) => group.Children.SelectMany(d => d is DrawingGroup inner ? Flat(inner) : [d]);
+
+    [Fact]
+    public void ThinnedOut_APeakStays_AndTinyNoiseIsItsMean()
+    {
+        var series = new TimeSeries(3600);
+        for (var s = 0; s < 60; s++)
+        {
+            series.Add(s * 1000, s switch { 20 => 95, 33 => 20, _ => 45 + (s % 2) });
+        }
+
+        var (times, values) = (new long[60], new float[60]);
+        var count = series.Thin(0, 6000, 2, times, values);
+        Assert.Equal([45.5f, 45.5f, 45.5f, 95, 45.6f, 45.5f, 45.4f, 20, 45.5f, 45.5f, 45.5f, 45.4f, 46], values.Take(count));
+        Assert.Equal((20_000, 33_000), (times[Array.IndexOf(values, 95f)], times[Array.IndexOf(values, 20f)]));
+        Assert.True(times.Take(count).Zip(times.Take(count).Skip(1)).All(p => p.First < p.Second));
+
+        // Always up and down: the line stays near the middle, with the highest and the lowest of it.
+        var busy = new TimeSeries(3600);
+        for (var s = 0; s < 300; s++)
+        {
+            busy.Add(s * 1000, s * 7919 % 101);
+        }
+
+        var (busyTimes, busyValues) = (new long[200], new float[200]);
+        var all = busy.Thin(0, 6000, 5, busyTimes, busyValues);
+        Assert.InRange(all, 52, 85);
+        Assert.Equal((0f, 100f), (busyValues.Take(all).Min(), busyValues.Take(all).Max()));
+
+        count = series.Thin(0, 6000, 2, times, new float[5]); // too little room: the newest is there all the same
+        Assert.Equal((5, 59_000), (count, times[count - 1]));
+    }
+
+    /// <summary>The rule of the large charts: a late reading is no gap, a longer pause is one, also inside a step.</summary>
+    [Fact]
+    public void ThinnedOut_AGapStaysAGap()
+    {
+        Assert.Equal(1, Gaps(s => s is >= 61 and <= 64 ? null : s));
+        Assert.Equal(0, Gaps(s => s == 62 ? null : s));
+        Assert.Equal(0, Gaps(s => s >= 280 ? null : s)); // nothing after it: the line only ends
+        Assert.Equal(0, Gaps(s => s % 5 == 0 ? s : null)); // read slowly all the time
+
+        var asleep = new TimeSeries(1000);
+        for (var s = 0; s < 200; s++)
+        {
+            asleep.Add((s < 100 ? s : s + 60) * 1000, 1); // no samples at all for a minute
+        }
+
+        Assert.Equal(1, GapsIn(asleep));
+
+        static int Gaps(Func<int, float?> read)
+        {
+            var series = new TimeSeries(1000);
+            for (var s = 0; s <= 300; s++)
+            {
+                series.Add(s * 1000, read(s));
+            }
+
+            return GapsIn(series);
+        }
+
+        static int GapsIn(TimeSeries series)
+        {
+            var (times, values) = (new long[200], new float[200]);
+            return values.Take(series.Thin(0, 6000, 1000, times, values)).Count(float.IsNaN);
+        }
+    }
+
+    [Fact]
+    public void ACoreThatChangesTheScale_RedrawsTheOthers_AndOneWithoutPointsDoesntCount() => WpfApp.Run(true, () =>
+    {
+        var cores = Enumerable.Range(1, 3).Select(i => Sensor("scale" + i, $"P-Core #{i}", SensorKind.Temperature, HardwareKind.Cpu, 45, 40, 50)).ToList();
+        var panel = new StackPanel();
+        cores.ForEach(c => panel.Children.Add(Box(c, ReadingBoxLook.Core)));
+        var boxes = panel.Children.Cast<ReadingBox>().ToList();
+        Show(panel, () =>
+        {
+            var calm = boxes[0].DrawnRange;
+            void AllHave(Func<double, bool> high)
+            {
+                WpfApp.Settle();
+                Assert.Single(boxes.Select(b => b.DrawnRange).Distinct());
+                Assert.True(high(boxes[0].DrawnRange!.Value.High), $"{boxes[0].DrawnRange}");
+            }
+
+            cores[2].Update(95, 40, 95, 301_000); // only this one has something new
+            AllHave(h => h >= 95);
+            long[] times = [.. Enumerable.Range(1, 301).Select(s => s * 1000L)];
+            cores[2].History.Backfill(times, new float?[301]); // its history is empty now
+            WpfApp.Settle();
+            Assert.Equal((calm, calm), (boxes[0].DrawnRange, boxes[1].DrawnRange));
+
+            cores[2].Update(95, 40, 95, 302_000);
+            AllHave(h => h >= 95);
+            boxes[2].Look = ReadingBoxLook.Normal; // no core any more
+            WpfApp.Settle();
+            Assert.Equal((calm, calm), (boxes[0].DrawnRange, boxes[1].DrawnRange));
+            Assert.True(boxes[2].DrawnRange!.Value.High >= 95);
+            boxes[2].Look = ReadingBoxLook.Core;
+            AllHave(h => h >= 95);
+            panel.Children.RemoveAt(2);
+            boxes.RemoveAt(2);
+            AllHave(h => h < 95);
+        });
+    });
+
+    [Fact]
+    public void TheTooltip_FollowsTheReading_WhileThePointerIsThere() => WpfApp.Run(true, () =>
+    {
+        var sensor = Hot(60);
+        var box = Box(sensor);
+        Show(box, () =>
+        {
+            box.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = System.Windows.Input.Mouse.MouseEnterEvent });
+            var tip = Assert.IsType<ToolTip>(box.ToolTip);
+            Assert.DoesNotContain("Warns at", ((string)tip.Content).Split(Environment.NewLine)[1], StringComparison.Ordinal);
+            sensor.Update(88, 30, 99, 302_000);
+            WpfApp.Settle();
+            Assert.Same(tip, box.ToolTip);
+            Assert.Equal(ReadingBox.TipOf(sensor, null), tip.Content);
+            Assert.Contains("peak 99 °C", (string)tip.Content, StringComparison.Ordinal);
+        });
+    });
+
+    /// <summary>However narrow: the number of the limit goes last.</summary>
+    [Fact]
+    public void APassedLimit_KeepsItsNumber_WhereTheWordsDontFit() => WpfApp.Run(true, () =>
+    {
+        var rail = Sensor("narrow", "+12V", SensorKind.Voltage, HardwareKind.SuperIo, 12.1f, 11, 12.2f, nominal: 12);
+        rail.Rule = new AlertRule { SensorId = rail.Id, WarningBelow = 11.4 };
+        rail.Update(11.2f, 11, 12.2f, 301_000);
+        Assert.Equal(["Warns below 11.40 V", "Warns below 11.40", "Below 11.4 V", "Below 11.4", "Warning"], Words(rail));
+        var hot = Hot(97, "narrow");
+        hot.Rule = new AlertRule { SensorId = hot.Id, CriticalAbove = 90 };
+        hot.Update(96, 30, 97, 302_000);
+        Assert.Equal(["Critical from 90 °C", "Critical from 90", "From 90 °C", "From 90", "Critical"], Words(hot));
+
+        static List<string> Words(SensorItem sensor)
+        {
+            List<string> words = [];
+            for (var width = 240; width >= 40; width -= 2)
+            {
+                var box = Box(sensor, width: width);
+                Show(box, () => words.Add(box.FootText));
+            }
+
+            return [.. words.Distinct()];
+        }
+    });
 }

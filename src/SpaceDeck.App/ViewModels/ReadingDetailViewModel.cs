@@ -222,17 +222,11 @@ public sealed partial class ReadingDetailViewModel : ObservableObject, IDisposab
         var to = _last.History.LastTime is > 0 and var last ? last : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var from = to - (IsAnHour ? 3_600_000 : 300_000);
         var table = new HistoryTable(1);
-        _last.History.ForEach((time, value) =>
-        {
-            if (time >= from)
-            {
-                table.Add(time, [value]);
-            }
-        });
+        _last.History.ForEach(from, (time, value) => table.Add(time, [value]));
         var lines = new HistoryLines();
         lines.Add(table, stepMs: 0, isCombined: false);
         var data = lines.Build(new HistorySources([new HistorySource(_id)]), [_id], from, to, MostPoints);
         (FromUnixMs, ToUnixMs, PointMs) = (from, to, data.PointMs);
-        Lines = [new RangeChartLine(data.Lines[0], Name, 0, IsStopped: !IsThere || _last.History.IsStopped)];
+        Lines = [new RangeChartLine(data.Lines[0], Name, 0, IsStopped: !IsThere || _last.History.IsStopped || _last.History.HasEnded)];
     }
 }
