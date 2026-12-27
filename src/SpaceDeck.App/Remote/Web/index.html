@@ -436,13 +436,16 @@ function columns() {
   return Math.max(2, Math.min(12, Math.floor((w + 12) / 86)));
 }
 
+// Only a line of text here, so no screenful of nothing around it.
+const rowsOf = t => t.type === "Devices" ? Math.min(t.rowSpan, 2) : t.rowSpan;
+
 function place(tiles, cols) {
   const sorted = [...tiles].sort((a, b) => a.row - b.row || a.col - b.col);
-  if (cols >= 12) return sorted.map(t => ({ t, c: t.col, r: t.row, w: t.colSpan, h: t.rowSpan }));
+  if (cols >= 12) return sorted.map(t => ({ t, c: t.col, r: t.row, w: t.colSpan, h: rowsOf(t) }));
   const used = []; const free = (r, c, w, h) => { for (let y = r; y < r + h; y++) for (let x = c; x < c + w; x++) if (used[y]?.[x]) return false; return true; };
   return sorted.map(t => {
     // Phones: one tile per row, full width; tablets: the tile's own width (clipped).
-    const w = cols <= 6 ? cols : Math.min(t.colSpan, cols), h = t.rowSpan;
+    const w = cols <= 6 ? cols : Math.min(t.colSpan, cols), h = rowsOf(t);
     for (let r = 0; ; r++) for (let c = 0; c + w <= cols; c++) if (free(r, c, w, h)) {
       for (let y = r; y < r + h; y++) { used[y] = used[y] || []; for (let x = c; x < c + w; x++) used[y][x] = true; }
       return { t, c, r, w, h };
@@ -538,6 +541,7 @@ function defaultTitle(t) {
     case "Section": return { cpu: "CPU", gpu: "GPU", memory: "RAM", storage: "Drives", network: "Network", motherboard: "Motherboard", battery: "Battery", cooling: "Cooling", voltages: "Voltages" }[t.section] || "Section";
     case "ClosestToLimit": return "Closest to limit";
     case "ActiveWarnings": return "Warnings";
+    case "Devices": return "Devices";
     case "Label": case "Clock": case "Text": case "Image": return "";
     default: return first ? first.n : "Sensor";
   }
@@ -671,7 +675,7 @@ function drawSmall(s, id, windowSeconds, r) {
 // As on the PC: a line whose readings stopped is faint (new look). One missed reading is no stop, three are.
 const faint = (id) => { const v = history[id]?.v; return state.newLook && (ended || (v?.length >= 3 && v.slice(-3).every(x => x == null))) ? 0.35 : 1; };
 
-const NO_SENSOR = ["Label", "FanProfiles", "CoreMap", "Clock", "Uptime", "Throughput", "Section", "Image", "ClosestToLimit", "ActiveWarnings"];
+const NO_SENSOR = ["Label", "FanProfiles", "CoreMap", "Clock", "Uptime", "Throughput", "Section", "Image", "ClosestToLimit", "ActiveWarnings", "Devices"];
 
 function tile(t, extra) {
   const node = el("div", "tile");
@@ -841,7 +845,7 @@ function tile(t, extra) {
       node.append(grid);
       break;
     }
-    case "ClosestToLimit": case "ActiveWarnings": node.append(el("div", "missing", "Shown on the PC only.")); break;
+    case "ClosestToLimit": case "ActiveWarnings": case "Devices": node.append(el("div", "missing", "Shown on the PC only.")); break;
     case "Image": break; // pictures stay on the PC: an empty tile keeps the layout
     default: node.append(el("div", "missing", t.type));
   }

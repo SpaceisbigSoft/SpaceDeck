@@ -27,6 +27,20 @@ public class RemoteServerTests
         Assert.DoesNotContain("token=", reader.ReadToEnd(), StringComparison.Ordinal);
     }
 
+    /// <summary>A tile the phone can't draw says so, instead of showing its bare kind or "Not found".</summary>
+    [Theory]
+    [InlineData("ClosestToLimit")]
+    [InlineData("ActiveWarnings")]
+    [InlineData("Devices")]
+    public void ThePage_SaysWhatIsShownOnThePcOnly(string type)
+    {
+        using var stream = typeof(RemoteServer).Assembly.GetManifestResourceStream("SpaceDeck.Web.index.html")!;
+        using var reader = new System.IO.StreamReader(stream);
+        var lines = reader.ReadToEnd().Split('\n');
+        Assert.Contains($"case \"{type}\":", Assert.Single(lines, l => l.Contains("Shown on the PC only.", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.Contains($"\"{type}\"", Assert.Single(lines, l => l.StartsWith("const NO_SENSOR", StringComparison.Ordinal)), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void TheHomeAddress_ComesBeforeVpnsAndVirtualMachines()
     {

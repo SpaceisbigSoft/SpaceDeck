@@ -109,6 +109,7 @@ public static class SettingsIndex
         Elsewhere(ScreensPage, ProgramsTab, "Other programs", "Screens, Other programs",
             "home assistant prometheus grafana data.json metrics stream deck esp32 endpoint api data port without pairing"),
         Elsewhere(DashboardPage, null, "Dashboards", "Dashboard", "tiles layout edit add export import background widgets move groups"),
+        Elsewhere(DashboardPage, null, "Devices dashboard", "Dashboard", "all cards cores readings rows choose heading palette colors colours kind"),
         Elsewhere(SensorsPage, "sensors", "All sensors", "Sensors", "list rename hide advanced hidden calculated min max reset"),
         Elsewhere(SensorsPage, "voltages", "Voltages", "Sensors, Voltages", "rails 12v 5v 3.3v vcore volts psu"),
         Elsewhere(SensorsPage, "fans", "Fans and pump", "Sensors, Fans and pump", "rpm speed duty"),

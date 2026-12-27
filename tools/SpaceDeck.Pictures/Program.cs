@@ -11,7 +11,8 @@
 // 0.2.3 doesn't have, and so stands under NEW_LOOK here: the look switch (SkinManager.Apply has one argument there), the new
 // menu's pages and tabs, StatusLineService, ReadingStates, SensorStore.IsSettling ("Waiting", "Not found"), the cooler
 // restart (message, view model and panel), SensorLimitWindow, TileSpec.HardwareName, the notice on the cooler screen, the learned lowest
-// of a bar, the ready-made cooler displays, and History over days with its marks. The situation "full" is for the new look alone.
+// of a bar, the ready-made cooler displays, and History over days with its marks. The situation "full" is for the new look alone, and so are
+// "devices" and "devicestrouble": the dashboard "All devices", which came after 0.3.0 (DEVICE_CARDS).
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
@@ -63,7 +64,14 @@ internal static class Program
 #else
     private static readonly string[] Looks = ["classic"];
 #endif
-    private static readonly string[] Situations = ["calm", "trouble", "cooler", "full", "stopped", "gone", "starting"];
+    private static readonly string[] Situations = ["calm", "trouble", "cooler", "full", "stopped", "gone", "starting"
+#if DEVICE_CARDS
+        , "devices", "devicestrouble"
+#endif
+    ];
+
+    /// <summary>What only the new look has.</summary>
+    private static readonly string[] NewOnly = ["full", "devices", "devicestrouble"];
 
     /// <summary>A job that takes longer hangs; its pictures so far and its report stay.</summary>
     private static readonly TimeSpan JobLimit = TimeSpan.FromMinutes(15);
@@ -106,7 +114,7 @@ internal static class Program
     private static int RunAll(string output, string[] wanted, string[] only, int parallel)
     {
         var watch = Stopwatch.StartNew();
-        var all = ReportPc.IsOn ? [.. Looks.Select(l => $"{l}-{ReportPc.Situation}")] : Looks.SelectMany(l => Situations.Where(s => l == "new" || s != "full").Select(s => $"{l}-{s}")).ToList();
+        var all = ReportPc.IsOn ? [.. Looks.Select(l => $"{l}-{ReportPc.Situation}")] : Looks.SelectMany(l => Situations.Where(s => l == "new" || !NewOnly.Contains(s)).Select(s => $"{l}-{s}")).ToList();
         if (wanted.Except(all).ToList() is { Count: > 0 } unknown)
         {
             Console.WriteLine($"No such job: {string.Join(", ", unknown)}. There are: {string.Join(", ", all)}");
@@ -257,7 +265,8 @@ internal sealed class Job
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/SpaceDeck;component/{file}.xaml", UriKind.Absolute) });
         }
 
-        var skins = IsNew || _situation == "calm" ? new[] { "MonochromeDark", "Monochrome", "Nord", "HighContrast" } : ["MonochromeDark", "Monochrome"];
+        var skins = _situation.StartsWith("devices", StringComparison.Ordinal) ? new[] { "MonochromeDark", "Monochrome", "HighContrast", "FluentLight" }
+            : IsNew || _situation == "calm" ? new[] { "MonochromeDark", "Monochrome", "Nord", "HighContrast" } : ["MonochromeDark", "Monochrome"];
         Wear(skins[0]);
         using var pc = new FakeCollector(_situation);
         var parts = new Parts(work, IsNew, pc);
@@ -293,7 +302,7 @@ internal sealed class Job
         }
 
 #if NEW_LOOK
-        if (_situation is "trouble" or "cooler" or "gone" or "stopped")
+        if (_situation is "trouble" or "cooler" or "gone" or "stopped" or "devicestrouble")
         {
             // For half a minute after a start what isn't there is waited for.
             Await(() => !parts.Store.IsSettling, 60, "the half minute after the start");
@@ -338,9 +347,22 @@ internal sealed class Job
                 continue;
             }
 #endif
+#if DEVICE_CARDS
+            if (_situation.StartsWith("devices", StringComparison.Ordinal))
+            {
+                ShootDevices(parts, main, isFirst: i == 0);
+                continue;
+            }
+#endif
             if (ReportPc.IsOn)
             {
                 ShootReport(parts, main);
+#if DEVICE_CARDS
+                if (IsNew)
+                {
+                    ShootDevices(parts, main, isFirst: false);
+                }
+#endif
                 break; // one skin: these pictures are for what is shown, not for the colors
             }
 
@@ -603,6 +625,113 @@ internal sealed class Job
         TakeCooler(parts, parts.Resolve<DashboardViewModel>().Dashboards.First(d => d.Id == "cooler"));
     }
 
+#if DEVICE_CARDS
+    /// <summary>
+    /// The dashboard "All devices" as "New dashboard" makes it: at the size of the approved drawing (1356 x 985), narrow, and the
+    /// whole of it. There only while its pictures are taken.
+    /// </summary>
+    private void ShootDevices(Parts parts, Stage main, bool isFirst)
+    {
+        var dashboards = parts.Resolve<DashboardViewModel>();
+        var document = DefaultDashboard.CreateStarter(DashboardStarter.AllDevices, parts.Store.Sensors).Document;
+        document.Id = "devices";
+        DashboardDocumentViewModel? made = null;
+        Guard("adding the Devices dashboard", () => made = dashboards.AddDashboard(document));
+        if (made is null)
+        {
+            return;
+        }
+
+        void Show()
+        {
+            Open(parts, "overview");
+            dashboards.Selected = made;
+        }
+
+        void Remove() => Guard("removing the Devices dashboard", () =>
+        {
+            Open(parts, "overview");
+            dashboards.Selected = dashboards.Dashboards.First(d => d != made);
+            Stage.Pump(50);
+            dashboards.Dashboards.Remove(made);
+            made.Dispose();
+        });
+
+        foreach (var width in isFirst ? new double[] { 1356, 960, 768, 1920 } : [1356, 960])
+        {
+            Take(main, $"{width}-devices", width, 985, Show, isWhole: true);
+        }
+
+        if (isFirst)
+        {
+            Take(main, "150-percent-devices", 1356, 985, Show, scale: 1.5, isWhole: true);
+            Take(main, "1356-devices-edit", 1356, 985, () =>
+            {
+                Show();
+                dashboards.IsEditing = true;
+            });
+            Guard("leaving edit mode", () => dashboards.IsEditing = false);
+            TakeOwn("devices-own-window", 1356, 985, () => new DashboardWindow(new DashboardWindowState(), () => { }, made, () => dashboards.Dashboards, parts.Store));
+        }
+
+        if (!ReportPc.IsOn)
+        {
+            DeviceWindows(parts);
+        }
+
+        Remove();
+        if (isFirst)
+        {
+            // With one color for everything, chosen before the tiles are made, as after a start.
+            var plain = document.Clone("One color");
+            (plain.Id, plain.Tiles[0].OneColour) = ("devices-one", "#70baff");
+            Guard("adding the one with one color", () => made = dashboards.AddDashboard(plain));
+            Take(main, "1356-devices-one-color", 1356, 985, Show);
+            Remove();
+        }
+    }
+#endif
+
+#if DEVICE_CARDS
+    /// <summary>The windows that open from the Devices dashboard: rows of the biggest cards, the colors, and one reading by itself.</summary>
+    private void DeviceWindows(Parts parts)
+    {
+        var store = parts.Store;
+        var spec = new TileSpec { Type = WidgetType.Devices };
+        IReadOnlyList<DeviceCard> cards = [];
+        Guard("the device cards", () =>
+        {
+            var of = typeof(SensorStore).Assembly.GetType("SpaceDeck.App.Services.DeviceReadings", throwOnError: true)!.GetMethod("Of", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!; // internal
+            cards = DeviceCards.Build((IReadOnlyList<CardSensor>)of.Invoke(null, [store])!, spec);
+        });
+        foreach (var (name, hardware) in new[] { ("processor", MadeUpPc.Cpu), ("graphics-card", MadeUpPc.Gpu), ("motherboard", MadeUpPc.Chip) })
+        {
+            TakeOwn("dialog-choose-readings-" + name, null, null, () =>
+            {
+                var card = cards.First(c => c.AllSensorIds.Any(id => id.StartsWith(hardware + "/", StringComparison.Ordinal)));
+                return new ChooseReadingsWindow(new ChooseReadingsViewModel(store, card, [.. card.AllSensorIds.Select(id => store.SensorsById[id])], spec.Clone()));
+            });
+        }
+
+        TakeOwn("dialog-reading-colors", null, null, () => new ReadingColoursWindow(new ReadingColoursViewModel(spec.Clone(), () => { })));
+        TakeOwn("dialog-reading-colors-one", null, null, () =>
+        {
+            var one = spec.Clone();
+            one.OneColour = "#12ab34"; // a color of one's own
+            return new ReadingColoursWindow(new ReadingColoursViewModel(one, () => { }));
+        });
+        foreach (var (name, id) in new[] { ("temperature", MadeUpPc.CpuPackage), ("load", MadeUpPc.CpuLoad), ("coolant", MadeUpPc.Coolant) })
+        {
+            TakeOwn("dialog-reading-" + name, null, null, () =>
+            {
+                var sensor = store.SensorsById[id];
+                var ink = new SolidColorBrush((Color)ColorConverter.ConvertFromString(ReadingColours.For(spec, sensor.Kind)));
+                return new ReadingDetailWindow(new ReadingDetailViewModel(store, sensor, ink) { EditLimits = _ => { } }, true);
+            }, settle: 1200); // it asks for an hour of history
+        }
+    }
+#endif
+
     private static double SidebarWidth(Parts parts) => (parts.Settings.Sidebar.Columns * GridLayout.ColumnPitchPx) - GridLayout.GapPx + 16 + 10 + 1; // SidebarWindow.Dock
 
     private static SidebarWindow MakeSidebar(Parts parts)
@@ -837,7 +966,7 @@ internal sealed class Job
         var isCalm = _situation is "calm" or ReportPc.Situation;
 
         // Also what "New dashboard" makes of these sensors, once: its rows must fit the screen, so nothing scrolls.
-        var starters = !isFirst || !isCalm ? [] : Enum.GetValues<DashboardStarter>().Select(starter =>
+        var starters = !isFirst || !isCalm ? [] : Enum.GetValues<DashboardStarter>().Where(s => s.ToString() != "AllDevices").Select(starter => // ShootDevices has that one
         {
             var document = DefaultDashboard.CreateStarter(starter, parts.Store.Sensors).Document;
             document.Id = "starter-" + starter.ToString().ToLowerInvariant();
@@ -2453,8 +2582,11 @@ internal static class ReportPc
 /// <summary>Stands in for the collector on a pipe of this process: the catalog, a reading a second, an invented history, and no hardware at all.</summary>
 internal sealed class FakeCollector(string situation) : IDisposable
 {
-    private readonly bool _trouble = situation == "trouble";
-    private readonly bool _coolerSilent = situation is "trouble" or "cooler";
+    private readonly bool _trouble = situation is "trouble" or "devicestrouble";
+    private readonly bool _coolerSilent = situation is "trouble" or "cooler" or "devicestrouble";
+
+    /// <summary>On the Devices dashboard one reading that stopped two minutes ago too: its graph has a beginning and no end.</summary>
+    private readonly string? _stopped = situation == "devicestrouble" ? "lhm:/memory/dimm/3/temperature/0" : null;
     private readonly bool _full = situation == "full";
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _writing = new(1, 1);
@@ -2632,6 +2764,11 @@ internal sealed class FakeCollector(string situation) : IDisposable
 
     private float? Now(MadeUpPc.Sensor sensor)
     {
+        if (sensor.Info.Id == _stopped)
+        {
+            return null;
+        }
+
         var value = _trouble || IsSilent(sensor) ? sensor.Trouble : _full ? MadeUpPc.Full(sensor) : sensor.Value;
         return float.IsNaN(value) ? null : value;
     }
@@ -2639,7 +2776,7 @@ internal sealed class FakeCollector(string situation) : IDisposable
     /// <summary>A calm hour, then 40 minutes of gaming until now, and the same every two hours before that. The same in every run.</summary>
     private float? Past(MadeUpPc.Sensor sensor, double age)
     {
-        if (IsSilent(sensor) && age < 12 * 60)
+        if ((IsSilent(sensor) && age < 12 * 60) || (sensor.Info.Id == _stopped && age < 120))
         {
             return null;
         }
