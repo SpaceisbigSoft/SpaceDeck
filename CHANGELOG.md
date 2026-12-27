@@ -10,7 +10,7 @@ Settings → About and updates (in the classic look About → Updates).
 
 Steadier readings and a tidier new look. Numbers no longer drop out for a few seconds while the PC is busy, marks and colors
 no longer flicker at a limit, and dashboards use the whole width of their window. PCs with AMD processors, Radeon cards and
-AMD boards show the right readings under the right names. After a new graphics card, SpaceDeck helps you put everything that
+AMD boards show the right readings under the right names. A new dashboard shows every device of the PC on one page. After a new graphics card, SpaceDeck helps you put everything that
 used the old one in order. Your dashboards, limits and choice of look stay.
 
 Good to know before you update:
@@ -25,9 +25,14 @@ Good to know before you update:
 - The known problem of 0.3.0 is still there: moving pictures can hang the cooler's USB connection (Lian Li GA II LCD).
 - Going back to 0.3.0 keeps your dashboards, limits and history. Switch memory temperatures on again before you do: 0.3.0
   has no switch for them. Graphics cards that you switched off are read again there.
+  An "All devices" dashboard looks empty in 0.3.0, but it isn't lost.
 - Coming from 0.2.x? Read the notes of 0.3.0 too: it brought new limits and the new look.
 
 ### Added
+- **All devices on one dashboard** (new look; New dashboard → All devices): a card for every part of the PC with its
+  readings, graphs, lows and peaks, and every processor core on its own. Each kind of reading has its own color, which you
+  can change, or everything gets one color. Choose the rows of each card, move, rename or hide cards, and click a reading
+  for a larger graph. New hardware appears by itself.
 - **After a new graphics card**, replace one missing sensor or choose the new card for all tiles: SpaceDeck then lists
   everything else that used the old card and replaces it in one go, on every dashboard, in alert limits, switching rules,
   calculated sensors and History. Undo brings back the tiles only.
