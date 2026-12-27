@@ -89,7 +89,7 @@ public sealed partial class DashboardDocumentViewModel
         if (DeviceDialogs.ChooseReadings(card, all, chosen) && Now(tile) is { } now
             && !(Same(chosen.HiddenRows, now.Spec.HiddenRows) && Same(chosen.Rows, now.Spec.Rows)))
         {
-            Change(now, $"choose rows of {devices.Title}", spec => (spec.HiddenRows, spec.Rows) = (OrNull(chosen.HiddenRows), OrNull(chosen.Rows)));
+            ChangeRows(now, $"choose rows of {devices.Title}", spec => (spec.HiddenRows, spec.Rows) = (OrNull(chosen.HiddenRows), OrNull(chosen.Rows)));
         }
     }
 
@@ -146,133 +146,96 @@ public sealed partial class DashboardDocumentViewModel
     /// <summary>The device's own name again.</summary>
     internal void ResetCardName(TileViewModel tile) => SetHeading(tile, null);
 
-    private void SetHeading(TileViewModel tile, string? heading) => Change(tile, $"rename {tile.Title}", spec =>
+    private void SetHeading(TileViewModel tile, string? heading) => ChangeRows(tile, $"rename {tile.Title}", spec =>
         spec.Labels = heading is null || spec.Hardware is not { } key ? null : new(StringComparer.Ordinal) { [key] = heading });
 
     /// <summary>Switches off one reading of a card, as "Choose rows…" does.</summary>
-    internal void HideReading(TileViewModel tile, DeviceCardEntry reading) => Change(tile, $"hide {reading.Label}", spec =>
+    internal void HideReading(TileViewModel tile, DeviceCardEntry reading) => ChangeRows(tile, $"hide {reading.Label}", spec =>
     {
-        if (CardOf(spec) is { } card)
+        if (DeviceCards.CardFor(Sensors, spec) is { } card)
         {
             DeviceCards.Choose(spec, card, card.Groups.SelectMany(g => g.SensorIds).Where(id => id != reading.Id));
         }
     });
 
-    // ── The readings and headings of a card: order, size, another card, a tile of their own. Each one step for undo. ──
+    // ── The readings and headings of a card (CardMoves). Each change is one step for undo; false = nothing changed. ──
 
     /// <summary>Puts a reading or heading in front of another one of the same card.</summary>
     /// <param name="beforeId">Null = at the end.</param>
-    internal void MoveItem(TileViewModel tile, string id, string? beforeId) => Change(tile, $"move {NameOf(tile, id)}", spec => Move(spec, id, beforeId));
+    internal bool MoveItem(TileViewModel tile, string id, string? beforeId) =>
+        Change(tile, $"move {NameOf(tile, id)}", spec => CardMoves.Reorder(Sensors, spec, id, beforeId));
 
     /// <summary>"Standard order".</summary>
-    internal void ResetOrder(TileViewModel tile) => Change(tile, $"standard order of {tile.Title}", spec => spec.RowOrder = null);
+    internal bool ResetOrder(TileViewModel tile) => Change(tile, $"standard order of {tile.Title}", spec => CardMoves.UseStandardOrder(Sensors, spec));
 
     /// <param name="size">Null = "Automatic size".</param>
-    internal void SetReadingSize(TileViewModel tile, string id, CardSize? size) => Change(tile, $"resize {NameOf(tile, id)}", spec => CardFlow.Resize(spec, id, size));
+    internal bool SetReadingSize(TileViewModel tile, string id, CardSize? size) => Change(tile, $"resize {NameOf(tile, id)}", spec => CardMoves.Resize(Sensors, spec, id, size));
 
     /// <summary>Moves a reading to another device's card. A card that has nothing left goes.</summary>
-    internal void MoveReadingTo(TileViewModel from, string id, TileViewModel to, string? beforeId)
+    internal bool MoveReadingTo(TileViewModel from, string id, TileViewModel to, string? beforeId)
     {
-        if (Now(from) is not { } source || Now(to) is not { } target || source == target || HomeOf(id) is not { } home)
+        if (Now(from) is not { } source || Now(to) is not { } target)
         {
-            return;
+            return false;
         }
 
-        SaveNudges();
         var step = $"move {NameOf(source, id)}";
-        var size = CardFlow.SizeOf(source.Spec, id);
-        Fitting(target, spec =>
+        SaveNudges();
+        SyncSpecs();
+        if (!CardMoves.MoveTo(Sensors, source.Spec, target.Spec, id, beforeId))
         {
-            Add(spec, id, home);
-            CardFlow.Resize(spec, id, size);
-            Move(spec, id, beforeId);
-        });
-        TakeAway(source, id);
-        OnPropertyChanged(nameof(IsEmpty));
-        Save(step);
+            return false;
+        }
+
+        RemoveIfEmpty(source);
+        GridLayout.ResolveCollisions(Document.Tiles, target.Spec);
+        Show(step, source, target);
+        return true;
     }
 
-    /// <summary>A tile of its own for one reading, with its top left corner in this cell. The one tile it is already just moves.</summary>
-    /// <returns>The new tile; null when nothing was made.</returns>
+    /// <summary>A tile of its own for one reading, dropped at this cell. The one tile it is already just moves.</summary>
+    /// <returns>The new tile; null when none was made.</returns>
     internal TileViewModel? SeparateReading(TileViewModel from, string id, int col, int row)
     {
-        if (Now(from) is not { } source || HomeOf(id) is not { } home)
+        if (Now(from) is not { } source)
         {
             return null;
         }
 
         if (source.Devices!.Entries is [{ } only] && only.Id == id)
         {
-            CommitLayout(source, source.Cells with { Col = Math.Clamp(col, 0, GridLayout.Columns - source.ColSpan), Row = Math.Max(0, row) });
+            CommitLayout(source, source.Cells with { Col = Math.Clamp(col, 0, GridLayout.Columns - source.ColSpan), Row = Math.Clamp(row, 0, GridLayout.MaxRow) });
             return null;
         }
 
-        SaveNudges();
         var step = $"make {NameOf(source, id)} a tile";
-        var spec = new TileSpec { Type = WidgetType.Devices, Hardware = home.Key, HardwareName = home.Name, Only = [id], ColSpan = CoreTiles.ColSpan, Col = col, Row = row };
-        TakeColours(spec, source.Spec);
-        spec.RowSpan = RowsFor(spec) ?? spec.RowSpan;
-        GridLayout.Clamp(spec);
-        TakeAway(source, id);
-        foreach (var tile in Tiles)
+        SaveNudges();
+        SyncSpecs();
+        if (CardMoves.TakeOut(Sensors, source.Spec, id) is not { } spec)
         {
-            tile.SyncSpec();
+            return null;
         }
 
+        RemoveIfEmpty(source);
+        var place = CardMoves.PlaceFor([.. Document.Tiles.Select(CellRect.Of)], col, row, spec.ColSpan, spec.RowSpan, ScreenGrid?.Columns ?? GridLayout.Columns);
+        (spec.Col, spec.Row) = (place.Col, place.Row);
+        GridLayout.Clamp(spec);
         Document.Tiles.Add(spec);
         GridLayout.ResolveCollisions(Document.Tiles, spec);
-        Tiles.Add(NewTile(spec));
-        LoadPositions();
-        OnPropertyChanged(nameof(IsEmpty));
-        Save(step);
-        return Tiles[^1];
+        var made = NewTile(spec);
+        Tiles.Add(made);
+        Show(step, source);
+        return made;
     }
+
+    private IReadOnlyList<CardSensor> Sensors => DeviceReadings.Of(_services.Store);
 
     /// <summary>What a reading or heading is called on its card.</summary>
     private static string NameOf(TileViewModel tile, string id) => tile.Devices?.Entries.FirstOrDefault(e => e.Id == id)?.Label ?? "a reading";
 
-    private void Move(TileSpec spec, string id, string? beforeId)
+    private void RemoveIfEmpty(TileViewModel tile)
     {
-        if (CardOf(spec) is { } card)
-        {
-            CardFlow.SaveOrder(spec, card, CardFlow.Move(CardFlow.Order(card, spec), id, beforeId));
-        }
-    }
-
-    /// <summary>The device a sensor belongs to.</summary>
-    private DeviceCard? HomeOf(string id) =>
-        DeviceCards.Build(DeviceReadings.Of(_services.Store), new TileSpec { Type = WidgetType.Devices }).FirstOrDefault(c => c.AllSensorIds.Contains(id));
-
-    private DeviceCard? CardOf(TileSpec spec) => DeviceCards.CardFor(DeviceReadings.Of(_services.Store), spec);
-
-    /// <summary>Switches a reading on, on a card of its own device or of another one.</summary>
-    private static void Add(TileSpec spec, string id, DeviceCard home)
-    {
-        spec.HiddenRows = OrNull(spec.HiddenRows?.Where(r => r != id).ToList());
-        if (spec.Hardware == home.Key && spec.Only is { } only)
-        {
-            spec.Only = [.. only.Union([id])];
-        }
-        else if (spec.Hardware != home.Key || !home.StandardSensorIds.Contains(id))
-        {
-            spec.Rows = [.. (spec.Rows ?? []).Union([id])];
-        }
-    }
-
-    /// <summary>Takes a reading off a card, and the card's tile when that was the last one.</summary>
-    private void TakeAway(TileViewModel tile, string id)
-    {
-        Fitting(tile, spec =>
-        {
-            spec.Only?.Remove(id);
-            spec.Rows = OrNull(spec.Rows?.Where(r => r != id).ToList());
-            CardFlow.Resize(spec, id, null);
-            if (CardOf(spec) is { } card && card.StandardSensorIds.Contains(id) && spec.HiddenRows?.Contains(id) != true)
-            {
-                spec.HiddenRows = [.. spec.HiddenRows ?? [], id];
-            }
-        });
-        if (tile.Devices!.HasDevice && !tile.Devices.Shown.Any())
+        if (CardMoves.IsEmpty(Sensors, tile.Spec))
         {
             Document.Tiles.Remove(tile.Spec);
             Tiles.Remove(tile);
@@ -280,53 +243,66 @@ public sealed partial class DashboardDocumentViewModel
         }
     }
 
-    // ── The size of a device's tile. ──
-
-    /// <summary>The rows of the grid its card needs; null while the device isn't there.</summary>
-    private int? RowsFor(TileSpec spec) => CardOf(spec) is { } card
-        ? CoreTiles.RowsFor(card, spec, (spec.ColSpan * GridLayout.ColumnPitchPx) - GridLayout.GapPx) : null;
-
-    /// <summary>
-    /// Changes a tile's settings. The tile stays and only its card follows, so what has the focus or was scrolled to stays too.
-    /// Its height follows only when the card needs another one than before: a size the user gave the tile stays.
-    /// </summary>
-    private void Fitting(TileViewModel tile, Action<TileSpec> change)
+    private void SyncSpecs()
     {
-        foreach (var t in Tiles)
+        foreach (var tile in Tiles)
         {
-            t.SyncSpec();
+            tile.SyncSpec();
         }
-
-        var before = RowsFor(tile.Spec);
-        change(tile.Spec);
-        if (RowsFor(tile.Spec) is { } rows && rows != before)
-        {
-            tile.Spec.RowSpan = rows;
-            GridLayout.ResolveCollisions(Document.Tiles, tile.Spec);
-            LoadPositions();
-        }
-
-        tile.Devices!.Preview(null);
-        tile.Devices.Refresh();
     }
 
-    private void LoadPositions()
+    /// <summary>
+    /// After a change of the settings: the tiles stay and only their cards follow, so what has the focus or was scrolled to stays
+    /// too. Then it is saved.
+    /// </summary>
+    private void Show(string step, params IEnumerable<TileViewModel> changed)
     {
         foreach (var tile in Tiles)
         {
             tile.LoadPosition();
         }
+
+        foreach (var tile in changed.Where(Tiles.Contains))
+        {
+            tile.Devices!.Preview(null);
+            tile.Devices.Refresh();
+        }
+
+        OnPropertyChanged(nameof(IsEmpty));
+        Save(step);
     }
 
-    private void Change(TileViewModel tile, string step, Action<TileSpec> change)
+    /// <summary>The rows of the grid a device's card needs; null while the device isn't there.</summary>
+    private int? RowsFor(TileSpec spec) => spec.Type == WidgetType.Devices && DeviceCards.CardFor(Sensors, spec) is { } card
+        ? CoreTiles.RowsFor(card, spec, (spec.ColSpan * GridLayout.ColumnPitchPx) - GridLayout.GapPx) : null;
+
+    private bool Change(TileViewModel tile, string step, Func<TileSpec, bool> change)
     {
         SaveNudges();
-        if (Now(tile) is { } now)
+        if (Now(tile) is not { } now)
         {
-            Fitting(now, change);
-            Save(step);
+            return false;
         }
+
+        SyncSpecs();
+        if (!change(now.Spec))
+        {
+            return false;
+        }
+
+        GridLayout.ResolveCollisions(Document.Tiles, now.Spec);
+        Show(step, now);
+        return true;
     }
+
+    /// <summary>The same where other rows are shown: the tile's height follows when the card needs another one than before.</summary>
+    private void ChangeRows(TileViewModel tile, string step, Action<TileSpec> change) => Change(tile, step, spec =>
+    {
+        var before = RowsFor(spec);
+        change(spec);
+        spec.RowSpan = RowsFor(spec) is { } rows && rows != before ? rows : spec.RowSpan;
+        return true;
+    });
 
     /// <summary>"Remove tile". It doesn't come back by itself: its device is noted (<see cref="DashboardDocument.DeviceKeys"/>).</summary>
     internal void RemoveDevice(TileViewModel tile)
@@ -354,11 +330,7 @@ public sealed partial class DashboardDocumentViewModel
     internal void TakeDevices(IReadOnlyList<CardSensor> sensors, IReadOnlyList<DeviceCard> cards)
     {
         var known = Document.DeviceKeys?.Count;
-        foreach (var tile in Tiles)
-        {
-            tile.SyncSpec();
-        }
-
+        SyncSpecs();
         foreach (var all in Document.Tiles.Where(CoreTiles.IsForAll).ToList())
         {
             var (shown, hidden) = DeviceCards.Split(sensors, all);
