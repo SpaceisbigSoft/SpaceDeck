@@ -39,7 +39,7 @@ public sealed class DeviceTilesTests
         var pc = Pc();
         var all = All();
         all.RowOrder = [Gpu, Cpu];
-        all.HiddenRows = ["ssd/1", $"{Cpu}/Load/CPU Total", "late/sensor"];
+        all.HiddenRows = ["ssd/1", $"{Cpu}/Load/CPU Total", $"{Cpu}/Load/Late"];
         all.Rows = [$"{Cpu}/Power/CPU Cores", $"{Gpu}/Clock/GPU Memory"];
         all.Labels = new() { [Cpu] = "Mine" };
         (all.KindColours, all.OneColour) = (new() { ["Load"] = "#112233" }, "#445566");
@@ -51,7 +51,7 @@ public sealed class DeviceTilesTests
         Assert.All(doc.Tiles, t => Assert.Equal((WidgetType.Devices, 4, 0, null, "#112233", "#445566"), (t.Type, t.ColSpan, t.Row, t.RowOrder, t.KindColours!["Load"], t.OneColour)));
         Assert.Equal([0, 4, 8], doc.Tiles.Select(t => t.Col));
         var cpu = doc.Tiles[2];
-        Assert.Equal([$"{Cpu}/Load/CPU Total", "late/sensor"], cpu.HiddenRows!);
+        Assert.Equal([$"{Cpu}/Load/CPU Total", $"{Cpu}/Load/Late"], cpu.HiddenRows!);
         Assert.Equal([$"{Cpu}/Power/CPU Cores"], cpu.Rows!);
         Assert.Equal("Mine", Assert.Single(cpu.Labels!).Value);
         Assert.Equal("Maker cpu/0", cpu.HardwareName); // not the user's heading
@@ -61,6 +61,48 @@ public sealed class DeviceTilesTests
         // Each shows what the card did, and the hidden drive doesn't come back by itself.
         Assert.All(doc.Tiles, t => Assert.Equal(shown.Single(c => c.Key == t.Hardware).Groups.SelectMany(g => g.SensorIds), DeviceCards.CardFor(pc, t)!.Groups.SelectMany(g => g.SensorIds)));
         Assert.Empty(DeviceTiles.Missing(doc, Cards(pc)));
+        Assert.Null(doc.LateDevices);
+    }
+
+    /// <summary>A drive and the cooler can come after the one tile was replaced: they still find what the user had chosen for them.</summary>
+    [Fact]
+    public void ALateDevice_KeepsItsChoices_AndItsPlace()
+    {
+        var all = All();
+        const string late = "ssd/1/Load/Used Space";
+        (all.RowOrder, all.OneColour, all.Labels) = ([Cpu, "ssd/1", Gpu, "ssd/0"], "#445566", new() { ["ssd/1"] = "Games" });
+        (all.HiddenRows, all.Rows) = ([late, "ssd/2"], ["ssd/1/Temperature/Second"]);
+        var pc = Pc(drives: 1);
+        var (shown, hidden) = DeviceCards.Split(pc, all);
+        var doc = new DashboardDocument { Tiles = [all] };
+        DeviceTiles.Replace(doc, all, shown, hidden);
+        Assert.All(doc.Tiles, t => Assert.Null(t.Rows ?? t.HiddenRows)); // on no other card
+        doc = DashboardRepository.Deserialize(DashboardRepository.ForFile(doc))!;
+
+        var tile = Assert.Single(DeviceTiles.Missing(doc, Cards(Pc(drives: 3)))); // the third was hidden
+        Assert.Equal(("ssd/1", "Games", "#445566", late, "ssd/1/Temperature/Second"), (tile.Hardware, tile.Labels!["ssd/1"], tile.OneColour, Assert.Single(tile.HiddenRows!), Assert.Single(tile.Rows!)));
+        var cpu = doc.Tiles.Single(t => t.Hardware == Cpu);
+        Assert.Equal((cpu.Col, cpu.Row + cpu.RowSpan), (tile.Col, tile.Row));
+    }
+
+    [Fact]
+    public void Closed_TheColumnsHaveNoHoles()
+    {
+        TileSpec At(int col, int row, int cols, int rows) => new() { Col = col, Row = row, ColSpan = cols, RowSpan = rows };
+        TileSpec[] tiles = [At(0, 9, 4, 3), At(0, 2, 4, 5), At(4, 4, 4, 2), At(0, 14, 12, 2), At(8, 20, 4, 1)];
+        GridLayout.CloseUp(tiles);
+        Assert.Equal([5, 0, 0, 8, 10], tiles.Select(t => t.Row));
+    }
+
+    [Fact]
+    public void ATileMadeByHand_IsNotedToo()
+    {
+        var doc = new DashboardDocument { DeviceKeys = [Cpu], Tiles = [new TileSpec { Type = WidgetType.Devices, Hardware = Gpu }] };
+        DeviceTiles.NoteTiles(doc);
+        Assert.Equal([Cpu, Gpu], doc.DeviceKeys);
+        doc.DeviceKeys = null;
+        DeviceTiles.NoteTiles(doc);
+        Assert.Null(doc.DeviceKeys);
     }
 
     [Fact]
@@ -145,12 +187,13 @@ public sealed class DeviceTilesTests
         var (gpuLoad, clock) = ($"{Gpu}/Load/GPU Core", $"{Gpu}/Clock/GPU Memory");
         var spec = new TileSpec { Type = WidgetType.Devices, Hardware = Cpu, Rows = [gpuLoad, clock, "gone/1"] };
         var card = DeviceCards.CardFor(pc, spec)!;
-        Assert.Equal([gpuLoad, clock], card.Groups[0].SensorIds.TakeLast(2));
-        Assert.Equal(("cores", 2), (card.Groups[1].Key, card.Groups.Count));
-        Assert.Equal(("Maker gpu/0 Load", "Memory clock"), (card.Labels[gpuLoad], card.Labels[clock]));
+        Assert.Equal([gpuLoad, clock], card.Groups[1].SensorIds);
+        Assert.Equal(("cores", 3), (card.Groups[2].Key, card.Groups.Count));
+        Assert.Equal(("Load, Maker gpu/0", "Memory clock, Maker gpu/0"), (card.Labels[gpuLoad], card.Labels[clock]));
         Assert.Contains(gpuLoad, card.AllSensorIds); // it can be taken off again
         DeviceCards.Choose(spec, card, card.Groups.SelectMany(g => g.SensorIds).Where(id => id != gpuLoad));
-        Assert.Equal([clock, "gone/1"], spec.Rows!);
+        Assert.Equal([gpuLoad], spec.HiddenRows!);
+        Assert.Equal([gpuLoad, clock, "gone/1"], spec.Rows!); // it still lives here
 
         Assert.Equal([clock], DeviceCards.CardFor(pc, new TileSpec { Hardware = Cpu, Only = [], Rows = [clock] })!.Groups.Single().SensorIds);
         Assert.Null(DeviceCards.CardFor(pc, new TileSpec { Hardware = "gone" }));
@@ -171,9 +214,10 @@ public sealed class DeviceTilesTests
         tile.Labels = new() { [Cpu] = "My core" };
         Assert.Equal("My core", DeviceCards.CardFor(pc, tile)!.Title);
         tile.Labels = null;
+        Assert.NotNull(DeviceCards.CardFor([.. pc.Select(s => s.Id == core ? s with { HasDelivered = false } : s)], tile)!.Groups.Single());
         tile.Rows = [$"{Cpu}/Load/CPU Total"];
         card = DeviceCards.CardFor(pc, tile)!;
-        Assert.Equal(("Maker cpu/0", "Processor", 2), (card.Title, card.KindText, card.Groups.Single().SensorIds.Count));
+        Assert.Equal(("Maker cpu/0", "Processor", 2), (card.Title, card.KindText, card.Groups.Sum(g => g.SensorIds.Count)));
         Assert.Equal([core], card.StandardSensorIds);
         tile.HiddenRows = [core];
         Assert.Equal([$"{Cpu}/Load/CPU Total"], DeviceCards.CardFor(pc, tile)!.Groups.Single().SensorIds);

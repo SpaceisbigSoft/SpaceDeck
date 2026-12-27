@@ -127,18 +127,41 @@ public sealed class CardFlowTests
         CardFlow.SaveOrder(spec, card, CardFlow.Move(CardFlow.Order(card, spec), "f2", "a"));
         Assert.Equal(["f2", "a", "b", "#fans", "f1"], spec.RowOrder!);
         CardFlow.SaveOrder(spec, card, CardFlow.Move(CardFlow.Order(card, spec), "#fans", null));
-        Assert.Equal(["f2", "a", "b", "f1", "#fans"], CardFlow.Items(card, spec).Select(i => i.Id));
+        Assert.Equal(["f2", "a", "b", "#fans", "f1"], CardFlow.Items(card, spec).Select(i => i.Id));
 
         var more = Card(Readings("a", "new", "b"), Fans("f1", "f2", "f3"));
-        Assert.Equal(["f2", "f3", "a", "new", "b", "f1", "#fans"], CardFlow.Order(more, spec));
+        Assert.Equal(["f2", "f3", "a", "new", "b", "#fans", "f1"], CardFlow.Order(more, spec));
 
         // One that is gone keeps its place for when it is back.
         var less = Card(Readings("a", "b"), Fans("f1"));
         CardFlow.SaveOrder(spec, less, CardFlow.Move(CardFlow.Order(less, spec), "b", "a"));
-        Assert.Equal(["f2", "b", "a", "f1", "#fans"], CardFlow.Order(card, spec));
+        Assert.Equal(["f2", "b", "a", "#fans", "f1"], CardFlow.Order(card, spec));
 
         CardFlow.SaveOrder(spec, card, CardFlow.StandardOrder(card));
         Assert.Null(spec.RowOrder);
+    }
+
+    /// <summary>The rest stands in the standard order now, but not with the one that is gone.</summary>
+    [Fact]
+    public void ReorderedWhileOneIsGone_ItsPlaceIsKept()
+    {
+        var spec = Spec();
+        spec.RowOrder = ["c", "b", "a"];
+        var less = Card(Readings("a", "c"));
+        CardFlow.SaveOrder(spec, less, CardFlow.Move(CardFlow.Order(less, spec), "a", "c"));
+        Assert.Equal(["a", "c"], CardFlow.Order(less, spec));
+        Assert.Equal(["a", "c", "b"], CardFlow.Order(Card(Readings("a", "b", "c")), spec));
+    }
+
+    [Fact]
+    public void AHeadingWithNothingBelowIt_IsntShown()
+    {
+        var card = Card(Readings("a"), Fans("f1"));
+        var spec = Spec();
+        spec.RowOrder = ["f1", "a", "#fans"];
+        Assert.Equal(["f1", "a"], CardFlow.Order(card, spec));
+        Assert.Equal(["#fans", "f1"], CardFlow.Section(CardFlow.StandardOrder(card), "#fans"));
+        Assert.Empty(CardFlow.Section(["a"], "b"));
     }
 
     [Fact]

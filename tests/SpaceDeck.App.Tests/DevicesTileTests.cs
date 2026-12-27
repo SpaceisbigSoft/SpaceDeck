@@ -350,7 +350,7 @@ public sealed partial class DevicesTileTests
         var load = pc.Reading(Gpu, "Load").Id;
         Assert.True(pc.Dashboard.MoveReadingTo(pc.Tile(Gpu), load, pc.Tile(Cpu), pc.Of(Cpu).Entries[0].Id));
         Assert.DoesNotContain(load, pc.Of(Gpu).Entries.Select(e => e.Id));
-        Assert.Equal((load, "RTX 3060 Ti Load"), (pc.Of(Cpu).Entries[0].Id, pc.Of(Cpu).Entries[0].Label));
+        Assert.Equal((load, "Load, RTX 3060 Ti"), (pc.Of(Cpu).Entries[0].Id, pc.Of(Cpu).Entries[0].Label));
         Assert.Contains("move Load", pc.Dashboards.UndoText, StringComparison.Ordinal);
         pc.Find(IntelPc());
         Assert.Equal(load, pc.Of(Cpu).Entries[0].Id);
@@ -376,7 +376,7 @@ public sealed partial class DevicesTileTests
         var bottom = pc.Dashboard.Tiles.Max(t => t.Cells.Bottom);
         var core = pc.Reading(Cpu, "P-core 3").Id;
         var made = pc.Dashboard.SeparateReading(pc.Tile(Cpu), core, 5, bottom + 2)!;
-        Assert.Equal((count + 1, bottom + 2), (pc.Dashboard.Tiles.Count, made.Row));
+        Assert.Equal((count + 1, pc.Dashboard.Tiles.Where(t => t != made && t.Col == 4).Max(t => t.Cells.Bottom)), (pc.Dashboard.Tiles.Count, made.Row)); // closed up
         Assert.Equal(("P-core 3", "Core i9-14900K", core), (made.Devices!.Title, made.Devices.KindText, Assert.Single(made.Devices.Entries).Id));
         Assert.DoesNotContain(core, pc.Of(Cpu).Entries.Select(e => e.Id));
         pc.Dashboards.UndoCommand.Execute(null);
@@ -385,7 +385,103 @@ public sealed partial class DevicesTileTests
         // The only reading of a tile: the tile itself moves.
         made = pc.Dashboard.SeparateReading(pc.Tile(Cpu), core, 0, bottom)!;
         Assert.Null(pc.Dashboard.SeparateReading(made, core, 4, bottom + 1));
-        Assert.Equal((count + 1, 4, bottom + 1), (pc.Dashboard.Tiles.Count, pc.Dashboard.Tiles[^1].Col, pc.Dashboard.Tiles[^1].Row));
+        Assert.Equal((count + 1, 4), (pc.Dashboard.Tiles.Count, pc.Dashboard.Tiles[^1].Col));
+        AssertClosed(pc);
+    });
+
+    private static void AssertClosed(Pc pc)
+    {
+        foreach (var tile in pc.Dashboard.Tiles)
+        {
+            Assert.DoesNotContain(pc.Dashboard.Tiles, t => t != tile && t.Cells.Overlaps(tile.Cells));
+            Assert.True(tile.Row == 0 || pc.Dashboard.Tiles.Any(t => t.Cells.Bottom == tile.Row && t.Col < tile.Cells.Right && tile.Col < t.Cells.Right), $"{tile.Title} {tile.Cells}");
+        }
+    }
+
+    /// <summary>With a tile per device no column has a hole, whatever was moved, resized or removed; undo brings all of it back.</summary>
+    [Fact]
+    public void TheTiles_CloseUp_AndWhatWasTakenIsGivenBack() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        AssertClosed(pc);
+        var start = pc.Saved;
+        var voltages = pc.Dashboard.SeparateReading(pc.Tile(DeviceCards.BoardKey), "#voltages", 0, 60)!;
+        Assert.Equal(("Voltages", 2), (voltages.Devices!.Title, voltages.Devices.Entries.Count));
+        Assert.DoesNotContain("Voltages", Labels(pc.Of(DeviceCards.BoardKey)));
+        AssertClosed(pc);
+
+        pc.Dashboard.CommitLayout(pc.Tile(Drive), pc.Tile(Drive).Cells with { Row = 80 });
+        AssertClosed(pc);
+        var separated = pc.Saved;
+        pc.Dashboard.DeleteTileCommand.Execute(voltages);
+        Assert.Contains("Voltages", Labels(pc.Of(DeviceCards.BoardKey)));
+        AssertClosed(pc);
+        pc.Dashboards.UndoCommand.Execute(null);
+        Assert.Equal(separated, pc.Saved);
+        pc.Dashboards.UndoCommand.Execute(null);
+        pc.Dashboards.UndoCommand.Execute(null);
+        Assert.Equal(start, pc.Saved);
+
+        // By the arrow keys it changes places with the one below, and back.
+        var top = pc.Dashboard.Tiles.First(t => t.Row == 0 && pc.Dashboard.Tiles.Any(b => b.Row == t.RowSpan && b.Col == t.Col));
+        var below = pc.Dashboard.Tiles.Single(b => b.Row == top.RowSpan && b.Col == top.Col);
+        pc.Dashboard.Nudge(top, top.Cells with { Row = 1 });
+        Assert.Equal((0, below.RowSpan), (below.Row, top.Row));
+        AssertClosed(pc);
+        pc.Dashboard.Nudge(top, top.Cells with { Row = top.Row - 1 });
+        Assert.Equal((0, top.RowSpan), (top.Row, below.Row));
+        pc.Dashboard.SaveNudges();
+    });
+
+    /// <summary>On a dashboard without its own tiles for all devices free places stay.</summary>
+    [Fact]
+    public void OnAnotherDashboard_AMovedTileStaysWhereItWasPut() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        pc.Dashboard.ForgetDevices();
+        pc.Dashboard.CommitLayout(pc.Tile(Drive), pc.Tile(Drive).Cells with { Row = 80 });
+        Assert.Equal(80, pc.Tile(Drive).Row);
+    });
+
+    /// <summary>A size that is still being dragged gets into the file neither by the arrow keys' timer nor by another save.</summary>
+    [Fact]
+    public void ASizeThatIsBeingDragged_IsNotSaved() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        var spot = pc.Reading(Gpu, "Hot spot").Id;
+        var places = pc.Dashboard.Tiles.Select(t => t.Cells).ToList();
+        pc.Dashboard.NudgeItem(pc.Tile(Gpu), spot, pc.Of(Gpu).Entries[0].Id);
+        pc.Dashboard.PreviewReadingSize(pc.Tile(Gpu), spot, new CardSize(12, 2));
+        Assert.False(pc.Dashboard.HasUnsavedNudges);
+        Assert.NotEqual(places, pc.Dashboard.Tiles.Select(t => t.Cells));
+        pc.Dashboard.Save();
+        Assert.Equal(places, pc.Dashboard.Document.Tiles.Select(CellRect.Of));
+        pc.Dashboard.EndPreview(pc.Tile(Gpu));
+        Assert.Equal(places, pc.Dashboard.Tiles.Select(t => t.Cells));
+    });
+
+    [Fact]
+    public void AnotherLayout_GetsNoTilesByItself_AndTheOnlyReadingOfACardBecomesATile() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        var used = Assert.Single(pc.Of(DeviceCards.MemoryKey).Entries).Id;
+        var made = pc.Dashboard.SeparateReading(pc.Tile(DeviceCards.MemoryKey), used, 0, 70)!;
+        Assert.Equal([used], made.Spec.Only!);
+        Assert.DoesNotContain(pc.Dashboard.Tiles, t => t.Spec.Hardware == DeviceCards.MemoryKey && t.Spec.Only is null);
+
+        pc.Dashboards.ResetSelected();
+        Assert.Null(pc.Dashboard.Document.DeviceKeys);
+        Assert.False(pc.Dashboard.AwaitsDevices);
+    });
+
+    /// <summary>One device, noted before: the counts are the same, the tile isn't.</summary>
+    [Fact]
+    public void TheOneTileForAll_IsReplaced_AlsoWhenThereIsOneDevice() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc([.. IntelPc().Where(r => r.Device == Gpu)]);
+        pc.Dashboards.Selected = pc.Dashboards.AddDashboard(new DashboardDocument { DeviceKeys = [Gpu], Tiles = [new TileSpec { Type = WidgetType.Devices, ColSpan = 12, RowSpan = 16 }] });
+        pc.AMinuteLater();
+        Assert.Equal([Gpu], pc.Keys);
     });
 
     /// <summary>While something is dragged the card shows it, and nothing is saved.</summary>
