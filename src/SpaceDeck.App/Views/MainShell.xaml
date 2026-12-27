@@ -23,7 +23,7 @@
       <MenuItem Header="Duplicate dashboard" Command="{Binding Dashboards.DuplicateDashboardCommand}" />
       <MenuItem Header="Export…" Command="{Binding Dashboards.ExportDashboardCommand}" />
       <Separator />
-      <MenuItem Header="Delete dashboard…" Command="{Binding Dashboards.DeleteDashboardCommand}" />
+      <MenuItem Header="Delete dashboard…" Command="{Binding Dashboards.DeleteDashboardCommand}" Foreground="{DynamicResource Skin.Critical}" />
     </ContextMenu>
 
     <!-- Menu row: icon, title, and the mark on Alerts. -->

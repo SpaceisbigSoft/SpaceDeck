@@ -24,11 +24,11 @@
     <!-- ── While editing ─────────────────────────────────────────── -->
     <StackPanel Margin="0,0,0,16" Visibility="{Binding IsEditing, Converter={StaticResource VisibleWhen}}">
       <WrapPanel>
-        <Button Content="Add tile…" Command="{Binding AddTileCommand}" Style="{DynamicResource Ui.Button}" Margin="0,0,4,4" />
-        <Button Content="Rename dashboard…" Command="{Binding RenameDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4" />
-        <Button Content="Duplicate dashboard" Command="{Binding DuplicateDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4" />
+        <Button Content="Add tile…" Command="{Binding AddTileCommand}" Style="{DynamicResource Ui.Button}" Padding="12,0" Margin="0,0,8,8" />
+        <Button Content="Rename dashboard…" Command="{Binding RenameDashboardCommand}" Style="{DynamicResource Ui.Button}" Padding="12,0" Margin="0,0,8,8" />
+        <Button Content="Duplicate dashboard" Command="{Binding DuplicateDashboardCommand}" Style="{DynamicResource Ui.Button}" Padding="12,0" Margin="0,0,8,8" />
         <!-- Without a background it picks one at once; with one it opens the choices for it. -->
-        <Button Content="Background…" Click="Background_Click" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
+        <Button Content="Background…" Click="Background_Click" Style="{DynamicResource Ui.Button}" Padding="12,0" Margin="0,0,8,8"
                 ToolTip="A picture or GIF behind the tiles">
           <Button.ContextMenu>
             <ContextMenu>
@@ -41,12 +41,12 @@
             </ContextMenu>
           </Button.ContextMenu>
         </Button>
-        <Button Content="Import…" Command="{Binding ImportDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
+        <Button Content="Import…" Command="{Binding ImportDashboardCommand}" Style="{DynamicResource Ui.Button}" Padding="12,0" Margin="0,0,8,8"
                 ToolTip="Adds a dashboard from a file" />
-        <Button Content="Export…" Command="{Binding ExportDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
+        <Button Content="Export…" Command="{Binding ExportDashboardCommand}" Style="{DynamicResource Ui.Button}" Padding="12,0" Margin="0,0,8,8"
                 ToolTip="Saves this dashboard to a file" />
-        <Button Content="Move tab left" Command="{Binding MoveLeftCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4" />
-        <Button Content="Move tab right" Command="{Binding MoveRightCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,0,4" />
+        <Button Content="Move tab left" Command="{Binding MoveLeftCommand}" Style="{DynamicResource Ui.Button}" Padding="12,0" Margin="0,0,8,8" />
+        <Button Content="Move tab right" Command="{Binding MoveRightCommand}" Style="{DynamicResource Ui.Button}" Padding="12,0" Margin="0,0,0,8" />
       </WrapPanel>
       <!-- The two settings. Unseen: the widest texts of any dashboard, so that nothing stands elsewhere on another one. -->
       <WrapPanel Margin="0,4,0,0">
@@ -70,13 +70,13 @@
         </Grid>
       </WrapPanel>
       <WrapPanel Margin="0,4,0,0">
-        <Button Content="Restore my old layout…" Command="{Binding RestoreOldLayoutCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,0"
+        <Button Content="Restore my old layout…" Command="{Binding RestoreOldLayoutCommand}" Style="{DynamicResource Ui.Button}" Padding="12,0" Margin="0,0,8,8"
                 ToolTip="Your dashboards and the sidebar as they were before the last update"
                 Visibility="{Binding HasOldLayout, Converter={StaticResource VisibleWhen}}" />
-        <Button Content="Reset to default layout…" Command="{Binding ResetDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,20,0" />
-        <Button Content="Delete dashboard…" Command="{Binding DeleteDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" />
+        <Button Content="Reset to default layout…" Command="{Binding ResetDashboardCommand}" Style="{DynamicResource Ui.Button}" Padding="12,0" Margin="0,0,24,8" />
+        <Button Content="Delete dashboard…" Command="{Binding DeleteDashboardCommand}" Style="{DynamicResource Ui.Button.Danger}" Padding="12,0" Margin="0,0,0,8" />
       </WrapPanel>
-      <TextBlock Text="Click a tile for its buttons. Drag it to move it, or its lower right corner to resize it." Style="{DynamicResource Ui.Caption}" Margin="0,8,0,0" />
+      <TextBlock Text="Click a tile for its buttons. Drag it to move it, or its lower right corner to resize it." Style="{DynamicResource Ui.Caption}" />
       <TextBlock Text="On a device’s tile: drag a reading or a heading to move it, or a reading’s lower right corner to resize it. Drag the tile by its title line."
                  Style="{DynamicResource Ui.Caption}" Margin="0,2,0,0" Visibility="{Binding Selected.HasDevices, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
     </StackPanel>

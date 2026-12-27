@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    A tiny program inside the MSI, run by it and never installed (Package.wxs, PauseGpuReader). For .NET Framework 4.8,
+    A tiny program inside the MSI, run by it and never installed (Package.wxs, CloseForUpdate). For .NET Framework 4.8,
     which every Windows it installs on has: SpaceDeck's own .NET isn't there yet on a first installation.
   -->
   <PropertyGroup>

@@ -20,11 +20,14 @@ Good to know before you update:
 - **Rename, duplicate, export or delete a dashboard without editing it** (new look): the button with three dots beside "Edit
   layout", or a right-click on the dashboard's tab. "Undo" below the tiles brings a deleted one back.
 
+### Changed
+- While you edit a dashboard (new look), every button above the tiles has an outline, and "Delete dashboard…" is red.
+
 ### Fixed
 - SpaceDeck could freeze when a dashboard with the tile "Closest to limit" or "Warnings" was open twice, on the Dashboard page
   and in a window of its own, and one of them had less room for the tile.
 - The installer no longer says that a restart is required. Windows couldn't close SpaceDeck's graphics card reader by itself and
-  asked for one. Now the installer stops the reader first.
+  asked for one. The installer now stops the reader, and closes SpaceDeck itself without asking.
 
 ## [0.3.1] - 2026-12-27
 

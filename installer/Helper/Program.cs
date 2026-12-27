@@ -2,50 +2,110 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
+using System.Linq;
 using System.Security.Principal;
 using System.Threading;
 
 namespace SpaceDeck.InstallHelper
 {
     /// <summary>
-    /// Asks the collector service to stop its GPU reader before Windows Installer looks for files in use. Its Restart Manager
-    /// can't close that program (another session) and would ask for a restart of the PC, although stopping the service ends it
-    /// before any file is replaced. Nothing is saved: the service that is started afterwards reads the graphics card again.
-    /// Whatever goes wrong, the installation goes on: at worst Windows asks as it did before.
+    /// Closes the app and asks the collector service to stop its GPU reader, before Windows Installer looks for files in use. Its
+    /// Restart Manager would ask about the app, can't close the reader (another session) and would want the PC restarted, although
+    /// stopping the service ends it before any file is replaced. Nothing is saved: the service that is started afterwards reads
+    /// the graphics card again. Whatever goes wrong, the installation goes on: at worst Windows asks as it did before.
     /// </summary>
     internal static class Program
     {
-        private const string Reader = "SpaceDeck.GpuHost";
-        private static readonly TimeSpan Limit = TimeSpan.FromSeconds(15);
+        private const string App = "SpaceDeck", Reader = "SpaceDeck.GpuHost";
+
+        /// <summary>Holds the app's path while it was this program that closed it.</summary>
+        private static string AppMark => Path.Combine(Path.GetTempPath(), "SpaceDeck.App.closed");
 
         /// <summary>There while it was this program that stopped the reader: one the user has switched off stays off.</summary>
-        private static string Mark => Path.Combine(Path.GetTempPath(), "SpaceDeck.GpuReader.paused");
+        private static string ReaderMark => Path.Combine(Path.GetTempPath(), "SpaceDeck.GpuReader.paused");
 
         private static int Main(string[] args)
         {
-            try
+            if (args.Length == 1 && args[0] == "close")
             {
-                if (args.Length == 1 && args[0] == "pause")
-                {
-                    File.Delete(Mark);
-                    if (IsReading())
-                    {
-                        File.WriteAllText(Mark, "");
-                        Send(GpuFrame.For(isOn: false), () => !IsReading());
-                    }
-                }
-                else if (args.Length == 1 && args[0] == "resume" && File.Exists(Mark))
-                {
-                    File.Delete(Mark);
-                    Send(GpuFrame.For(isOn: true), IsReading);
-                }
+                Try(CloseApp);
+                Try(PauseReader);
             }
-            catch (Exception)
+            else if (args.Length == 1 && args[0] == "reopen")
             {
-                // No service, no permission, an older one that doesn't know the switch: nothing to do about it here.
+                Try(ResumeReader);
+                Try(ReopenApp);
             }
 
             return 0;
+        }
+
+        /// <summary>No service, no permission, an older one that doesn't know the switch: nothing to do about it here.</summary>
+        private static void Try(Action step)
+        {
+            try
+            {
+                step();
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private static void CloseApp()
+        {
+            File.Delete(AppMark);
+            var session = Process.GetCurrentProcess().SessionId;
+            foreach (var app in Process.GetProcessesByName(App).Where(p => p.SessionId == session))
+            {
+                using (app)
+                {
+                    var path = app.MainModule.FileName;
+                    AppWindow.End(app);
+                    if (app.WaitForExit(10000))
+                    {
+                        File.WriteAllText(AppMark, path);
+                    }
+                }
+            }
+        }
+
+        private static void ReopenApp()
+        {
+            if (!File.Exists(AppMark))
+            {
+                return;
+            }
+
+            var path = File.ReadAllText(AppMark);
+            File.Delete(AppMark);
+            using (var user = WindowsIdentity.GetCurrent())
+            {
+                // Never with an administrator's rights, which it doesn't have otherwise either.
+                if (File.Exists(path) && !new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator))
+                {
+                    Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path) })?.Dispose();
+                }
+            }
+        }
+
+        private static void PauseReader()
+        {
+            File.Delete(ReaderMark);
+            if (IsReading())
+            {
+                File.WriteAllText(ReaderMark, "");
+                Send(GpuFrame.For(isOn: false), () => !IsReading());
+            }
+        }
+
+        private static void ResumeReader()
+        {
+            if (File.Exists(ReaderMark))
+            {
+                File.Delete(ReaderMark);
+                Send(GpuFrame.For(isOn: true), IsReading);
+            }
         }
 
         private static bool IsReading()
@@ -68,7 +128,7 @@ namespace SpaceDeck.InstallHelper
                 Drain(pipe); // it says hello first and waits until that is read
                 pipe.Write(frame, 0, frame.Length);
                 pipe.Flush();
-                for (var watch = Stopwatch.StartNew(); watch.Elapsed < Limit && !isDone();)
+                for (var watch = Stopwatch.StartNew(); watch.Elapsed < TimeSpan.FromSeconds(15) && !isDone();)
                 {
                     Thread.Sleep(100);
                 }
