@@ -356,8 +356,8 @@ public sealed partial class DashboardDocumentViewModel
 
     // ── A tile for each device, by itself. ──
 
-    /// <summary>It may still get tiles by itself: made as "All devices", or with the first version's tile for all of them.</summary>
-    internal bool AwaitsDevices => Document.DeviceKeys is not null || Document.Tiles.Exists(CoreTiles.IsForAll);
+    /// <summary>Something can come by itself: a tile for a new device, those in place of the first version's one tile, or a device that has another number now.</summary>
+    internal bool AwaitsDevices => Document.DeviceKeys is not null || Document.Tiles.Exists(t => t.Type == WidgetType.Devices);
 
     /// <summary>
     /// A tile for each device in place of the one for all, and one for each new device. The other tiles stay as they are. Saved,
@@ -378,18 +378,19 @@ public sealed partial class DashboardDocumentViewModel
             }
         }
 
+        var moved = CoreTiles.FollowDevices(Document, cards);
         foreach (var tile in CoreTiles.Missing(Document, cards))
         {
             Document.Tiles.Add(tile);
             GridLayout.ResolveCollisions(Document.Tiles, tile);
         }
 
-        if (Document.DeviceKeys?.Count == known && Document.Tiles.SequenceEqual(Tiles.Select(t => t.Spec)))
+        if (moved.Count == 0 && Document.DeviceKeys?.Count == known && Document.Tiles.SequenceEqual(Tiles.Select(t => t.Spec)))
         {
             return;
         }
 
-        foreach (var gone in Tiles.Where(t => !Document.Tiles.Contains(t.Spec)).ToList())
+        foreach (var gone in Tiles.Where(t => !Document.Tiles.Contains(t.Spec) || moved.Contains(t.Spec)).ToList())
         {
             Tiles.Remove(gone);
             gone.Dispose();

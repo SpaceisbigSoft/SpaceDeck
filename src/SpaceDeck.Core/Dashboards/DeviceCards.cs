@@ -113,7 +113,7 @@ public static partial class DeviceCards
     }
 
     /// <summary>
-    /// The card of one tile (<see cref="TileSpec.Hardware"/>); null while the device isn't there. It can have readings of other
+    /// The card of one tile (<see cref="TileSpec.Hardware"/>); null while the device isn't there, also when another one has its id now. It can have readings of other
     /// devices, which the user put on it (<see cref="TileSpec.Rows"/>), and with <see cref="TileSpec.Only"/> it starts with those alone.
     /// </summary>
     /// <param name="key">The device; null = the tile's.</param>
@@ -122,7 +122,7 @@ public static partial class DeviceCards
         ArgumentNullException.ThrowIfNull(spec);
         key ??= spec.Hardware;
         var cards = All(sensors, spec.Only is null ? spec : new TileSpec { Rows = [.. spec.Only, .. spec.Rows ?? []], HiddenRows = spec.HiddenRows, Labels = spec.Labels });
-        if (cards.Find(c => c.Key == key) is not { } card)
+        if (cards.Find(c => c.Key == key) is not { } card || DeviceTiles.IsAnother(spec, card))
         {
             return null;
         }

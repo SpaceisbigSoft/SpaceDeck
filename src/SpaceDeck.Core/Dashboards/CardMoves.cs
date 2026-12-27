@@ -91,7 +91,7 @@ public static class CardMoves
             HardwareName = home.Name,
             Only = [.. readings.Where(home.AllSensorIds.Contains)],
             Rows = readings.Except(home.AllSensorIds).ToList() is { Count: > 0 } guests ? guests : null,
-            Labels = CardFlow.IsHeading(id) ? new(StringComparer.Ordinal) { [home.Key] = CardFlow.Items(source, from).First(i => i.Id == id).Heading! } : null,
+            Labels = new(StringComparer.Ordinal) { [home.Key] = CardFlow.Items(source, from).FirstOrDefault(i => i.Id == id)?.Heading ?? home.Labels[id] }, // also while its sensor is gone
             ColSpan = DeviceTiles.ColSpan,
             KindColours = from.KindColours is null ? null : new(from.KindColours, StringComparer.Ordinal),
             OneColour = from.OneColour,
@@ -270,6 +270,11 @@ public static class CardMoves
         foreach (var id in ids)
         {
             CardFlow.Resize(from, id, null);
+        }
+
+        if (from.RowOrder is { } order && DeviceCards.CardFor(sensors, from) is { } left && order.SequenceEqual(CardFlow.StandardOrder(left)))
+        {
+            from.RowOrder = null; // only the guests made it another one
         }
 
         Fit(sensors, from, before);
