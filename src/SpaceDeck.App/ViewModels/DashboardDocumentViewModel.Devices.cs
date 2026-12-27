@@ -171,7 +171,7 @@ public sealed partial class DashboardDocumentViewModel
     /// <param name="size">Null = "Automatic size".</param>
     internal bool SetReadingSize(TileViewModel tile, string id, CardSize? size) => Change(tile, $"resize {NameOf(tile, id)}", spec => CardMoves.Resize(Sensors, spec, id, size));
 
-    /// <summary>Moves a reading to another device's card. A card that has nothing left goes.</summary>
+    /// <summary>Moves a reading, or a heading with its section, to another device's card. A card that has nothing left goes.</summary>
     internal bool MoveReadingTo(TileViewModel from, string id, TileViewModel to, string? beforeId)
     {
         if (Now(from) is not { } source || Now(to) is not { } target)
@@ -188,12 +188,12 @@ public sealed partial class DashboardDocumentViewModel
         }
 
         RemoveIfEmpty(source);
-        GridLayout.ResolveCollisions(Document.Tiles, target.Spec);
-        Show(step, source, target);
+        Settle(Document.Tiles, target.Spec);
+        Show(step, DeviceTiles);
         return true;
     }
 
-    /// <summary>A tile of its own for one reading, dropped at this cell. The one tile it is already just moves.</summary>
+    /// <summary>A tile of its own for one reading, or for a heading's section, dropped at this cell. A tile that is only this already just moves.</summary>
     /// <returns>The new tile; null when none was made.</returns>
     internal TileViewModel? SeparateReading(TileViewModel from, string id, int col, int row)
     {
@@ -202,9 +202,10 @@ public sealed partial class DashboardDocumentViewModel
             return null;
         }
 
-        if (source.Devices!.Entries is [{ } only] && only.Id == id)
+        var columns = ScreenGrid?.Columns ?? GridLayout.Columns;
+        if (source.Spec.Only is not null && source.Devices!.Entries is [{ } only] && only.Id == id)
         {
-            CommitLayout(source, source.Cells with { Col = Math.Clamp(col, 0, GridLayout.Columns - source.ColSpan), Row = Math.Clamp(row, 0, GridLayout.MaxRow) });
+            CommitLayout(source, source.Cells with { Col = Math.Clamp(col, 0, Math.Max(0, columns - source.ColSpan)), Row = Math.Clamp(row, 0, GridLayout.MaxRow) });
             return null;
         }
 
@@ -217,14 +218,14 @@ public sealed partial class DashboardDocumentViewModel
         }
 
         RemoveIfEmpty(source);
-        var place = CardMoves.PlaceFor([.. Document.Tiles.Select(CellRect.Of)], col, row, spec.ColSpan, spec.RowSpan, ScreenGrid?.Columns ?? GridLayout.Columns);
-        (spec.Col, spec.Row) = (place.Col, place.Row);
+        var place = CardMoves.PlaceFor([.. Document.Tiles.Select(CellRect.Of)], col, row, spec.ColSpan, spec.RowSpan, columns);
+        (spec.Col, spec.Row, spec.ColSpan) = (place.Col, place.Row, place.ColSpan);
         GridLayout.Clamp(spec);
         Document.Tiles.Add(spec);
-        GridLayout.ResolveCollisions(Document.Tiles, spec);
+        Settle(Document.Tiles, spec);
         var made = NewTile(spec);
         Tiles.Add(made);
-        Show(step, source);
+        Show(step, DeviceTiles);
         return made;
     }
 
@@ -237,14 +238,51 @@ public sealed partial class DashboardDocumentViewModel
     {
         if (CardMoves.IsEmpty(Sensors, tile.Spec))
         {
-            Document.Tiles.Remove(tile.Spec);
-            Tiles.Remove(tile);
-            tile.Dispose();
+            Remove(tile);
+        }
+    }
+
+    /// <summary>Takes a tile off the dashboard; what it had from devices' cards is on them again. Then the others can close up, and <see cref="Show"/> saves it.</summary>
+    private void Remove(TileViewModel tile)
+    {
+        Document.Tiles.Remove(tile.Spec);
+        Tiles.Remove(tile);
+        tile.Dispose();
+        GiveBack(tile.Spec);
+    }
+
+    private void GiveBack(TileSpec gone)
+    {
+        foreach (var changed in CardMoves.GiveBack(Sensors, Document, gone))
+        {
+            GridLayout.ResolveCollisions(Document.Tiles, changed);
+        }
+    }
+
+    /// <summary>
+    /// Makes room for a tile that was moved or changed (null = one is gone). With a tile per device the others then close up: no
+    /// column has a hole.
+    /// </summary>
+    private void Settle(List<TileSpec> tiles, TileSpec? tile)
+    {
+        if (tile is not null)
+        {
+            GridLayout.ResolveCollisions(tiles, tile);
+        }
+
+        if (Document.DeviceKeys is not null)
+        {
+            GridLayout.CloseUp(tiles);
         }
     }
 
     private void SyncSpecs()
     {
+        if (_sized is { } sized)
+        {
+            EndPreview(sized);
+        }
+
         foreach (var tile in Tiles)
         {
             tile.SyncSpec();
@@ -262,7 +300,7 @@ public sealed partial class DashboardDocumentViewModel
             tile.LoadPosition();
         }
 
-        foreach (var tile in changed.Where(Tiles.Contains))
+        foreach (var tile in changed.Where(Tiles.Contains).ToList())
         {
             tile.Devices!.Preview(null);
             tile.Devices.Refresh();
@@ -290,7 +328,7 @@ public sealed partial class DashboardDocumentViewModel
             return false;
         }
 
-        GridLayout.ResolveCollisions(Document.Tiles, now.Spec);
+        Settle(Document.Tiles, now.Spec);
         Show(step, now);
         return true;
     }
@@ -340,8 +378,13 @@ public sealed partial class DashboardDocumentViewModel
             }
         }
 
-        Document.Tiles.AddRange(CoreTiles.Missing(Document, cards));
-        if (Document.DeviceKeys?.Count == known && Document.Tiles.Count == Tiles.Count)
+        foreach (var tile in CoreTiles.Missing(Document, cards))
+        {
+            Document.Tiles.Add(tile);
+            GridLayout.ResolveCollisions(Document.Tiles, tile);
+        }
+
+        if (Document.DeviceKeys?.Count == known && Document.Tiles.SequenceEqual(Tiles.Select(t => t.Spec)))
         {
             return;
         }
@@ -358,6 +401,8 @@ public sealed partial class DashboardDocumentViewModel
             {
                 Tiles.Insert(i, NewTile(Document.Tiles[i]));
             }
+
+            Tiles[i].LoadPosition();
         }
 
         OnPropertyChanged(nameof(IsEmpty));

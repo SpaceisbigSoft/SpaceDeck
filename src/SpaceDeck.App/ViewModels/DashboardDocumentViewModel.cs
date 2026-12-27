@@ -321,6 +321,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         SaveNudges();
         Document.Tiles = [.. layout.Tiles];
         Document.Screen = layout.Screen?.Clone();
+        ForgetDevices();
         OnScreenChanged(rebuild: false);
         Rebuild();
         Save($"reset {Name}");
@@ -592,6 +593,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         SaveNudges();
         var step = $"update {Name}";
         Document.Tiles = [.. tiles];
+        ForgetDevices();
         if (!string.IsNullOrWhiteSpace(name) && name.Trim() != Document.Name)
         {
             Document.Name = name.Trim();
@@ -601,6 +603,9 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Rebuild();
         Save(step);
     }
+
+    /// <summary>With another layout it is no dashboard with a tile per device any more: a new device doesn't get one by itself.</summary>
+    internal void ForgetDevices() => (Document.DeviceKeys, Document.LateDevices) = (null, null);
 
     /// <summary>The dashboard the sidebar shows.</summary>
     public bool IsSidebar => _services.Settings?.Sidebar.DashboardId is { } id && id == Id;
@@ -648,7 +653,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             SaveNudges(); // another tile, or a new size after a move: a step of its own
         }
 
-        if (Place(tile, target) is { } done)
+        if (Place(tile, target, isKey: true) is { } done)
         {
             SaveSoon(done);
         }
@@ -688,7 +693,8 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     private static string RepeatKeyOf(TileViewModel tile, CellRect target) => $"{StepOf(tile, target)} {tile.Id}";
 
     /// <summary>Moves the tile and what it pushes away; the step's name and repeat key, or null when the tile is gone.</summary>
-    private (string Step, string RepeatKey)? Place(TileViewModel tile, CellRect target)
+    /// <param name="isKey">By an arrow key, one cell further.</param>
+    private (string Step, string RepeatKey)? Place(TileViewModel tile, CellRect target, bool isKey = false)
     {
         ArgumentNullException.ThrowIfNull(tile);
         if (!Document.Tiles.Contains(tile.Spec))
@@ -697,16 +703,21 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         }
 
         var (step, repeatKey) = (StepOf(tile, target), RepeatKeyOf(tile, target));
-        foreach (var t in Tiles)
-        {
-            t.SyncSpec();
-        }
-
+        SyncSpecs();
+        var before = CellRect.Of(tile.Spec);
         tile.Spec.Col = target.Col;
         tile.Spec.Row = target.Row;
         tile.Spec.ColSpan = target.ColSpan;
         tile.Spec.RowSpan = target.RowSpan;
-        GridLayout.ResolveCollisions(Document.Tiles, tile.Spec);
+        Settle(Document.Tiles, tile.Spec);
+        if (isKey && target.Row > before.Row && CellRect.Of(tile.Spec) == before
+            && Document.Tiles.Where(t => t.Row >= before.Bottom && t.Col < before.Right && t.Col + t.ColSpan > before.Col).MinBy(t => t.Row) is { } next)
+        {
+            // It closed up to where it was: it changes places with the one below.
+            tile.Spec.Row = next.Row + next.RowSpan;
+            Settle(Document.Tiles, tile.Spec);
+        }
+
         foreach (var t in Tiles)
         {
             t.LoadPosition();
@@ -793,7 +804,12 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
         var step = $"edit {NameOf(tile)}";
         Document.Tiles[index] = edited;
-        GridLayout.ResolveCollisions(Document.Tiles, edited);
+        if (edited.Type != tile.Spec.Type || edited.Hardware != tile.Spec.Hardware)
+        {
+            GiveBack(tile.Spec);
+        }
+
+        Settle(Document.Tiles, edited);
         Rebuild();
         Save(step);
     }
@@ -985,12 +1001,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         }
 
         SaveNudges();
-        var step = $"remove {NameOf(tile)}";
-        Document.Tiles.Remove(tile.Spec);
-        Tiles.Remove(tile);
-        tile.Dispose();
-        OnPropertyChanged(nameof(IsEmpty));
-        Save(step);
+        RemoveTiles([tile], $"remove {NameOf(tile)}");
     }
 
     /// <summary>The tiles that show nothing but this graphics card, which is gone (<see cref="TileViewModel.GoneCard"/>).</summary>
@@ -1001,15 +1012,14 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     internal void RemoveTiles(IReadOnlyList<TileViewModel> tiles, string step)
     {
         SaveNudges();
+        SyncSpecs();
         foreach (var tile in tiles)
         {
-            Document.Tiles.Remove(tile.Spec);
-            Tiles.Remove(tile);
-            tile.Dispose();
+            Remove(tile);
         }
 
-        OnPropertyChanged(nameof(IsEmpty));
-        Save(step);
+        Settle(Document.Tiles, null);
+        Show(step, DeviceTiles);
     }
 
     /// <summary>What a step calls a tile: its heading, or what kind of tile it is ("clock").</summary>
@@ -1087,6 +1097,8 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             {
                 TileDevices.Remember(spec, [sensor]);
             }
+
+            CardMoves.Rehome(Sensors, Document, newId);
         }
 
         if (changed)
@@ -1120,11 +1132,8 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             PreviewRows(preview.Saved, null); // what "Choose rows…" shows is not saved before Done
         }
 
-        foreach (var tile in Tiles)
-        {
-            tile.SyncSpec();
-        }
-
+        SyncSpecs();
+        Core.Dashboards.DeviceTiles.NoteTiles(Document);
         try
         {
             _services.Repository.Save(Document);
