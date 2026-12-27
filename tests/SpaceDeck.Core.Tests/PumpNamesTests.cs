@@ -26,7 +26,7 @@ public sealed class PumpNamesTests
         Assert.Equal(expected, PumpNames.IsPump(original, shown));
         Assert.Equal(expected, StatusNames.IsPumpHeader(SensorKind.Fan, HardwareKind.SuperIo, original, shown));
         Assert.Equal(expected ? 0 : null, CoolingParts.Choose([new CoolingFan(original, false, true, true, shown)]).Pump);
-        var picks = CoolerScreenLayout.Pick([new ScreenSensor("f", "chip", HardwareKind.SuperIo, SensorKind.Fan, original, false, shown)], null);
+        var picks = CoolerScreenLayout.Pick([new ScreenSensor("f", "chip", HardwareKind.SuperIo, SensorKind.Fan, original, false, ShownName: shown)], null);
         Assert.Equal(expected, picks.Pump is not null);
     }
 
