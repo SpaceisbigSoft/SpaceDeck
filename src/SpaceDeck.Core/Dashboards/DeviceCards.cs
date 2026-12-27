@@ -348,7 +348,7 @@ public static partial class DeviceCards
         foreach (var group in ofCores.GroupBy(s => IsEntry(s) ? null : (SensorKind?)s.Kind).OrderBy(g => g.Key is null ? 0 : 1).ThenBy(g => g.Key))
         {
             groups.Add(new CardGroup(CoresHeading(group.Key), CardGroupStyle.Cores,
-                [.. group.OrderBy(s => cores[s.Id].Order).ThenBy(s => cores[s.Id].Thread).Select(s => s.Id)]) 
+                [.. group.OrderBy(s => cores[s.Id].Order).ThenBy(s => cores[s.Id].Thread).Select(s => s.Id)])
             {
                 StartsFolded = group.Count() > MostOpenCores,
                 Key = group.Key is null ? "cores" : "cores" + group.Key.Value.ToString().ToLowerInvariant(),
