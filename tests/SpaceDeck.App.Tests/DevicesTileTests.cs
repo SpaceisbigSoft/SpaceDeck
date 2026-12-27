@@ -437,6 +437,8 @@ public sealed class DevicesTileTests
             Assert.Equal([$"Menu for {pc.Devices.Cards[0].Title}", $"Choose rows for {pc.Devices.Cards[0].Title}"],
                 All<Button>(card).Where(b => b.Visibility == Visibility.Visible).Select(b => UIElementAutomationPeer.CreatePeerForElement(b).GetName()));
 
+            Assert.StartsWith("Core i9-14900K", UIElementAutomationPeer.CreatePeerForElement(All<ReadingBox>(card)[0]).GetName(), StringComparison.Ordinal);
+
             // All of the readings are one Tab stop.
             var stops = 0;
             for (DependencyObject at = All<Button>(card)[0]; stops < 10; stops++)
