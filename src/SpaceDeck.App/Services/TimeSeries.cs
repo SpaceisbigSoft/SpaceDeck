@@ -93,12 +93,15 @@ public sealed class TimeSeries
         Changed?.Invoke();
     }
 
+    /// <summary>How long after the newest sample <see cref="AddGap"/> puts its own: no reading comes that soon, so it is known by that.</summary>
+    private const long PauseMs = 1;
+
     /// <summary>Marks that readings stopped: a missing sample right after the newest, so no line is drawn across the pause.</summary>
     public void AddGap()
     {
         if (_count > 0 && !float.IsNaN(_values[(_head - 1 + _values.Length) % _values.Length]))
         {
-            Add(LastTime + 1, null);
+            Add(LastTime + PauseMs, null);
         }
     }
 
@@ -247,20 +250,23 @@ public sealed class TimeSeries
     [ThreadStatic]
     private static List<Step>? _steps;
 
+    [ThreadStatic]
+    private static List<long>? _readTimes;
+
     /// <summary>Puts the readings into steps, an empty one where the line must break. The newest reading is in none: it is returned.</summary>
     private (long Time, float Value)? TakeSteps(int first, long stepMs, List<Step> steps)
     {
-        var (firstRead, lastRead, count) = (0L, 0L, 0);
+        var readTimes = _readTimes ??= [];
+        readTimes.Clear();
         for (var k = first; k < _count; k++)
         {
             if (!float.IsNaN(_values[IndexOf(k)]))
             {
-                (firstRead, lastRead) = (count == 0 ? TimeAt(k) : firstRead, TimeAt(k));
-                count++;
+                readTimes.Add(TimeAt(k));
             }
         }
 
-        var longestJoin = HistoryGaps.LongestJoin(count > 1 ? (lastRead - firstRead) / (count - 1) : 0);
+        var longestJoin = HistoryGaps.LongestJoin(HistoryGaps.UsualStep(readTimes));
         var step = default(Step);
         var last = -1; // the reading before
         for (var k = first; k < _count; k++)
@@ -381,7 +387,7 @@ public sealed class TimeSeries
         var length = TimeAt(to) - TimeAt(from);
         if (length <= longestJoin || to - from > 1)
         {
-            return length > longestJoin;
+            return length > longestJoin || TimeAt(from + 1) == TimeAt(from) + PauseMs;
         }
 
         // Nothing is missing between them: when a step beside is about as long, the update rate was made slower.

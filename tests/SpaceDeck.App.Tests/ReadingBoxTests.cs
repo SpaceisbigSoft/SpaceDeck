@@ -409,6 +409,29 @@ public sealed class ReadingBoxTests
 
         Assert.Equal(1, GapsIn(asleep));
 
+        // The readings of all sensors stopped, if only for a second: said by AddGap, so it is a gap.
+        var paused = new TimeSeries(1000);
+        for (var s = 0; s < 100; s++)
+        {
+            paused.Add(s * 1000, 1);
+            if (s == 50)
+            {
+                paused.AddGap();
+            }
+        }
+
+        Assert.Equal(1, GapsIn(paused));
+
+        // By the usual step: the long pause itself doesn't make long steps usual.
+        var few = new TimeSeries(1000);
+        foreach (var s in new[] { 0, 1, 21, 22, 23 })
+        {
+            few.Add(s * 1000, 1);
+            few.Add((s * 1000) + 500, s == 1 ? null : 1);
+        }
+
+        Assert.Equal(1, GapsIn(few));
+
         static int Gaps(Func<int, float?> read)
         {
             var series = new TimeSeries(1000);
@@ -462,6 +485,55 @@ public sealed class ReadingBoxTests
             panel.Children.RemoveAt(2);
             boxes.RemoveAt(2);
             AllHave(h => h < 95);
+        });
+    });
+
+    /// <summary>The hot stretch leaves the graphs, and in the same moment another core has a peak: it is measured by the scale of now.</summary>
+    [Fact]
+    public void ACoresShortPeak_IsMeasuredByTheNewScale() => WpfApp.Run(true, () =>
+    {
+        var cores = Enumerable.Range(1, 2).Select(i => Sensor("thin" + i, $"P-Core #{i}", SensorKind.Temperature, HardwareKind.Cpu, 45, 40, 50, seconds: 1)).ToList();
+        var panel = new StackPanel();
+        cores.ForEach(c => panel.Children.Add(Box(c, ReadingBoxLook.Core)));
+        var box = (ReadingBox)panel.Children[1];
+        Show(panel, () =>
+        {
+            for (var s = 2; s <= 303; s++)
+            {
+                cores[0].Update(s == 2 ? 145 : 45, 40, 145, s * 1000);
+                cores[1].Update(s == 200 ? 50 : 45, 40, 50, s * 1000);
+                if (s >= 302)
+                {
+                    WpfApp.Settle();
+                }
+            }
+
+            var (low, high) = box.DrawnRange!.Value;
+            Assert.True(high < 70, $"{high}");
+            Assert.Equal(42 + 14 - ((50 - low) / (high - low) * 14), LineOf(box).Bounds.Top, 0.6);
+        });
+    });
+
+    [Fact]
+    public void ACoreInAMinimizedWindow_DoesntCountForTheScale() => WpfApp.Run(true, () =>
+    {
+        var cores = Enumerable.Range(1, 2).Select(i => Sensor("window" + i, $"P-Core #{i}", SensorKind.Temperature, HardwareKind.Cpu, i == 1 ? 45 : 95, 40, 95)).ToList();
+        var (box, hot) = (Box(cores[0], ReadingBoxLook.Core), Box(cores[1], ReadingBoxLook.Core));
+        var other = new Window { Content = hot, Left = -10000, Top = -10000, Width = 300, Height = 200, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual };
+        Show(box, () =>
+        {
+            other.Show();
+            WpfApp.Settle();
+            Assert.True(box.DrawnRange!.Value.High >= 95);
+            other.WindowState = WindowState.Minimized;
+            WpfApp.Settle();
+            Assert.True(box.DrawnRange!.Value.High < 70);
+            Assert.True(hot.DrawnRange!.Value.High >= 95); // nobody sees it: not drawn
+            other.WindowState = WindowState.Normal;
+            WpfApp.Settle();
+            Assert.True(box.DrawnRange!.Value.High >= 95);
+            Assert.Equal(box.DrawnRange, hot.DrawnRange);
+            other.Close();
         });
     });
 

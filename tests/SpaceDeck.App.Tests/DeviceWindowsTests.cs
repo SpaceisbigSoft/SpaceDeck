@@ -145,6 +145,80 @@ public sealed class DeviceWindowsTests
         Assert.Equal([load.Id, id], spec.HiddenRows!.Order(StringComparer.Ordinal).OrderBy(i => i != load.Id));
     });
 
+    /// <summary>What the user switched is saved, whatever comes and goes meanwhile; the other rows are always as on the card.</summary>
+    [Fact]
+    public void WhatTheUserSwitched_Stays_WhileSensorsComeAndGo() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        SensorInfo[] loads = [S("P-Core #1", SensorKind.Load), S("P-Core #2", SensorKind.Load), S("CPU Package", SensorKind.Power)];
+        SensorInfo[] both = [.. loads, S("P-Core #1", SensorKind.Temperature), S("P-Core #2", SensorKind.Temperature)];
+        Read(pc, 2, loads);
+        var spec = new TileSpec { Type = WidgetType.Devices };
+        using var model = new ChooseReadingsViewModel(pc.Store, CpuCard(pc, spec), pc.Store.Sensors, spec);
+        var (one, two, power) = (Row(model, loads[0].Id), Row(model, loads[1].Id), Row(model, loads[2].Id));
+        Assert.Equal([one, two], model.Groups.Single(g => g.Name == "Cores").Rows);
+        var name = one.Name;
+        one.IsShown = false;
+        power.IsShown = false;
+
+        Read(pc, 3, both); // the temperatures are the cores' entries now
+        Assert.Equal(both[3..].Select(s => s.Id), model.Groups.Single(g => g.Name == "Cores").Rows.Select(r => r.Id));
+        Assert.Equal([one, two], model.Groups.Single(g => g.Name == "Load and use").Rows);
+        Assert.NotEqual(name, one.Name);
+        Assert.Equal($"{one.Name}, Load and use", one.Spoken);
+        Assert.False(two.IsShown); // it wasn't touched: it follows
+
+        Read(pc, 4, loads[..2]); // and gone again, with the power
+        Assert.Equal((false, true, name), (one.IsShown, two.IsShown, one.Name));
+        Assert.True(power.IsGone && !power.IsShown);
+        model.ApplyTo(spec);
+        Assert.Equal([one.Id, power.Id], spec.HiddenRows!.OrderBy(id => id != one.Id));
+        Assert.Null(spec.Rows);
+    });
+
+    [Fact]
+    public void ARowChosenOnce_ThatIsGone_CanBeSwitchedOff() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var clock = Pc.Id(Cpu, "P-Core #1", SensorKind.Clock);
+        var spec = new TileSpec { Type = WidgetType.Devices, Rows = [clock] };
+        using var model = new ChooseReadingsViewModel(pc.Store, CpuCard(pc, spec), pc.Store.Sensors, spec);
+        Row(model, clock).IsShown = false;
+        Catalog(pc, 2, S("CPU Package", SensorKind.Temperature));
+        model.ApplyTo(spec);
+        Assert.Null(spec.Rows);
+        Assert.Null(spec.HiddenRows);
+    });
+
+    [Fact]
+    public void AFanThatStartsToTurn_IsTicked_AsOnTheCard() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        const string Chip = "lhm:/lpc/0";
+        SensorInfo[] sensors = [.. new[] { ("CPU", SensorKind.Temperature), ("System Fan #1", SensorKind.Fan) }.Select(s => new SensorInfo(Pc.Id(Chip, s.Item1, s.Item2), Chip, s.Item1, s.Item2, "", "lhm", null))];
+        pc.Store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo(Chip, "Nuvoton", HardwareKind.SuperIo, null, "lhm")], sensors));
+        Values(pc, 2, 40, 0);
+        var spec = new TileSpec { Type = WidgetType.Devices };
+        using var model = new ChooseReadingsViewModel(pc.Store, DeviceCards.Build(DeviceReadings.Of(pc.Store), spec).Single(), pc.Store.Sensors, spec);
+        Assert.False(Row(model, sensors[1].Id).IsShown);
+        Values(pc, 2, 40, 900);
+        Assert.True(Row(model, sensors[1].Id).IsShown);
+        model.ApplyTo(spec);
+        Assert.Equal((null, null), (spec.Rows, spec.HiddenRows));
+    });
+
+    private static void Read(Pc pc, int version, params SensorInfo[] sensors)
+    {
+        Catalog(pc, version, sensors);
+        Values(pc, version, [.. sensors.Select(_ => (float?)50)]);
+    }
+
+    private static void Values(Pc pc, int version, params float?[] values)
+    {
+        pc.Store.OnValues(new ValuesMessage(version, 0, DateTimeOffset.Now.ToUnixTimeMilliseconds(), values, values, values));
+        WpfApp.Settle();
+    }
+
     [Fact]
     public void ChoosingRows_NeedsOneThatIsThere() => WpfApp.Run(true, () =>
     {
