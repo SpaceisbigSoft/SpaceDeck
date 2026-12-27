@@ -34,9 +34,17 @@
   <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" PreviewMouseWheel="OnWheel">
     <!-- Room at the right: cards beside each other stand further apart than their readings, and a scroll bar lies there. -->
     <c:DeviceCardFrame Margin="0,0,14,0" AutomationProperties.Name="{Binding Devices.FullName}" ContextMenuOpening="Card_ContextMenuOpening">
-      <StackPanel Background="Transparent">
+      <!-- In a tile higher than its card (tiles have steps) the last line stands at the bottom: the spaces between tiles look the same. -->
+      <Grid Background="Transparent">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
         <Rectangle Height="2" Fill="{DynamicResource Skin.Text}" SnapsToDevicePixels="True" />
-        <DockPanel MinHeight="44">
+        <DockPanel Grid.Row="1" MinHeight="44">
           <Button x:Name="MenuButton" DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Quiet.Small}"
                   Margin="8,0,-8,0" VerticalAlignment="Center" Click="Menu_Click" ToolTip="Rows, heading, colors"
                   AutomationProperties.Name="{Binding Devices.MenuName}">
@@ -52,10 +60,10 @@
             </c:FirstThatFits>
           </DockPanel>
         </DockPanel>
-        <TextBlock Text="{Binding Devices.StateText}" Style="{StaticResource Devices.Text}" Foreground="{DynamicResource Skin.TextMuted}" TextWrapping="Wrap" c:LiveRegion.Says="Polite"
+        <TextBlock Grid.Row="2" Text="{Binding Devices.StateText}" Style="{StaticResource Devices.Text}" Foreground="{DynamicResource Skin.TextMuted}" TextWrapping="Wrap" c:LiveRegion.Says="Polite"
                    Visibility="{Binding Devices.StateText, Converter={StaticResource VisibleWhen}}" />
-        <c:CardItemsPanel x:Name="Items" Entries="{Binding Devices.Entries}" Inks="{Binding Devices.Inks}" DeviceName="{Binding Devices.Title}" />
-        <DockPanel MinHeight="34" Visibility="{Binding Devices.HasDevice, Converter={StaticResource VisibleWhen}}">
+        <c:CardItemsPanel x:Name="Items" Grid.Row="3" Entries="{Binding Devices.Entries}" Inks="{Binding Devices.Inks}" DeviceName="{Binding Devices.Title}" />
+        <DockPanel Grid.Row="4" MinHeight="34" Visibility="{Binding Devices.HasDevice, Converter={StaticResource VisibleWhen}}">
           <Button DockPanel.Dock="Left" Style="{DynamicResource Ui.Button.Quiet.Small}" Margin="-8,0,0,0" VerticalAlignment="Center" Click="Choose_Click"
                   AutomationProperties.Name="{Binding Devices.ChooseName}">
             <StackPanel Orientation="Horizontal">
@@ -67,7 +75,7 @@
           </Button>
           <TextBlock Text="{Binding Devices.HiddenText}" Style="{StaticResource Devices.Small}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0" />
         </DockPanel>
-      </StackPanel>
+      </Grid>
     </c:DeviceCardFrame>
   </ScrollViewer>
 </UserControl>
