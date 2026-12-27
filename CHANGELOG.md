@@ -8,16 +8,26 @@ Settings → About and updates (in the classic look About → Updates).
 
 ## [0.3.2] - unreleased
 
-One fix: SpaceDeck could freeze when the same dashboard was open twice.
+SpaceDeck no longer freezes when the same dashboard is open twice, dashboards are easier to delete, and the installer no longer
+asks for a restart that isn't needed.
 
 Good to know before you update:
 - **The FanControl plugin in this release is 2.0.242.** It is the one that came with 0.3.0 and 0.3.1: if you have it, there
   is nothing to install.
-- The installer can say once or twice that a restart is required. In our test of 0.3.0 no restart was needed.
+- Updating from 0.3.0 or older, the installer may still say that a restart is required. It isn't.
+
+### Added
+- **Rename, duplicate, export or delete a dashboard without editing it** (new look): the button with three dots beside "Edit
+  layout", or a right-click on the dashboard's tab. "Undo" below the tiles brings a deleted one back.
+
+### Changed
+- While you edit a dashboard (new look), every button above the tiles has an outline, and "Delete dashboard…" is red.
 
 ### Fixed
 - SpaceDeck could freeze when a dashboard with the tile "Closest to limit" or "Warnings" was open twice, on the Dashboard page
   and in a window of its own, and one of them had less room for the tile.
+- The installer no longer says that a restart is required. Windows couldn't close SpaceDeck's graphics card reader by itself and
+  asked for one. The installer now stops the reader, and closes SpaceDeck itself without asking.
 
 ## [0.3.1] - 2026-12-27
 

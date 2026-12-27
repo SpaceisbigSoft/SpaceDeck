@@ -16,6 +16,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The bytes the installer sends to the service (InstallHelperTests). -->
+    <Compile Include="..\..\installer\Helper\GpuFrame.cs" Link="GpuFrame.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 

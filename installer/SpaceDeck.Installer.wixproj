@@ -8,9 +8,10 @@
          refuses betas that would share the final version's number. -->
     <SpaceDeckVersion Condition="'$(SpaceDeckVersion)' == ''">0.1.0</SpaceDeckVersion>
     <SpaceDeckPublishDir Condition="'$(SpaceDeckPublishDir)' == ''">$(MSBuildThisFileDirectory)..\artifacts\publish\</SpaceDeckPublishDir>
+    <SpaceDeckHelperExe Condition="'$(SpaceDeckHelperExe)' == ''">$(MSBuildThisFileDirectory)..\artifacts\installer-helper\SpaceDeck.InstallHelper.exe</SpaceDeckHelperExe>
     <OutputName>SpaceDeck-$(SpaceDeckVersion)-x64</OutputName>
     <InstallerPlatform>x64</InstallerPlatform>
-    <DefineConstants>Version=$(SpaceDeckVersion);PublishDir=$(SpaceDeckPublishDir)</DefineConstants>
+    <DefineConstants>Version=$(SpaceDeckVersion);PublishDir=$(SpaceDeckPublishDir);HelperExe=$(SpaceDeckHelperExe)</DefineConstants>
     <!-- Directory.Build.props turns warnings into errors for Release; ICE warnings are reviewed by hand instead. -->
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
   </PropertyGroup>

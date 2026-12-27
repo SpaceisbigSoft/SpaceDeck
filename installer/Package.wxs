@@ -28,8 +28,9 @@
 
     <SummaryInformation Description="SpaceDeck hardware monitor" />
 
-    <!-- Remove the old version before installing the new one, so files and the service are always replaced cleanly. -->
-    <MajorUpgrade Schedule="afterInstallInitialize"
+    <!-- Remove the old version before installing the new one, so files and the service are always replaced cleanly.
+         Also a test build with the same number, or both would be listed in Apps. -->
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of SpaceDeck is already installed. Uninstall it first to go back to an older version. Then check in its Settings that it starts with Windows, if you want that." />
 
     <!--
@@ -38,6 +39,20 @@
       would be skipped, then removed with the old version, and be missing. Only our own folder is concerned.
     -->
     <Property Id="REINSTALLMODE" Value="amus" />
+
+    <!--
+      No "restart required" that isn't. Windows' Restart Manager can't close the service's GPU reader (a program in another
+      session: RmRebootReasonSessionMismatch, measured 2026-12-27) and asked for a restart twice on every upgrade, although
+      stopping the service ends it before a file is replaced. So the service is asked to stop it before InstallValidate looks
+      (installer/Helper), also one of 0.3.1; the service that is started afterwards reads the graphics card again. Turning the
+      Restart Manager off instead (MSIRESTARTMANAGERCONTROL) took minutes and still asked.
+      The app is closed there too, or a "Files in Use" window comes first, whose second choice speaks of a reboot. After a
+      cancel or an error both start again; after an installation the last page opens the app.
+    -->
+    <Binary Id="InstallHelper" SourceFile="$(var.HelperExe)" />
+    <CustomAction Id="CloseForUpdate" BinaryRef="InstallHelper" ExeCommand="close" Execute="immediate" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="ReopenAfterCancel" BinaryRef="InstallHelper" ExeCommand="reopen" Execute="immediate" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="ReopenAfterError" BinaryRef="InstallHelper" ExeCommand="reopen" Execute="immediate" Impersonate="yes" Return="ignore" />
 
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
@@ -113,6 +128,9 @@
                  Before="RemoveStartupEntry" Sequence="execute" Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     <CustomAction Id="RemoveStartupEntry" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="immediate" Return="ignore" Impersonate="yes" />
     <InstallExecuteSequence>
+      <Custom Action="CloseForUpdate" Before="InstallValidate" Condition="NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="ReopenAfterCancel" OnExit="cancel" Condition="NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="ReopenAfterError" OnExit="error" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RemoveStartupEntry" After="InstallFinalize" Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
 

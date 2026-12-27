@@ -43,9 +43,14 @@ foreach ($exe in @("App\SpaceDeck.exe", "Collector\SpaceDeck.Collector.exe", "Co
 if (Test-Path -LiteralPath $outDir) { Remove-Item -LiteralPath $outDir -Recurse -Force }
 New-Item -ItemType Directory -Path $outDir | Out-Null
 
+# Runs inside the MSI (installer\Helper); it isn't installed.
+$helperDir = Join-Path $repoRoot "artifacts\installer-helper"
+dotnet build (Join-Path $repoRoot "installer\Helper\SpaceDeck.InstallHelper.csproj") -c Release --nologo "-p:Version=$numeric" -o $helperDir
+if ($LASTEXITCODE -ne 0) { throw "The build of the installer's helper failed." }
+
 $project = Join-Path $repoRoot "installer\SpaceDeck.Installer.wixproj"
 Write-Host "Building the installer ($numeric)..."
-dotnet build $project -c Release --nologo "-p:SpaceDeckVersion=$numeric" "-p:SpaceDeckPublishDir=$publishDir\" "-p:OutputPath=$outDir\"
+dotnet build $project -c Release --nologo "-p:SpaceDeckVersion=$numeric" "-p:SpaceDeckPublishDir=$publishDir\" "-p:SpaceDeckHelperExe=$(Join-Path $helperDir 'SpaceDeck.InstallHelper.exe')" "-p:OutputPath=$outDir\"
 if ($LASTEXITCODE -ne 0) { throw "The installer build failed." }
 
 # Keep only the MSI (WiX also writes a .wixpdb with build details).

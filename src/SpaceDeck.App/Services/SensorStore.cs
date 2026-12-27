@@ -655,7 +655,12 @@ public sealed partial class SensorStore : ObservableObject
     /// <summary>Once a second: blanks every sensor when the readings stopped (the next frame brings them back).</summary>
     private void CheckFreshness()
     {
-        ShowSettling(_wait.Check(Environment.TickCount64));
+        var wasWaiting = _wait.IsWaiting;
+        if (_wait.Check(Environment.TickCount64) != wasWaiting) // only a change: a test without a collector says itself when the start is over
+        {
+            ShowSettling(!wasWaiting);
+        }
+
         if (_statesDay != DateTime.Today)
         {
             _statesDay = DateTime.Today;

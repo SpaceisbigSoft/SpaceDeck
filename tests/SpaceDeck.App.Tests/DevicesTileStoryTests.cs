@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -370,6 +371,22 @@ public sealed partial class DevicesTileTests
         Assert.Contains(Cooler, pc.Keys);
         pc.Dashboards.IsEditing = true;
         pc.Undo();
+        pc.AMinuteLater();
+        Assert.Contains(Cooler, pc.Keys);
+    });
+
+    /// <summary>A slow run (GitHub, 2026-12-27): the store's own clock, once a second, must not bring the first half minute back.</summary>
+    [Fact, Trait("Story", "devices")]
+    public void Story1_ASlowRun_StillTakesTheNewDevice() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Machine(null, OwnerPc(cooler: false));
+        for (var watch = Stopwatch.StartNew(); watch.ElapsedMilliseconds < 1_500;)
+        {
+            Thread.Sleep(50);
+            WpfApp.Settle();
+        }
+
+        pc.Find(OwnerPc());
         pc.AMinuteLater();
         Assert.Contains(Cooler, pc.Keys);
     });

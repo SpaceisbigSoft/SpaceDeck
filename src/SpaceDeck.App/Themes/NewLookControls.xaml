@@ -126,6 +126,18 @@
     </Style.Triggers>
   </Style>
 
+  <!-- For what takes something away for good or all at once. -->
+  <Style x:Key="Ui.Button.Danger" TargetType="Button" BasedOn="{StaticResource Ui.Button}">
+    <Setter Property="Foreground" Value="{DynamicResource Skin.Critical}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Skin.Critical}" />
+    <Style.Triggers>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Skin.Rule.Quiet}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
   <Style x:Key="Ui.Button.Quiet" TargetType="Button" BasedOn="{StaticResource Ui.Button}">
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="Padding" Value="8,0" />

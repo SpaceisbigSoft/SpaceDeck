@@ -238,6 +238,7 @@ public static class SkinManager
     [
         ("Ui.Button", typeof(Button)),
         ("Ui.Button.Filled", "AccentButtonStyle"),
+        ("Ui.Button.Danger", typeof(Button)),
         ("Ui.Button.Quiet", typeof(Button)),
         ("Ui.Button.Small", typeof(Button)),
         ("Ui.Button.Quiet.Small", typeof(Button)),

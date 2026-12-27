@@ -132,6 +132,41 @@ public class MainShellTests
         double Top(FrameworkElement row) => row.TranslatePoint(new Point(0, 0), shell).Y;
     });
 
+    /// <summary>A dashboard can be renamed, copied and deleted without editing it: from the three dots and from its tab.</summary>
+    [Fact]
+    public void TheDashboardMenu_IsOnTheThreeDotsAndTheTabs() => WpfApp.Run(() =>
+    {
+        using var errors = new BindingErrors();
+        var shell = new MainShell { DataContext = new Model() };
+        AddNewLook(shell);
+        Show(shell, 1320);
+        var button = Assert.IsType<Button>(shell.FindName("DashboardMore"));
+        var tabs = Assert.Single(All<NavList>(shell), l => AutomationProperties.GetName(l) == "Dashboards");
+        Assert.NotNull(tabs.ContextMenu);
+        Assert.NotSame(button.ContextMenu, tabs.ContextMenu);
+        Assert.All(new[] { button.ContextMenu, tabs.ContextMenu }, menu =>
+        {
+            var items = menu!.Items.OfType<MenuItem>().ToList();
+            Assert.Equal(["Rename dashboard…", "Duplicate dashboard", "Export…", "Delete dashboard…"], items.Select(i => (string)i.Header));
+            Assert.All(items, i =>
+            {
+                var path = System.Windows.Data.BindingOperations.GetBinding(i, MenuItem.CommandProperty)!.Path.Path;
+                Assert.StartsWith("Dashboards.", path, StringComparison.Ordinal);
+                Assert.NotNull(typeof(DashboardViewModel).GetProperty(path["Dashboards.".Length..]));
+            });
+        });
+
+        // A right-click on another tab opens that dashboard first, so the menu is never about one that isn't shown.
+        var strip = All<NavList>(shell).First(l => l.Items.Count == 2);
+        strip.SelectedIndex = 0;
+        var second = (ListBoxItem)strip.ItemContainerGenerator.ContainerFromIndex(1);
+        Assert.True(MainShell.OpenTabOf(strip, All<TextBlock>(second).First()));
+        Assert.Equal(1, strip.SelectedIndex);
+        Assert.False(MainShell.OpenTabOf(strip, strip));
+        errors.AssertNone();
+        Window.GetWindow(shell)!.Close();
+    });
+
     /// <summary>
     /// The card's name and the count of tiles are never cut off (what is "also" there may be), down to the room there is beside the lows and peaks at 1,080 px, also with
     /// High contrast's large text: the buttons and the words give way, never the height.
