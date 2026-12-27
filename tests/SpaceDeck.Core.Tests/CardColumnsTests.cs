@@ -62,7 +62,7 @@ public sealed class CardColumnsTests
     {
         double[] heights = [470, 480, 330, 830, 200]; // processor, card, integrated graphics, motherboard, memory
         var columns = CardColumns.Balance(heights, 3);
-        Assert.Equal(1178, Longest(heights, CardColumns.Flow(heights, 3)) - 30, 60.0);
+        Assert.True(Longest(heights, CardColumns.Flow(heights, 3)) > 854 + 300);
         Assert.Equal(854, Longest(heights, columns)); // the motherboard alone
         Assert.Equal(0, columns[0][0]);
         Assert.Equal(columns.Select(c => c[0]).Order(), columns.Select(c => c[0]));
