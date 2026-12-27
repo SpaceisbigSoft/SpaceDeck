@@ -662,7 +662,13 @@ internal sealed class Job
                 dashboards.IsEditing = true;
             });
             Guard("leaving edit mode", () => dashboards.IsEditing = false);
-            TakeOwn("devices-own-window", 1356, 985, () => new DashboardWindow(new DashboardWindowState(), () => { }, made, () => dashboards.Dashboards, parts.Store));
+            Guard("one color", () => made.Document.Tiles[0].OneColour = "#70baff");
+            TakeOwn("devices-own-window-one-color", 1356, 985, () => new DashboardWindow(new DashboardWindowState(), () => { }, made, () => dashboards.Dashboards, parts.Store));
+        }
+
+        if (!ReportPc.IsOn)
+        {
+            DeviceWindows(parts);
         }
 
         Guard("removing the Devices dashboard", () =>
@@ -673,6 +679,46 @@ internal sealed class Job
             dashboards.Dashboards.Remove(made);
             made.Dispose();
         });
+    }
+#endif
+
+#if DEVICE_CARDS
+    /// <summary>The windows that open from the Devices dashboard: rows of the biggest cards, the colors, and one reading by itself.</summary>
+    private void DeviceWindows(Parts parts)
+    {
+        var store = parts.Store;
+        var spec = new TileSpec { Type = WidgetType.Devices };
+        IReadOnlyList<DeviceCard> cards = [];
+        Guard("the device cards", () =>
+        {
+            var of = typeof(SensorStore).Assembly.GetType("SpaceDeck.App.Services.DeviceReadings", throwOnError: true)!.GetMethod("Of", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!; // internal
+            cards = DeviceCards.Build((IReadOnlyList<CardSensor>)of.Invoke(null, [store])!, spec);
+        });
+        foreach (var (name, hardware) in new[] { ("processor", MadeUpPc.Cpu), ("graphics-card", MadeUpPc.Gpu), ("motherboard", MadeUpPc.Chip) })
+        {
+            TakeOwn("dialog-choose-readings-" + name, null, null, () =>
+            {
+                var card = cards.First(c => c.AllSensorIds.Any(id => id.StartsWith(hardware + "/", StringComparison.Ordinal)));
+                return new ChooseReadingsWindow(new ChooseReadingsViewModel(store, card, [.. card.AllSensorIds.Select(id => store.SensorsById[id])], spec.Clone()));
+            });
+        }
+
+        TakeOwn("dialog-reading-colors", null, null, () => new ReadingColoursWindow(new ReadingColoursViewModel(spec.Clone(), () => { })));
+        TakeOwn("dialog-reading-colors-one", null, null, () =>
+        {
+            var one = spec.Clone();
+            one.OneColour = "#12ab34"; // a color of one's own
+            return new ReadingColoursWindow(new ReadingColoursViewModel(one, () => { }));
+        });
+        foreach (var (name, id) in new[] { ("temperature", MadeUpPc.CpuPackage), ("load", MadeUpPc.CpuLoad), ("coolant", MadeUpPc.Coolant) })
+        {
+            TakeOwn("dialog-reading-" + name, null, null, () =>
+            {
+                var sensor = store.SensorsById[id];
+                var ink = new SolidColorBrush((Color)ColorConverter.ConvertFromString(ReadingColours.For(spec, sensor.Kind)));
+                return new ReadingDetailWindow(new ReadingDetailViewModel(store, sensor, ink) { EditLimits = _ => { }, OpenHistory = _ => { } });
+            }, settle: 1200); // it asks for an hour of history
+        }
     }
 #endif
 
