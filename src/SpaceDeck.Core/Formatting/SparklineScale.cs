@@ -59,6 +59,40 @@ public static class SparklineScale
     }
 
     /// <summary>
+    /// <see cref="Fit"/> for a graph that redraws every second: with round ends, and the same ones as long as the readings stay
+    /// inside and still fill a fair part of it. So the line moves with the reading, not with the scale.
+    /// </summary>
+    /// <param name="held">The range drawn last; null for the first time.</param>
+    public static (double Low, double High) Steady((double Low, double High)? held, double min, double max, SparklineSpan span)
+    {
+        var (low, high) = Fit(min, max, span);
+        if (high - low < Math.Max(1e-6, Math.Abs(high) * 1e-6))
+        {
+            var flat = Math.Max(1, Math.Abs(high) * 0.05); // nothing to go by: a flat line in the middle
+            (low, high) = (low - flat, high + flat);
+        }
+
+        var step = RoundStep((high - low) / 4);
+        var margin = (high - low) * 0.1; // a flat 60 °C must not lie on the graph's lowest line, as if it were nothing
+        (low, high) = (low - margin, high + margin);
+        (low, high) = (Math.Floor((low / step) + 1e-6) * step, Math.Ceiling((high / step) - 1e-6) * step);
+        if (min >= 0)
+        {
+            low = Math.Max(0, low);
+        }
+
+        return held is { } h && min >= h.Low && max <= h.High && h.High - h.Low <= (high - low) * 2.5 ? h : (low, high);
+    }
+
+    /// <summary>The next of 1, 2, 5, 10, 20… from <paramref name="least"/> up.</summary>
+    private static double RoundStep(double least)
+    {
+        var power = Math.Pow(10, Math.Floor(Math.Log10(least)));
+        var digit = least / power;
+        return power * (digit <= 1 ? 1 : digit <= 2 ? 2 : digit <= 5 ? 5 : 10);
+    }
+
+    /// <summary>
     /// Lowest and highest of smoothed readings, oldest first, for the scale; NaN when there are none. The newest doesn't
     /// count while there are others: it isn't smoothed yet, so a spike of one reading would squash the line for a second. One
     /// that lasts counts with the next reading.
