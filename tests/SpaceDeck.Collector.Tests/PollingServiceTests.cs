@@ -518,14 +518,17 @@ public sealed class PollingServiceTests : IDisposable
         {
             var logger = provider.CreateLogger("test");
             Write(logger, "lost");
-            await Task.Delay(300);
+            await Task.Delay(2000); // the first try has failed by then, on a slow machine too
             Directory.Delete(file);
-            Write(logger, "kept");
-            await Until(() => File.Exists(file));
+            await Until(() =>
+            {
+                Write(logger, "kept"); // a line within the pause after a failure is lost too, and only a line starts a new try
+                return File.Exists(file);
+            });
         }
 
         var text = File.ReadAllText(file);
-        Assert.Contains("1 lines are missing here", text, StringComparison.Ordinal);
+        Assert.Contains("lines are missing here", text, StringComparison.Ordinal);
         Assert.Contains("kept", text, StringComparison.Ordinal);
 
         static void Write(ILogger logger, string text) => logger.Log(LogLevel.Information, default, text, null, (s, _) => s);
