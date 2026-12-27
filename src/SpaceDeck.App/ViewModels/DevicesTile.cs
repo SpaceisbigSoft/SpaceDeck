@@ -4,9 +4,7 @@ using System.Globalization;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SpaceDeck.App.Services;
-using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Dashboards;
-using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.ViewModels;
@@ -69,32 +67,27 @@ public sealed partial class DeviceCardItem(DeviceCard card) : ObservableObject
 }
 
 /// <summary>The colour of each kind of reading as chosen on a tile, made to stand out from the skin's background.</summary>
-public sealed class ReadingInks
+public sealed class ReadingInks(TileSpec spec)
 {
+    private readonly TileSpec _spec = spec.Clone(); // the tile's own changes only show with new inks
     private readonly Dictionary<SensorKind, Brush> _brushes = [];
-    private readonly TileSpec _spec;
-    private readonly bool _isDark;
 
-    public ReadingInks(TileSpec spec)
-    {
-        ArgumentNullException.ThrowIfNull(spec);
-        _spec = spec.Clone(); // the tile's own changes only show with new inks
-        var background = (SkinManager.Brush("Skin.Background") as SolidColorBrush)?.Color ?? Colors.Black;
-        _isDark = !ColorContrast.PrefersDarkText(background.R, background.G, background.B);
-    }
+    /// <summary>All kinds in one colour: then there is nothing to explain.</summary>
+    public bool IsOneColour => _spec.OneColour is not null;
 
     public Brush Of(SensorKind kind)
     {
         if (!_brushes.TryGetValue(kind, out var brush))
         {
-            brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(ReadingColours.Readable(ReadingColours.For(_spec, kind), _isDark)));
-            brush.Freeze();
-            _brushes[kind] = brush;
+            _brushes[kind] = brush = DeviceReadings.InkOf(_spec, kind);
         }
 
         return brush;
     }
 }
+
+/// <summary>One colour of the legend above the cards.</summary>
+public sealed record LegendEntry(string Name, Brush Ink);
 
 /// <summary>
 /// The content of a "Devices" tile: a card for every device there is now (<see cref="DeviceCards"/>). What is found is never
@@ -123,6 +116,10 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
 
     [ObservableProperty]
     private ReadingInks _inks;
+
+    /// <summary>The kinds of reading on the cards with their colours; empty while all have the same.</summary>
+    [ObservableProperty]
+    private IReadOnlyList<LegendEntry> _legend = [];
 
     public DevicesTile(TileSpec spec, SensorStore store)
     {
@@ -163,6 +160,7 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
         var cards = Build(_store, _spec).Where(c => !IsHidden(c.Key)).ToList();
         HiddenCards = [.. all.Where(c => IsHidden(c.Key))];
         KeyedRows.Sync(_cards, cards, row => row.Key, card => card.Key, card => new DeviceCardItem(card), (row, card) => row.Update(card, GroupsOf(card)));
+        RefreshLegend();
 
         HiddenText = HiddenCards.Count == 0 ? "" : $"Hidden: {string.Join(", ", HiddenCards.Select(c => c.Title))}.";
         SwitchedOffText = _store.SwitchedOff.Count == 0 ? "" : $"Switched off: {string.Join(", ", _store.SwitchedOff.Select(g => g.Name))}.";
@@ -172,12 +170,25 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
             : "No device has a reading.";
     }
 
-    internal void RefreshInks(TileSpec? preview = null) => Inks = new ReadingInks(preview ?? _spec);
+    /// <param name="preview">The colours while they are being chosen; null = the tile's own.</param>
+    internal void RefreshInks(TileSpec? preview = null)
+    {
+        Inks = new ReadingInks(preview ?? _spec);
+        RefreshLegend();
+    }
+
+    private void RefreshLegend()
+    {
+        var legend = Inks.IsOneColour ? [] : Shown.Select(s => s.Kind).DistinctBy(ReadingColours.Of).OrderBy(ReadingColours.Of)
+            .Select(k => new LegendEntry(ReadingColours.NameOf(ReadingColours.Of(k)), Inks.Of(k))).ToList();
+        if (!legend.SequenceEqual(Legend))
+        {
+            Legend = legend;
+        }
+    }
 
     /// <summary>The cards of a tile in their order, for this PC.</summary>
-    internal static IReadOnlyList<DeviceCard> Build(SensorStore store, TileSpec spec) => DeviceCards.Build([.. store.Sensors.Select(s => new CardSensor(
-        s.Id, s.HardwareId, s.GroupName, s.HardwareKind, s.Kind, s.OriginalName, s.Name, s.IsHidden, s.IsAdvanced, s.HasDelivered,
-        s.Kind == SensorKind.Fan ? Sections.HasTurned(s) : null, s.Nominal, store.MotherboardName))], spec);
+    internal static IReadOnlyList<DeviceCard> Build(SensorStore store, TileSpec spec) => DeviceCards.Build(DeviceReadings.Of(store), spec);
 
     /// <summary>The same settings with every device shown.</summary>
     internal TileSpec WithoutHiddenDevices(TileSpec spec)

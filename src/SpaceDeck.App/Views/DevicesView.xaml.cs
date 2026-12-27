@@ -12,12 +12,19 @@ namespace SpaceDeck.App.Views;
 /// <summary>The "Devices" tile: a card for every device. DataContext: its <see cref="TileViewModel"/>.</summary>
 public partial class DevicesView : UserControl
 {
+    /// <summary>Where the window was when the mouse button went down: a dashboard's own window can be dragged by a reading too.</summary>
+    private Point? _pressedAt;
+
     public DevicesView()
     {
         InitializeComponent();
+        PreviewMouseLeftButtonDown += (_, _) => _pressedAt = WindowPlace;
+        PreviewKeyDown += (_, _) => _pressedAt = null;
         AddHandler(ReadingBox.OpenedEvent, new RoutedEventHandler((_, e) =>
         {
-            if (Find<ReadingBox>(e.OriginalSource)?.Sensor is { } sensor && Tile is { } tile)
+            var wasDragged = _pressedAt is { } place && place != WindowPlace;
+            _pressedAt = null;
+            if (!wasDragged && Find<ReadingBox>(e.OriginalSource)?.Sensor is { } sensor && Tile is { } tile)
             {
                 e.Handled = true;
                 Dashboard?.ShowReading(tile, sensor);
@@ -26,6 +33,8 @@ public partial class DevicesView : UserControl
     }
 
     private TileViewModel? Tile => DataContext as TileViewModel;
+
+    private Point? WindowPlace => Window.GetWindow(this) is { } window ? new Point(window.Left, window.Top) : null;
 
     private DashboardCanvas? Canvas => Find<DashboardCanvas>(this);
 

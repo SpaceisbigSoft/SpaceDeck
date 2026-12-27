@@ -10,10 +10,10 @@ namespace SpaceDeck.App.Controls;
 /// <summary>Cards of different heights in columns, a short one followed directly by the next (<see cref="CardColumns"/>).</summary>
 public sealed class CardColumnsPanel : Panel
 {
-    public const double ColumnGap = 24;
+    public const double ColumnGap = 26;
 
     /// <summary>Below a card, before the next one's line.</summary>
-    public const double CardGap = 26;
+    public const double CardGap = 24;
 
     private Rect[] _places = [];
 
