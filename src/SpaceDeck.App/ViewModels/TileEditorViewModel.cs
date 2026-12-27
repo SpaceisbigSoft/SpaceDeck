@@ -45,7 +45,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     private readonly Dictionary<string, SensorPickRow> _rows;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsMultiSensor), nameof(NeedsSensors), nameof(IsLabel), nameof(HasTimeWindow), nameof(HasScale), nameof(HasNumberSettings), nameof(SensorHint), nameof(HasTemplate), nameof(HasMetric), nameof(HasSection), nameof(IsImage), nameof(ColorCaption))]
+    [NotifyPropertyChangedFor(nameof(IsMultiSensor), nameof(HasDevice), nameof(HasTitle), nameof(HasColour), nameof(NeedsSensors), nameof(IsLabel), nameof(HasTimeWindow), nameof(HasScale), nameof(HasNumberSettings), nameof(SensorHint), nameof(HasTemplate), nameof(HasMetric), nameof(HasSection), nameof(IsImage), nameof(ColorCaption))]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     private WidgetChoice _widget = null!;
 
@@ -108,6 +108,11 @@ public sealed partial class TileEditorViewModel : ObservableObject
     [ObservableProperty]
     private ObservableCollection<SectionOptionChoice> _sectionOptions = [];
 
+    /// <summary>A device tile's device; null while the PC's devices aren't known.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    private Option<string?>? _device;
+
     /// <summary>A section's bars and number colours, and any tile's colour.</summary>
     public BarChoicesViewModel Bars { get; } = new();
 
@@ -134,7 +139,8 @@ public sealed partial class TileEditorViewModel : ObservableObject
     public string ColorCaption => HasSection ? "Bar color" : "Color";
 
     /// <param name="pickPicture">Asks for a picture or GIF file (an open-file dialog); null offers none.</param>
-    public TileEditorViewModel(SensorStore store, TileSpec? existing, Func<string?>? pickPicture = null)
+    /// <param name="shownDevices">The devices that have a tile on the dashboard: a new tile starts with one that hasn't.</param>
+    public TileEditorViewModel(SensorStore store, TileSpec? existing, Func<string?>? pickPicture = null, IReadOnlyCollection<string>? shownDevices = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         _store = store;
@@ -157,6 +163,9 @@ public sealed partial class TileEditorViewModel : ObservableObject
         Metric = Metrics[0];
         SectionLayout = Layouts[0];
         SectionKind = SectionKinds[0];
+        Devices = DevicesFor(existing);
+        Device = existing?.Type == WidgetType.Devices ? Devices.FirstOrDefault(d => d.Value == existing.Hardware)
+            : Devices.FirstOrDefault(d => shownDevices?.Contains(d.Value!) != true) ?? Devices.FirstOrDefault();
 
         if (existing is not null)
         {
@@ -199,7 +208,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     /// <summary>The same kinds in the words the rest of the new look uses.</summary>
     private static readonly IReadOnlyList<WidgetChoice> NewWidgets =
     [
-        new(WidgetType.Devices, "All devices", "A card for every part of the PC. New parts appear by themselves."),
+        new(WidgetType.Devices, "Device", "One part of the PC with all its readings, each with a small graph."),
         new(WidgetType.BigNumber, "Big number", "One reading, large, with its scale, peak and low."),
         new(WidgetType.Gauge, "Gauge", "A ring with the reading in the middle."),
         new(WidgetType.Bar, "Bar", "One reading with a bar, in a small tile."),
@@ -220,6 +229,40 @@ public sealed partial class TileEditorViewModel : ObservableObject
         new(WidgetType.ClosestToLimit, "Closest to limit", "The readings closest to their limits, the closest first."),
         new(WidgetType.ActiveWarnings, "Warnings", "What is past its limit now."),
     ];
+
+    public bool HasDevice => Widget.Type == WidgetType.Devices;
+
+    /// <summary>A device tile has its device's name, or the heading given to it there.</summary>
+    public bool HasTitle => !HasDevice;
+
+    /// <summary>A section's color stands with its other bar choices, a device tile's are chosen for the whole dashboard ("Colors…").</summary>
+    public bool HasColour => !HasSection && !HasDevice;
+
+    /// <summary>The parts of this PC as the device tiles name them; one that is gone stays the saved tile's own.</summary>
+    public IReadOnlyList<Option<string?>> Devices { get; }
+
+    private readonly Dictionary<string, string> _deviceNames = new(StringComparer.Ordinal);
+
+    private List<Option<string?>> DevicesFor(TileSpec? existing)
+    {
+        var cards = DeviceCards.Build(DeviceReadings.Of(_store), new TileSpec { Type = WidgetType.Devices });
+        List<Option<string?>> devices = [];
+        foreach (var card in cards)
+        {
+            _deviceNames[card.Key] = card.Title;
+            var name = card.KindText.Length == 0 ? card.Title : $"{card.Title} ({char.ToLowerInvariant(card.KindText[0])}{card.KindText[1..]})";
+            devices.Add(new(name, card.Key));
+        }
+
+        if (existing?.Type == WidgetType.Devices && !devices.Any(d => d.Value == existing.Hardware))
+        {
+            // Null: a tile with all of them, as the first test version made it. It is about to be taken apart.
+            var name = existing.Hardware is null ? "All devices" : $"{DisplayNames.Short(existing.HardwareName ?? "Saved device")} (not found)";
+            devices.Insert(0, new(name, existing.Hardware));
+        }
+
+        return devices;
+    }
 
     public bool IsImage => Widget.Type == WidgetType.Image;
 
@@ -479,7 +522,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     }
 
     // Sensors that exist in the saved tile but aren't present right now still count (they're kept on save).
-    private bool CanSave() => !_importing && (!NeedsSensors || Chosen.Count > 0 || (_existing?.Sensors.Any(IsAway) ?? false));
+    private bool CanSave() => !_importing && (!HasDevice || Device is not null) && (!NeedsSensors || Chosen.Count > 0 || (_existing?.Sensors.Any(IsAway) ?? false));
 
     /// <summary>A saved sensor that isn't there now, or whose id belongs to another device.</summary>
     private bool IsAway(string id) => !_rows.ContainsKey(id) || _taken.Contains(id);
@@ -493,6 +536,13 @@ public sealed partial class TileEditorViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanSave))]
     private void Save()
     {
+        if (HasDevice)
+        {
+            Result = DeviceTile();
+            RequestClose?.Invoke();
+            return;
+        }
+
         if (!TryNumber(ScaleMinText, LookWords.Pick("Scale minimum", "“Scale from”"), _existing?.ScaleMin, out var scaleMin, HasScale)
             || !TryNumber(ScaleMaxText, LookWords.Pick("Scale maximum", "“Scale to”"), _existing?.ScaleMax, out var scaleMax, HasScale)
             || !TryNumber(WarningText, LookWords.Pick("Warning", "“Warns at”"), _existing?.Warning, out var warning, HasNumberSettings)
@@ -582,14 +632,6 @@ public sealed partial class TileEditorViewModel : ObservableObject
             SaveRows(spec);
         }
 
-        if (spec.Type == WidgetType.Devices && _existing?.Type == WidgetType.Devices)
-        {
-            // Chosen on the cards themselves.
-            var saved = _existing.Clone();
-            (spec.HiddenRows, spec.Rows, spec.RowOrder, spec.Labels) = (saved.HiddenRows, saved.Rows, saved.RowOrder, saved.Labels);
-            (spec.KindColours, spec.OneColour) = (saved.KindColours, saved.OneColour);
-        }
-
         if (spec.Type == WidgetType.Label && spec.Title is null && spec.Text is null)
         {
             spec.Title = "Section";
@@ -597,6 +639,25 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
         Result = spec;
         RequestClose?.Invoke();
+    }
+
+    /// <summary>Everything but the device is chosen on the tile itself. Another device starts with its standard readings; the colors stay.</summary>
+    private TileSpec DeviceTile()
+    {
+        var saved = _existing?.Type == WidgetType.Devices ? _existing.Clone() : null;
+        if (saved is not null && saved.Hardware == Device?.Value)
+        {
+            return saved;
+        }
+
+        return new TileSpec
+        {
+            Type = WidgetType.Devices,
+            Hardware = Device?.Value,
+            HardwareName = _deviceNames.GetValueOrDefault(Device?.Value ?? ""),
+            KindColours = saved?.KindColours,
+            OneColour = saved?.OneColour,
+        };
     }
 
     /// <summary>A list's rows are chosen here; a group's ("Choose rows…" on the tile) stay as they were saved.</summary>

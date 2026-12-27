@@ -46,7 +46,7 @@ public sealed partial class NewDashboardViewModel : ObservableObject
         _monitors = monitors ?? [];
         Choices =
         [
-            Choice(DashboardStarter.AllDevices, "A card for every part of this PC, with graphs. New parts appear by themselves"),
+            Choice(DashboardStarter.AllDevices, "A tile for every part of this PC, with graphs. Move and resize them as you like"),
             Choice(DashboardStarter.WideScreen, "1920 × 480. In its own window it fills a monitor of this size"),
             Choice(DashboardStarter.TallScreen, "480 × 1920. In its own window it fills a monitor of this size"),
             Choice(DashboardStarter.SquareScreen, "480 × 480"),

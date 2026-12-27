@@ -796,12 +796,12 @@
           <Canvas x:Name="GhostLayer" IsHitTestVisible="False">
             <Rectangle x:Name="Ghost" Visibility="Collapsed" Fill="{DynamicResource Skin.Hover}"
                        Stroke="{DynamicResource Skin.Accent}" StrokeThickness="1" StrokeDashArray="4 3" />
-            <!-- The same in the new look. -->
+            <!--
+              The same in the new look. Without words: tiles are transparent, and the dragged one is always over this place, so
+              they would run through its readings.
+            -->
             <Border x:Name="DropPlace" Visibility="Collapsed" Background="{DynamicResource Skin.Notice}"
-                    BorderBrush="{DynamicResource Skin.Control.Edge}" BorderThickness="1" SnapsToDevicePixels="True">
-              <TextBlock Text="Drops here" Style="{DynamicResource Ui.Label}" Foreground="{DynamicResource Skin.TextMuted}"
-                         HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
+                    BorderBrush="{DynamicResource Skin.Control.Edge}" BorderThickness="1" SnapsToDevicePixels="True" />
           </Canvas>
 
           <!-- One size scope for the sidebar's sections (SectionView.SharesColumns); every other view has one of its own. -->

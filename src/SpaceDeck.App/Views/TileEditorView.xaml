@@ -13,10 +13,13 @@
       </StackPanel>
     </DataTemplate>
 
-    <!-- A section has no sensors to pick: its settings take that room too. -->
+    <!-- A section or a device has no sensors to pick: its settings take that room too. -->
     <Style x:Key="SensorColumn" TargetType="Grid">
       <Style.Triggers>
         <DataTrigger Binding="{Binding HasSection}" Value="True">
+          <Setter Property="Visibility" Value="Collapsed" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding HasDevice}" Value="True">
           <Setter Property="Visibility" Value="Collapsed" />
         </DataTrigger>
       </Style.Triggers>
@@ -25,6 +28,10 @@
       <Setter Property="Grid.Column" Value="4" />
       <Style.Triggers>
         <DataTrigger Binding="{Binding HasSection}" Value="True">
+          <Setter Property="Grid.Column" Value="2" />
+          <Setter Property="Grid.ColumnSpan" Value="3" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding HasDevice}" Value="True">
           <Setter Property="Grid.Column" Value="2" />
           <Setter Property="Grid.ColumnSpan" Value="3" />
         </DataTrigger>
@@ -188,9 +195,19 @@
         <StackPanel Margin="4,0,18,4">
           <TextBlock Text="Settings" Style="{DynamicResource Ui.Heading}" Margin="0,0,0,8" />
 
-          <CheckBox Content="Show title" IsChecked="{Binding ShowTitle}" Style="{DynamicResource Ui.Switch}" />
-          <TextBox Style="{DynamicResource Ui.TextBox}" Tag="Automatic" Text="{Binding TitleText, UpdateSourceTrigger=PropertyChanged}" Margin="0,8,0,0"
-                   AutomationProperties.Name="Title" Visibility="{Binding ShowTitle, Converter={StaticResource VisibleWhen}}" />
+          <StackPanel Visibility="{Binding HasTitle, Converter={StaticResource VisibleWhen}}">
+            <CheckBox Content="Show title" IsChecked="{Binding ShowTitle}" Style="{DynamicResource Ui.Switch}" />
+            <TextBox Style="{DynamicResource Ui.TextBox}" Tag="Automatic" Text="{Binding TitleText, UpdateSourceTrigger=PropertyChanged}" Margin="0,8,0,0"
+                     AutomationProperties.Name="Title" Visibility="{Binding ShowTitle, Converter={StaticResource VisibleWhen}}" />
+          </StackPanel>
+
+          <StackPanel Visibility="{Binding HasDevice, Converter={StaticResource VisibleWhen}}">
+            <TextBlock Text="Device" Style="{DynamicResource Ui.Label}" Margin="0,0,0,4" />
+            <ComboBox ItemsSource="{Binding Devices}" SelectedItem="{Binding Device}" DisplayMemberPath="Label" Style="{DynamicResource Ui.ComboBox}"
+                      AutomationProperties.Name="Device" />
+            <TextBlock Text="Its readings and heading: the three dots on the tile, or a right-click. “Colors…” beside the dashboard’s buttons is for all device tiles."
+                       Style="{DynamicResource Ui.Caption}" Margin="0,8,0,0" />
+          </StackPanel>
 
           <StackPanel Visibility="{Binding IsLabel, Converter={StaticResource VisibleWhen}}">
             <TextBlock Text="Text under it" Style="{DynamicResource Ui.Label}" Margin="0,16,0,4" />
@@ -323,7 +340,7 @@
           </StackPanel>
 
           <!-- A section's bar colour stands with its other bar choices. -->
-          <StackPanel Margin="0,16,0,0" Visibility="{Binding HasSection, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
+          <StackPanel Margin="0,16,0,0" Visibility="{Binding HasColour, Converter={StaticResource VisibleWhen}}">
             <TextBlock Text="Color" Style="{DynamicResource Ui.Label}" Margin="0,0,0,4" />
             <ComboBox ItemsSource="{Binding Bars.Colours}" SelectedItem="{Binding Bars.BarColour}" ItemTemplate="{StaticResource NamedColour}"
                       Style="{DynamicResource Ui.ComboBox}" AutomationProperties.Name="Color" />

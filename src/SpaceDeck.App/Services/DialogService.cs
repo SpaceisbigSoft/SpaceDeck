@@ -85,9 +85,9 @@ public sealed class DialogService
             ?? (Application.Current?.MainWindow is { IsVisible: true } main ? main : null); // in the tray it can't own a dialog
 
     /// <summary>Add (<paramref name="existing"/> null) or edit a tile. Returns the new spec, or null if cancelled.</summary>
-    public TileSpec? EditTile(TileSpec? existing)
+    public TileSpec? EditTile(TileSpec? existing, IReadOnlyCollection<string>? shownDevices = null)
     {
-        var window = new TileEditorWindow(new TileEditorViewModel(_store, existing, () => PickOpenFile("Picture or GIF", MediaFiles.PictureFilter))) { Owner = Owner };
+        var window = new TileEditorWindow(new TileEditorViewModel(_store, existing, () => PickOpenFile("Picture or GIF", MediaFiles.PictureFilter), shownDevices)) { Owner = Owner };
         return window.ShowDialog() == true ? window.Result : null;
     }
 

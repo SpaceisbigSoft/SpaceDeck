@@ -712,11 +712,14 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         return ($"{step} {NameOf(tile)}", repeatKey);
     }
 
+    /// <summary>The devices that have a tile of their own here.</summary>
+    private IReadOnlyCollection<string> ShownDevices => [.. Document.Tiles.Where(t => t.Type == WidgetType.Devices).Select(t => t.Hardware).OfType<string>()];
+
     [RelayCommand]
     public void AddTile()
     {
         SaveNudges();
-        var spec = _services.Dialogs.EditTile(null);
+        var spec = _services.Dialogs.EditTile(null, ShownDevices);
         if (spec is null)
         {
             return;
@@ -744,7 +747,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
         tile.SyncSpec();
         SaveNudges();
-        var edited = _services.Dialogs.EditTile(tile.Spec);
+        var edited = _services.Dialogs.EditTile(tile.Spec, ShownDevices);
         if (edited is null)
         {
             return;
