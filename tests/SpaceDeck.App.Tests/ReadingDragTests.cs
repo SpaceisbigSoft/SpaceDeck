@@ -93,7 +93,7 @@ public sealed class ReadingDragTests
 
         // The only one of its card takes the tile along, as large as that is, and the tile isn't in its own way.
         var own = new CellRect(4, 0, 4, 4);
-        Assert.Equal(new CellRect(3, 6, 4, 4), Drop("c", (4 * Pitch) + 3, (6 * Row) + 3, own, "two").Cells);
+        Assert.Equal(new CellRect(4, 3, 4, 4), Drop("c", (5 * Pitch) + 3, (4 * Row) - 3, own, "two").Cells);
     }
 
     // ── Sizes. ──

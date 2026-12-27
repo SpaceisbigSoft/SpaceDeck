@@ -34,7 +34,7 @@ public sealed partial class DashboardDocumentViewModel
             each.SyncSpec();
         }
 
-        if (!change(DeviceReadings.Of(_services.Store), now.Spec))
+        if (!change(Sensors, now.Spec))
         {
             return false;
         }
@@ -57,18 +57,30 @@ public sealed partial class DashboardDocumentViewModel
         return SeparateReading(tile, id, col, row);
     }
 
-    /// <summary>Shows a reading with another size, and its tile as high as the card then is; <see cref="EndPreview"/> takes it back. Nothing is saved.</summary>
+    /// <summary>Shows a reading with another size and the tiles as they would then lie; <see cref="EndPreview"/> takes it back. Nothing is saved.</summary>
     internal void PreviewReadingSize(TileViewModel tile, string id, CardSize? size)
     {
-        var spec = tile.Spec.Clone();
-        CardMoves.Resize(DeviceReadings.Of(_services.Store), spec, id, size);
-        tile.Devices!.Preview(spec);
-        tile.RowSpan = spec.RowSpan;
+        var specs = Document.Tiles.ToDictionary(t => t, t => t.Clone());
+        if (!specs.TryGetValue(tile.Spec, out var shown))
+        {
+            return;
+        }
+
+        CardMoves.Resize(Sensors, shown, id, size);
+        GridLayout.ResolveCollisions([.. specs.Values], shown);
+        tile.Devices!.Preview(shown);
+        foreach (var each in Tiles.Where(t => specs.ContainsKey(t.Spec)))
+        {
+            (each.Row, each.RowSpan) = (specs[each.Spec].Row, specs[each.Spec].RowSpan);
+        }
     }
 
-    internal static void EndPreview(TileViewModel tile)
+    internal void EndPreview(TileViewModel tile)
     {
         tile.Devices?.Preview(null);
-        tile.LoadPosition();
+        foreach (var each in Tiles)
+        {
+            each.LoadPosition();
+        }
     }
 }
