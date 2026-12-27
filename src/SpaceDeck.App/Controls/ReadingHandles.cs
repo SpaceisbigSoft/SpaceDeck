@@ -18,6 +18,9 @@ public sealed class ReadingHandles : Panel
     private CardItemsPanel? _items;
     private ScrollViewer? _scroller;
 
+    /// <summary>What the handles were last put on: while it is the same, a layout somewhere else costs next to nothing.</summary>
+    private (CardPlan Plan, IReadOnlyList<DeviceCardEntry> Entries, string Card, Rect Bounds, Rect View)? _followed;
+
     public ReadingHandles()
     {
         // The handles' own numbers count within their card only: Tab goes through one card after the other.
@@ -37,6 +40,9 @@ public sealed class ReadingHandles : Panel
     /// <summary>The part of the card that is seen, in this panel's coordinates: a card higher than its tile scrolls.</summary>
     internal Rect Viewport => _scroller is { } scroller ? scroller.TransformToVisual(this).TransformBounds(new Rect(scroller.RenderSize)) : new Rect(RenderSize);
 
+    /// <summary>What scrolls the card when it is higher than its tile; null while it isn't.</summary>
+    internal ScrollViewer? Scroller => _scroller is { ScrollableHeight: > 0.5 } scroller ? scroller : null;
+
     internal ReadingHandle? HandleOf(string id) => Children.OfType<ReadingHandle>().FirstOrDefault(h => h.Entry.Id == id);
 
     private void OnLayoutUpdated(object? sender, EventArgs e) => Follow();
@@ -51,15 +57,24 @@ public sealed class ReadingHandles : Panel
                 Children.Clear();
             }
 
+            _followed = null;
             return;
         }
 
         var places = _items!.TransformToVisual(this);
+        var now = (_items.Plan, devices.Entries, devices.Title, places.TransformBounds(new Rect(_items.RenderSize)), Viewport);
+        if (_followed is { } before && ReferenceEquals(before.Plan, now.Plan) && ReferenceEquals(before.Entries, now.Entries) && (before.Card, before.Bounds, before.View) == (now.Title, now.Item4, now.Viewport))
+        {
+            return;
+        }
+
+        _followed = now;
         var cells = _items.Plan.Cells;
+        var entries = devices.Entries.ToDictionary(e => e.Id, StringComparer.Ordinal);
         var known = Children.OfType<ReadingHandle>().ToDictionary(h => h.Entry.Id, StringComparer.Ordinal);
         for (var i = 0; i < cells.Count; i++)
         {
-            if (devices.Entries.FirstOrDefault(e => e.Id == cells[i].Item.Id) is not { } entry)
+            if (!entries.TryGetValue(cells[i].Item.Id, out var entry))
             {
                 continue; // the card isn't laid out for its new content yet
             }
@@ -78,7 +93,7 @@ public sealed class ReadingHandles : Panel
             Children.Remove(gone);
         }
 
-        var view = Viewport;
+        var view = now.Viewport;
         view.Inflate(ReadingHandle.Around + 1, 2);
         if (Clip is not RectangleGeometry clip || clip.Rect != view)
         {
@@ -88,7 +103,7 @@ public sealed class ReadingHandles : Panel
 
     private bool FindItems()
     {
-        if (_items is { IsLoaded: true } && _items.DataContext == DataContext)
+        if (_items is { IsLoaded: true } && _items.DataContext == DataContext && _items.FindCommonVisualAncestor(this) is not null)
         {
             return true;
         }
@@ -127,6 +142,26 @@ public sealed class ReadingHandles : Panel
         }
 
         return null;
+    }
+
+    /// <summary>The card below gets no wheel: it scrolls as far as it goes, then the page does.</summary>
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        base.OnMouseWheel(e);
+        e.Handled = e.Handled || ScrollBy(-e.Delta * 48.0 / Mouse.MouseWheelDeltaForOneLine);
+    }
+
+    /// <summary>False = the card can't scroll any further that way.</summary>
+    internal bool ScrollBy(double by)
+    {
+        if (Scroller is not { } scroller || (by < 0 ? scroller.VerticalOffset < 0.5 : scroller.VerticalOffset > scroller.ScrollableHeight - 0.5))
+        {
+            return false;
+        }
+
+        scroller.ScrollToVerticalOffset(scroller.VerticalOffset + by);
+        return true;
     }
 
     /// <summary>Takes no room: the tile's size comes from its card.</summary>
@@ -307,7 +342,12 @@ public sealed class ReadingHandle : Control
         if (IsMouseCaptured)
         {
             e.Handled = true;
-            Canvas?.DropReading();
+            if (Canvas is { } canvas)
+            {
+                canvas.DragReadingTo(canvas.PointOnGrid(e)); // the dashboard may have scrolled under the pointer
+                canvas.DropReading();
+            }
+
             ReleaseMouseCapture();
         }
     }
@@ -332,7 +372,7 @@ public sealed class ReadingHandle : Control
     {
         protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Custom;
 
-        protected override string GetLocalizedControlTypeCore() => owner.IsHeading ? "heading to arrange" : "reading to arrange";
+        protected override string GetLocalizedControlTypeCore() => owner.IsHeading ? "section to arrange" : "reading to arrange";
 
         protected override string GetClassNameCore() => nameof(ReadingHandle);
 
