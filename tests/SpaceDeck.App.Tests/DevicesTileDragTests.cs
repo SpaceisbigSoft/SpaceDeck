@@ -206,6 +206,41 @@ public sealed partial class DevicesTileTests
     });
 
     [Fact]
+    public void AHeading_TakesItsSectionToAnotherCard_AndOntoTheFreeDashboard() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(IntelPc());
+        var (start, steps) = (pc.Saved, pc.Dashboards.UndoText);
+        Edit(pc, e =>
+        {
+            var gpu = Labels(pc.Of(Gpu));
+            var handle = e.Handle(DeviceCards.BoardKey, "Voltages");
+            var items = e.Canvas.HandlesOf(pc.Tile(DeviceCards.BoardKey))!.Items!;
+            e.Hold(handle, e.On(Gpu, gpu[0], 0.2));
+            Assert.Equal(["#voltages", .. pc.Of(DeviceCards.BoardKey).Entries.Where(x => x.Label is "+12V" or "+5V").Select(x => x.Id)],
+                pc.Of(DeviceCards.BoardKey).Entries.Where(x => items.ElementOf(x.Id)!.Opacity < 1).Select(x => x.Id)); // all of it is faint
+            e.Canvas.DropReading();
+            WpfApp.Settle();
+            Assert.Equal(gpu.Length + 3, pc.Of(Gpu).Entries.Count);
+            Assert.Equal("Voltages", pc.Of(Gpu).Entries[0].Label);
+            Assert.DoesNotContain("Voltages", Labels(pc.Of(DeviceCards.BoardKey)));
+            pc.Dashboards.UndoCommand.Execute(null);
+            Assert.Equal(start, pc.Saved);
+
+            var row = e.BottomRow;
+            e.Drag(e.Handle(DeviceCards.BoardKey, "Voltages"), e.FreeCell(1, row));
+            var made = Assert.Single(pc.Dashboard.Tiles, t => t.Spec.Only is not null);
+            Assert.Equal(("Voltages", 2), (made.Devices!.Title, made.Devices.Entries.Count));
+
+            // Its own arrow key: past the whole section above.
+            e.Canvas.ReadingKey(e.Handle(DeviceCards.BoardKey, "Fans and pump"), Key.Up, ModifierKeys.None);
+            Assert.Equal("Fans and pump", Labels(pc.Of(DeviceCards.BoardKey))[0]);
+            pc.Dashboards.UndoCommand.Execute(null);
+            pc.Dashboards.UndoCommand.Execute(null);
+            Assert.Equal((start, steps), (pc.Saved, pc.Dashboards.UndoText));
+        });
+    });
+
+    [Fact]
     public void TheCorner_ResizesInSteps_LiveAndAsOneStep() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc(IntelPc());
