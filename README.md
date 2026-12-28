@@ -9,6 +9,8 @@ after a crash it shows what the sensors read in the minutes before. Alerts and a
 LibreHardwareMonitor library, which is built in, on top of the signed PawnIO driver. The only thing to install besides
 SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 
+**[User guide](docs/USER-GUIDE.md)** · [Install](#install) · [What's new](CHANGELOG.md)
+
 ![The SpaceDeck dashboard: big numbers with their limits, graphs, voltages and fans](docs/images/dashboard.png)
 
 *The pictures show the new look in Monochrome dark, with example readings. The look from before 0.3.0 is still in the Look list,
@@ -126,6 +128,8 @@ show no temperature, clock, power or load, because LibreHardwareMonitor 0.9.6 do
 
 **Closing the window:** the first time, SpaceDeck asks whether to keep running in the tray or to end. Alerts, sidebar, phone page
 and cooler screen go on only while it runs. Change it in Settings → Start-up and tray (classic look: Settings → Window & tray).
+
+**How to use it:** the [user guide](docs/USER-GUIDE.md) explains every page, with pictures.
 
 **What's new:** see [CHANGELOG.md](CHANGELOG.md) or the [Releases](../../releases) page.
 
@@ -335,7 +339,7 @@ files against the checksums of the jobs that made them, creates the tag and rele
 | `installer/` | WiX v5 MSI |
 | `scripts/` | Release publish, installer build, test run for CI, development service install |
 | `tools/` | For developers, never shipped: `Make-Pictures.ps1` saves pictures of every page with made-up readings |
-| `docs/` | Pipe protocols, cooler notes, test plan, LibreHardwareMonitor update routine |
+| `docs/` | User guide, pipe protocols, cooler notes, test plan, LibreHardwareMonitor update routine |
 
 </details>
 
