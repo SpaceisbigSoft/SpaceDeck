@@ -11,8 +11,8 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 
 ![The SpaceDeck dashboard: big numbers with their limits, graphs, voltages and fans](docs/images/dashboard.png)
 
-*The pictures show the new look in Monochrome dark, with example readings. They were made with 0.3.0; a few details look different
-now. The look from before 0.3.0 is still in the Look list, as "classic".*
+*The pictures show the new look in Monochrome dark, with example readings. The look from before 0.3.0 is still in the Look list,
+as "classic".*
 
 > **Status: early access (0.3).** What to expect:
 > - **Tested** on one PC: an Intel desktop with an NVIDIA graphics card and a Lian Li GA II LCD cooler, Windows 11.
@@ -30,17 +30,20 @@ now. The look from before 0.3.0 is still in the Look list, as "classic".*
 - **Dashboards you design:** a 12-column grid of tiles (big numbers, gauges, bars, sparklines, charts, voltage rails,
   fans, core maps, network and disk throughput, clocks, pictures and animated GIFs, the readings closest to their
   limits, what is wrong now), with an optional picture or GIF behind all tiles. Several dashboards as tabs, or each in
-  its own window or overlay. Undo and redo while you edit.
+  its own window or overlay. Undo and redo while you edit. Rename, duplicate, export or delete one with the three dots beside
+  "Edit layout" or a right-click on its tab (new look).
 - **Every device on one page** (new look): the starter "Devices" makes a dashboard with a tile for each part of the PC:
   processor with every core, graphics card, motherboard, cooler, memory, drives. Move, resize or remove each like any other
-  tile, and do the same with every single reading on it. Each reading has a graph, its lowest and its peak, and each kind of reading has its own color, which you can
-  change. New hardware gets its tile by itself.
+  tile, and do the same with every single reading on it. Each reading has a graph, its lowest and its peak, and each kind of
+  reading has its own color, which you can change. New hardware gets its tile by itself.
 - **Ready-made layouts for small screens** (new look): 1920 × 480, 480 × 1920 and 480 × 480, made from the readings your
   PC has, with one group for each part of the PC. For each section you choose the rows, their order, and which have a
   bar, a peak or a big number.
 - **Screen-edge sidebar:** dock a compact dashboard to the edge of any monitor, [Sidebar Diagnostics](https://github.com/ArcadeRenegade/SidebarDiagnostics) style. It fits
   itself to the screen height and hides during fullscreen games.
 - **All sensors in one place:** search, rename, hide or correct any sensor, and add calculated sensors (e.g. CPU + GPU power).
+- **After a new graphics card:** choose it once, and SpaceDeck moves your tiles, limits, fan rules and calculated sensors over to
+  it.
 - **Alerts:** limits out of the box (coolant 45 °C warning and 50 °C critical, AMD Ryzen by model; change any of them), Windows notifications, sounds, quiet hours, and optional phone alerts via
   [ntfy](https://ntfy.sh).
 - **History:** the background collector keeps every reading for 24 hours, minutes for 7 days and hours for a year, even
@@ -65,6 +68,10 @@ now. The look from before 0.3.0 is still in the Look list, as "classic".*
   and Grafana. See [below](#sensor-data-for-other-programs).
 - **16 skins**, each in the new look and as it was before 0.3 ("classic"), °C/°F, 12/24-hour clock, backup and restore,
   and no telemetry.
+
+![The dashboard "Devices": a tile for the processor, graphics card, motherboard, cooler, memory and drives, with a graph for each reading](docs/images/devices.png)
+
+*The dashboard "Devices", one tile for each part of the PC.*
 
 <p>
   <img src="docs/images/sidebar.png" alt="The screen-edge sidebar" height="420">
@@ -125,7 +132,8 @@ and cooler screen go on only while it runs. Change it in Settings → Start-up a
 **Updating:** SpaceDeck can check for new versions (Settings → About and updates, in the classic look About → Updates;
 off by default). Installing a new MSI over the old one keeps all settings and history, and your look: the new look of
 0.3.0 is an entry in the Look list. The app and the background service belong together; the MSI updates both.
-It closes SpaceDeck for everybody who is signed in to the PC; the others start it again themselves.
+It closes SpaceDeck for everybody who is signed in to the PC; the others start it again themselves. The PC needs no restart; when
+you update from 0.3.0 or older, the installer may still say so.
 
 **Going back to an older version:** uninstall SpaceDeck first; your settings stay. Uninstalling ends the start with Windows:
 0.2.3 and older need it turned on again, 0.3.0 and newer do that themselves.
@@ -147,9 +155,8 @@ the user who uninstalls. It leaves your data, PawnIO and the FanControl plugin. 
 
 > [!WARNING]
 > **Known problem:** moving pictures can hang the cooler's USB connection. The screen freezes and the coolant reading is
-> gone until the connection is restarted; the pump went on in every hang seen so far. It happened five times on the test
-> PC with moving displays at 24 to 30 pictures a second, and it can also happen with the GIFs and videos of 0.2.x. The
-> cause isn't found yet.
+> gone until the connection is restarted; the pump went on in every hang seen so far. It happened seven times on the test
+> PC, always with moving pictures, and it can also happen with GIFs and videos. The cause isn't found yet.
 
 So the ready-made displays stand still at first, and moving ones are marked experimental. If the cooler stops answering:
 
